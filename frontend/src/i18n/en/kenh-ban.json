@@ -1047,5 +1047,11 @@
   "Bỏ qua {{so}} SKU có tồn kho chưa đổi_other": "Skipped {{so}} SKUs with unchanged stock",
   "Mở tệp vận đơn": "Open shipping label file",
   "Trình duyệt đang chặn hiển thị trực tiếp tệp vận đơn gốc. Bạn có thể mở hoặc tải tệp về để in, hoặc dùng tem A6 nội bộ bên dưới.": "Your browser blocked the inline shipping label file. Open or download the file to print, or use the internal A6 label below.",
-  "Chưa hiển thị được bản ảnh của vận đơn gốc. Bạn có thể mở hoặc tải tệp gốc để in, hoặc dùng tem A6 nội bộ bên dưới.": "Could not display the original label preview. Open or download the file to print, or use the internal A6 label below."
+  "Chưa hiển thị được bản ảnh của vận đơn gốc. Bạn có thể mở hoặc tải tệp gốc để in, hoặc dùng tem A6 nội bộ bên dưới.": "Could not display the original label preview. Open or download the file to print, or use the internal A6 label below.",
+  "Vận đơn AWB chính thức TikTok Shop": "Official TikTok Shop AWB shipping label",
+  "Đang tải vận đơn từ TikTok Shop...": "Loading shipping label from TikTok Shop...",
+  "Không thể tải vận đơn từ TikTok Shop: {{error}}. Đang hiển thị tem in nhiệt A6 nội bộ FCentric.": "Could not load TikTok Shop shipping label: {{error}}. Showing FCentric internal A6 thermal label.",
+  "Vận đơn AWB chính thức Lazada": "Official Lazada AWB shipping label",
+  "Đang tải vận đơn từ Lazada...": "Loading shipping label from Lazada...",
+  "Không thể tải vận đơn từ Lazada: {{error}}. Đang hiển thị tem in nhiệt A6 nội bộ FCentric.": "Could not load Lazada shipping label: {{error}}. Showing FCentric internal A6 thermal label."
 }
