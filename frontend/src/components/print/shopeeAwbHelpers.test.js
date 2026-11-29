@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import {
     chuanHoaDonViVanChuyen,
     docLoiTuBlob,
+    duongDanHienThiVanDon,
+    giaiMaBase64ThanhPdfBlob,
     laHtmlNoiBoFCentric,
     laPdfBlob,
+    laSuKienChanKhung,
     lamSachHtmlDeNhung,
     trichMaVanDonTuHtml,
     trichTheGhiChu,
@@ -59,4 +62,21 @@ test("trích xuất thẻ [VẬN ĐƠN] và [ĐƠN VỊ] trong ghi chú đơn h�
     assert.equal(chuanHoaDonViVanChuyen("Shopee Xpress (SPX)"), "SPX EXPRESS");
     assert.equal(chuanHoaDonViVanChuyen("J&T Express"), "J&T EXPRESS");
     assert.equal(chuanHoaDonViVanChuyen(null), null);
+});
+
+test("suy ra đường dẫn /hien-thi, giải mã PDF base64 và nhận diện sự kiện chặn khung", async () => {
+    assert.equal(duongDanHienThiVanDon("/api/v1/don-ban-hang/42/van-don-san"), "/api/v1/don-ban-hang/42/van-don-san/hien-thi");
+    assert.equal(duongDanHienThiVanDon("https://cdn.example.com/label.pdf"), null);
+    assert.equal(duongDanHienThiVanDon(null), null);
+
+    const pdfBlob = giaiMaBase64ThanhPdfBlob(btoa("%PDF-1.4\ntest"));
+    assert.ok(pdfBlob instanceof Blob);
+    assert.equal(pdfBlob.type, "application/pdf");
+    assert.equal(await laPdfBlob(pdfBlob), true);
+    assert.equal(giaiMaBase64ThanhPdfBlob("!!!"), null);
+    assert.equal(giaiMaBase64ThanhPdfBlob(null), null);
+
+    assert.equal(laSuKienChanKhung({ blockedURI: "blob:https://fcentric.net/abc", effectiveDirective: "frame-src" }), true);
+    assert.equal(laSuKienChanKhung({ blockedURI: "https://evil.com/x.pdf", violatedDirective: "default-src 'self'" }), false);
+    assert.equal(laSuKienChanKhung({ blockedURI: "https://fcentric.net/a.pdf", effectiveDirective: "object-src" }), true);
 });
