@@ -77,8 +77,15 @@ import com.dev.backend.utils.TuKhoaTimKiem;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -87,9 +94,13 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Service
@@ -188,6 +199,15 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
 
     @Autowired(required = false)
     private com.dev.backend.services.shopify.ShopifyOrderRoutingService shopifyOrderRoutingService;
+
+    private static final Pattern PATTERN_PDF_AWB = Pattern.compile("\\[PDF_AWB:\\s*([^\\]]+)\\]");
+    private static final int MAX_VAN_DON_PDF_BYTES = 15 * 1024 * 1024;
+    private static final HttpClient VAN_DON_HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .followRedirects(HttpClient.Redirect.NEVER)
+            .build();
+
+    Function<String, byte[]> pdfUrlDownloader = DonBanHangService::taiNoiDungPdfTuUrl;
 
     /** Quản trị viên, hoặc quản lý kho được phân công ở một Kho tổng. */
     public boolean laQuanLyKhoTong(NguoiDungAuthInfo user) {
@@ -1660,7 +1680,7 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
     /**
      * Lấy tem vận đơn từ sàn (AWB / Shipping Label) cho đơn hàng sàn.
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public VanDonSanDto layVanDonSan(Integer id) {
         DonBanHang don = repository.findById(id)
                 .orElseThrow(() -> new CommonException(ThongDiep.of("banHang.donBanHangKhongTimThayId", id), HttpStatus.NOT_FOUND, null));
@@ -1678,7 +1698,7 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         }
 
         String maKenh = don.getKenhBanHang().getMaKenh();
-        if ("LAZADA".equalsIgnoreCase(maKenh)) {
+        if (OmnichannelOrderSyncJob.isLazada(maKenh)) {
             String orderId = don.getMaDonHangKenh();
             if (orderId == null || orderId.isBlank()) {
                 throw new CommonException(ThongDiep.of("banHang.donChuaCoMaLazada"), HttpStatus.BAD_REQUEST, null);
@@ -1803,6 +1823,37 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
                 log.info("[AWB-SHOPEE] Không thể tải tài liệu gốc từ Shopee: {}. Chuyển sang tạo tem A6 nội bộ...", ex.getMessage());
             }
             return taoVanDonShopeeHtml(don, orderSn, resolvedTracking);
+        } else if (OmnichannelOrderSyncJob.isTikTok(maKenh)) {
+            String orderId = don.getMaDonHangKenh();
+            if (orderId == null || orderId.isBlank()) {
+                orderId = don.getSoDonHang();
+            }
+            if (orderId != null && orderId.toUpperCase(Locale.ROOT).startsWith("TTS-")) {
+                orderId = orderId.substring(4).trim();
+            }
+            if (orderId == null || orderId.isBlank()) {
+                throw new CommonException(ThongDiep.of("banHang.donChuaCoMaTikTok"), HttpStatus.BAD_REQUEST, null);
+            }
+
+            String cachedUrl = trichUrlPdfTuGhiChu(don.getGhiChu());
+            byte[] pdfBytes = null;
+            if (cachedUrl != null) {
+                pdfBytes = pdfUrlDownloader.apply(cachedUrl);
+            }
+            if (!PdfSangAnhHelper.laPdf(pdfBytes) && kenhBanHangDongBoService != null) {
+                try {
+                    String freshUrl = kenhBanHangDongBoService.layShippingDocumentUrlTikTok(orderId, cachedUrl != null);
+                    if (freshUrl != null && !freshUrl.isBlank() && !freshUrl.equals(cachedUrl)) {
+                        pdfBytes = pdfUrlDownloader.apply(freshUrl.trim());
+                    }
+                } catch (Exception ex) {
+                    log.warn("[AWB-TIKTOK] Không thể làm mới vận đơn PDF từ TikTok Shop cho đơn {}: {}", orderId, ex.getMessage());
+                }
+            }
+            if (PdfSangAnhHelper.laPdf(pdfBytes)) {
+                return new VanDonSanDto(pdfBytes, "application/pdf", "van-don-tiktok-" + don.getSoDonHang() + ".pdf");
+            }
+            return taoVanDonTikTokHtml(don, orderId);
         }
 
         throw new CommonException(ThongDiep.of("banHang.kenhChuaHoTroInVanDon", maKenh), HttpStatus.BAD_REQUEST, null);
@@ -1812,7 +1863,7 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
      * Lấy vận đơn sàn ở định dạng an toàn cho trình duyệt (chuyển PDF sang danh sách ảnh PNG
      * độ nét cao để hiển thị trực tiếp bằng thẻ &lt;img&gt;, tránh bị CSP frame-src / object-src chặn).
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public VanDonHienThiDto layVanDonSanHienThi(Integer id) {
         return chuyenVanDonSangHienThi(layVanDonSan(id));
     }
@@ -1840,7 +1891,14 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
      * của sàn Lazada khi môi trường thử nghiệm chưa được duyệt DataMoat.
      */
     private VanDonSanDto taoVanDonLazadaHtml(DonBanHang don, String appKey, String appSecret, String accessToken, String orderId) {
-        LazadaOrderTrackingDto tracking = lazadaClient.getOrderTracking(appKey, appSecret, accessToken, orderId);
+        LazadaOrderTrackingDto tracking = null;
+        try {
+            if (lazadaClient != null) {
+                tracking = lazadaClient.getOrderTracking(appKey, appSecret, accessToken, orderId);
+            }
+        } catch (Exception ex) {
+            log.warn("[AWB-LAZADA] Không thể tra cứu tracking đơn {}: {}", orderId, ex.getMessage());
+        }
 
         String trackingCode = tracking != null ? tracking.getTrackingCode() : "";
         if (trackingCode == null || trackingCode.isBlank()) {
@@ -2186,5 +2244,270 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
                 "text/html; charset=utf-8",
                 "van-don-shopee-" + don.getSoDonHang() + ".html"
         );
+    }
+
+    static String trichUrlPdfTuGhiChu(String ghiChu) {
+        if (ghiChu == null || ghiChu.isBlank()) return null;
+        Matcher m = PATTERN_PDF_AWB.matcher(ghiChu);
+        if (m.find()) {
+            String url = m.group(1).trim();
+            return url.isBlank() ? null : url;
+        }
+        return null;
+    }
+
+    static boolean laUrlPdfAnToan(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) return false;
+        try {
+            URI uri = URI.create(rawUrl.trim());
+            if (!"https".equalsIgnoreCase(uri.getScheme())) return false;
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) return false;
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            if ("localhost".equals(lowerHost)
+                    || lowerHost.endsWith(".localhost")
+                    || lowerHost.endsWith(".local")
+                    || lowerHost.endsWith(".internal")) {
+                return false;
+            }
+            if (laDiaChiIpVanBan(lowerHost)) {
+                InetAddress addr = InetAddress.getByName(host);
+                return !laDiaChiIpNoiBo(addr);
+            }
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private static boolean laDiaChiIpVanBan(String host) {
+        if (host.contains(":")) return true; // IPv6 literal
+        int dots = 0;
+        for (int i = 0; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if (c == '.') dots++;
+            else if (c < '0' || c > '9') return false;
+        }
+        return dots == 3;
+    }
+
+    private static boolean laDiaChiIpNoiBo(InetAddress addr) {
+        return addr == null
+                || addr.isAnyLocalAddress()
+                || addr.isLoopbackAddress()
+                || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isMulticastAddress();
+    }
+
+    static byte[] taiNoiDungPdfTuUrl(String rawUrl) {
+        String currentUrl = rawUrl;
+        for (int hop = 0; hop < 3; hop++) {
+            if (!laUrlPdfAnToan(currentUrl)) return null;
+            try {
+                URI uri = URI.create(currentUrl.trim());
+                InetAddress[] resolved = InetAddress.getAllByName(uri.getHost());
+                if (resolved == null || resolved.length == 0) return null;
+                for (InetAddress addr : resolved) {
+                    if (laDiaChiIpNoiBo(addr)) return null;
+                }
+                HttpRequest req = HttpRequest.newBuilder(uri)
+                        .timeout(Duration.ofSeconds(15))
+                        .GET()
+                        .build();
+                HttpResponse<InputStream> res = VAN_DON_HTTP_CLIENT.send(req, HttpResponse.BodyHandlers.ofInputStream());
+                int status = res.statusCode();
+                if (status >= 300 && status < 400) {
+                    String location = res.headers().firstValue("location").orElse(null);
+                    try (InputStream ignored = res.body()) { /* đóng stream redirect */ }
+                    if (location == null || location.isBlank()) return null;
+                    currentUrl = uri.resolve(location).toString();
+                    continue;
+                }
+                if (status < 200 || status >= 300) {
+                    try (InputStream ignored = res.body()) { /* đóng stream lỗi */ }
+                    return null;
+                }
+                try (InputStream body = res.body()) {
+                    byte[] bytes = docToiDaBytes(body, MAX_VAN_DON_PDF_BYTES);
+                    return PdfSangAnhHelper.laPdf(bytes) ? bytes : null;
+                }
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (Exception ex) {
+                log.warn("[AWB-TIKTOK] Không thể tải PDF từ URL vận đơn: {}", ex.getMessage());
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static byte[] docToiDaBytes(InputStream in, int maxBytes) throws java.io.IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0;
+        int read;
+        while ((read = in.read(buf)) != -1) {
+            total += read;
+            if (total > maxBytes) {
+                return null;
+            }
+            out.write(buf, 0, read);
+        }
+        return out.toByteArray();
+    }
+
+    /**
+     * Tạo tem vận đơn nhiệt khổ A6 chuẩn TikTok Shop có mã vạch Code 128 khi chưa lấy được tệp PDF gốc từ sàn.
+     */
+    private VanDonSanDto taoVanDonTikTokHtml(DonBanHang don, String orderId) {
+        String ghiChu = don.getGhiChu();
+        String trackingCode = ShopeeWaybillMetadataHelper.extractTracking(ghiChu, orderId);
+        if (trackingCode == null || trackingCode.isBlank()) {
+            trackingCode = (orderId != null && !orderId.isBlank()) ? orderId : don.getSoDonHang();
+        }
+        String extractedCarrier = ShopeeWaybillMetadataHelper.extractCarrier(ghiChu);
+        String carrier = extractedCarrier != null ? extractedCarrier : "J&T Express";
+        String packageId = ShopeeWaybillMetadataHelper.extractTag(ghiChu, ShopeeWaybillMetadataHelper.TAG_KIEN);
+        if (packageId == null || packageId.isBlank()) {
+            packageId = "PKG-" + orderId;
+        }
+
+        String recipientName = "Khách TikTok";
+        String recipientPhone = "09***888";
+        String recipientAddress = "Địa chỉ giao hàng TikTok Shop";
+        if (don.getKhachHang() != null) {
+            if (don.getKhachHang().getTenKhachHang() != null && !don.getKhachHang().getTenKhachHang().isBlank()) {
+                recipientName = don.getKhachHang().getTenKhachHang();
+            }
+            if (don.getKhachHang().getSoDienThoai() != null && !don.getKhachHang().getSoDienThoai().isBlank()) {
+                recipientPhone = don.getKhachHang().getSoDienThoai();
+            }
+            if (don.getKhachHang().getDiaChi() != null && !don.getKhachHang().getDiaChi().isBlank()) {
+                recipientAddress = don.getKhachHang().getDiaChi();
+            }
+        }
+        if (don.getDiaChiGiaoHang() != null && !don.getDiaChiGiaoHang().isBlank()) {
+            recipientAddress = don.getDiaChiGiaoHang();
+        }
+        if (recipientPhone.length() >= 7 && !recipientPhone.contains("***")) {
+            recipientPhone = recipientPhone.substring(0, 2) + "***" + recipientPhone.substring(recipientPhone.length() - 3);
+        }
+
+        String trackingBarcodeSvg = BarcodeHelper.generateCode128Svg(trackingCode, 48);
+        StringBuilder itemsRows = new StringBuilder();
+        int totalQty = 0;
+        if (don.getChiTietDonBanHangs() != null) {
+            for (ChiTietDonBanHang ct : don.getChiTietDonBanHangs()) {
+                BienTheSanPham bt = ct.getBienTheSanPham();
+                String spName = (bt != null && bt.getSanPham() != null) ? bt.getSanPham().getTenSanPham() : "Sản phẩm";
+                String sku = bt != null ? bt.getMaSku() : "";
+                int qty = ct.getSoLuongDat() != null ? ct.getSoLuongDat().intValue() : 1;
+                totalQty += qty;
+                itemsRows.append("<tr>")
+                        .append("<td style=\"border:1px solid #ccc;padding:4px 6px;\">")
+                        .append(escapeHtml(spName)).append("<br/><small style=\"color:#666;\">SKU: ")
+                        .append(escapeHtml(sku)).append("</small></td>")
+                        .append("<td style=\"border:1px solid #ccc;padding:4px 6px;text-align:center;font-weight:bold;\">")
+                        .append(qty).append("</td>")
+                        .append("</tr>");
+            }
+        }
+
+        String html = """
+                <!DOCTYPE html>
+                <html>
+                <head>
+                    <meta charset="utf-8"/>
+                    <title>Vận đơn TikTok Shop - %s</title>
+                    <style>
+                        @page { size: 100mm 150mm; margin: 3mm; }
+                        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; margin: 0; padding: 4mm; color: #111; font-size: 11px; line-height: 1.3; }
+                        .thermal-card { border: 2px solid #000; padding: 6px; height: calc(100%% - 16px); box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; }
+                        .header-row { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #000; padding-bottom: 4px; margin-bottom: 6px; }
+                        .logo-text { font-size: 16px; font-weight: 900; }
+                        .carrier-tag { font-size: 12px; font-weight: bold; background: #000; color: #fff; padding: 3px 8px; border-radius: 3px; }
+                        .barcode-box { text-align: center; margin: 4px 0 6px 0; border-bottom: 1px dashed #000; padding-bottom: 6px; }
+                        .barcode-text { font-family: monospace; font-size: 14px; font-weight: bold; margin-top: 4px; letter-spacing: 1.5px; }
+                        .info-section { margin-bottom: 6px; font-size: 11px; }
+                        .info-title { font-weight: bold; text-transform: uppercase; font-size: 10px; color: #555; margin-bottom: 2px; }
+                        .items-table { width: 100%%; border-collapse: collapse; margin-top: 4px; font-size: 10px; }
+                        .footer { border-top: 1px dashed #000; padding-top: 4px; font-size: 9px; color: #666; text-align: center; }
+                    </style>
+                </head>
+                <body>
+                    <div class="thermal-card">
+                        <div>
+                            <div class="header-row">
+                                <span class="logo-text">TikTok Shop</span>
+                                <span class="carrier-tag">%s</span>
+                            </div>
+                            <div class="barcode-box">
+                                %s
+                                <div class="barcode-text">%s</div>
+                                <div style="font-size:10px;color:#555;margin-top:2px;">Order ID: %s | Kiện: %s</div>
+                            </div>
+                            <div class="info-section" style="border: 1px solid #ccc; padding: 5px; border-radius: 4px; background: #fafafa;">
+                                <div class="info-title">NGƯỜI NHẬN:</div>
+                                <b>%s</b> - SĐT: <b>%s</b><br/>
+                                %s
+                            </div>
+                            <div class="info-section">
+                                <div class="info-title">DANH SÁCH SẢN PHẨM (TỔNG: %d):</div>
+                                <table class="items-table">
+                                    <thead>
+                                        <tr style="background:#eee;">
+                                            <th style="border:1px solid #ccc;padding:3px;text-align:left;">Sản phẩm</th>
+                                            <th style="border:1px solid #ccc;padding:3px;width:35px;text-align:center;">SL</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        %s
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                        <div class="footer">
+                            <div>TikTok Shop · Tem in nhiệt chuẩn A6 (100x150mm)</div>
+                            <div>Vui lòng quay video mở kiện hàng để hỗ trợ khiếu nại</div>
+                        </div>
+                    </div>
+                    <script>
+                        window.onload = function() {
+                            window.focus();
+                            window.print();
+                        };
+                    </script>
+                </body>
+                </html>
+                """.formatted(
+                escapeHtml(orderId),
+                escapeHtml(carrier),
+                trackingBarcodeSvg,
+                escapeHtml(trackingCode),
+                escapeHtml(orderId),
+                escapeHtml(packageId),
+                escapeHtml(recipientName),
+                escapeHtml(recipientPhone),
+                escapeHtml(recipientAddress),
+                totalQty,
+                itemsRows.toString()
+        );
+
+        return new VanDonSanDto(
+                html.getBytes(StandardCharsets.UTF_8),
+                "text/html; charset=utf-8",
+                "van-don-tiktok-" + don.getSoDonHang() + ".html"
+        );
+    }
+
+    private static String escapeHtml(String value) {
+        if (value == null) return "";
+        return value.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("'", "&#39;");
     }
 }
