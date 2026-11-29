@@ -10,7 +10,7 @@ const MAU_SO = {
 
 /**
  * Hàng tab trạng thái của trang danh sách (bố cục A+G).
- * - tabs: [{ value, label, count?, tone? }]. `count` là số dòng sẽ thấy khi bấm tab (R1).
+ * - tabs: [{ value, label, count?, tone?, giaiThich? }]. `giaiThich` (thường là `NutGiaiThich`) hiện sát sau tab. `count` là số dòng sẽ thấy khi bấm tab (R1).
  * - Số 0 không hiện. Đang tải hoặc đếm lỗi thì để `count` = null/undefined: tab không có số (R9).
  * - `tone` ("warning" | "danger") tô màu số khi > 0 và tab không đang chọn.
  * - Đi qua lại bằng phím mũi tên trái/phải, Home, End. Màn hẹp: cuộn ngang, không xuống dòng.
@@ -61,7 +61,7 @@ export default function StatusTabs({ tabs, value, onChange, label = t("Lọc the
       {tabs.map((tab, index) => {
         const active = tab.value === value;
         const coSo = typeof tab.count === "number" && tab.count > 0;
-        return (
+        const nut = (
           <button
             key={tab.value}
             ref={(el) => { refs.current[index] = el; }}
@@ -91,6 +91,14 @@ export default function StatusTabs({ tabs, value, onChange, label = t("Lọc the
               </span>
             ) : null}
           </button>
+        );
+        if (!tab.giaiThich) return nut;
+        // Nút giải thích nằm cạnh tab, ngoài nút tab (không lồng nút trong nút): bấm "i" mở hộp chú thích, không đổi tab
+        return (
+          <div key={tab.value} className="flex h-12 shrink-0 items-center">
+            {nut}
+            <div className="-ml-1.5 mr-1">{tab.giaiThich}</div>
+          </div>
         );
       })}
     </div>
