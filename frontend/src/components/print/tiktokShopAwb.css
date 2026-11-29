@@ -5,8 +5,8 @@
 
 .ttawb-wrapper {
     position: relative;
-    width: 100mm;
-    min-height: 146mm;
+    width: 100%;
+    min-height: 144mm;
     max-height: 150mm;
     box-sizing: border-box;
     padding: 3mm 4mm;
@@ -296,6 +296,44 @@
     justify-content: flex-end;
 }
 
+/* Khung hiển thị vận đơn đa sàn (không giới hạn max-height/overflow để in đủ nhiều trang PDF/ảnh) */
+.ttawb-page-container {
+    width: 100%;
+    margin: 0 auto;
+    box-sizing: border-box;
+}
+
+.ttawb-official-images-wrapper {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 3mm;
+    box-sizing: border-box;
+}
+
+.ttawb-pdf-page-img {
+    width: 100%;
+    max-height: 144mm;
+    object-fit: contain;
+    display: block;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 2px;
+    box-sizing: border-box;
+}
+
+.ttawb-loading-box {
+    width: 100%;
+    height: 144mm;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #475569;
+    font-size: 8.5pt;
+    font-weight: 600;
+}
+
 /* Nút và Toolbar mở PDF chính thức từ TikTok Shop */
 .ttawb-official-pdf-section {
     width: 100%;
@@ -334,6 +372,7 @@
 .ttawb-official-pdf-actions {
     display: flex;
     gap: 2mm;
+    flex-wrap: wrap;
 }
 
 .ttawb-btn {
@@ -375,22 +414,28 @@
     border-radius: 4px;
     overflow: hidden;
     background: #f8fafc;
+    box-sizing: border-box;
 }
 
 .ttawb-official-pdf-frame {
     width: 100%;
     height: 100%;
     border: none;
+    display: block;
 }
 
 /* Cảnh báo khi sàn chưa cấp PDF */
 .ttawb-warning-banner {
+    display: flex;
+    flex-direction: column;
+    gap: 2mm;
     background: #fffbeb;
-    border: 1.5px solid #f59e0b;
-    border-radius: 6px;
-    padding: 2.5mm 3.5mm;
-    margin-bottom: 3mm;
-    font-size: 8pt;
+    border: 1px solid #f59e0b;
+    border-radius: 4px;
+    padding: 2mm 2.5mm;
+    margin-bottom: 2.5mm;
+    font-size: 7.2pt;
+    color: #78350f;
 }
 
 .ttawb-warning-title {
@@ -412,12 +457,35 @@
 
 @media print {
     .ttawb-official-pdf-toolbar,
-    .ttawb-warning-banner {
+    .ttawb-warning-banner,
+    .ttawb-loading-box {
         display: none !important;
+    }
+    .ttawb-official-images-wrapper {
+        gap: 0 !important;
+    }
+    .ttawb-pdf-page-img {
+        width: 100% !important;
+        max-height: 143.5mm !important;
+        object-fit: contain !important;
+        border: none !important;
+        border-radius: 0 !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+        page-break-after: always;
+        break-after: page;
+    }
+    .ttawb-pdf-page-img:last-child {
+        page-break-after: auto;
+        break-after: auto;
     }
     .ttawb-official-pdf-embed-wrapper {
         border: none !important;
+        border-radius: 0 !important;
         width: 100% !important;
+        height: 100% !important;
+    }
+    .ttawb-official-pdf-frame {
         height: 100% !important;
     }
 }
