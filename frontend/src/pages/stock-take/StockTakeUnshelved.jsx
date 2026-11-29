@@ -58,8 +58,9 @@ function cauTheoLo(phan, maLo, maKe) {
 
 /**
  * Hàng chưa có kệ (/warehouse/unshelved?khoId=&tuDot=&phieuChuyen=&phieuNhap=): lô còn tồn ở kho mà sổ kệ chưa ghi đủ
- * (tồn lô ở kho − Σ kệ), thường là hàng vừa nhận chuyển kho hoặc khách trả. Gom theo chứng từ nhập; lô có kệ gợi ý đủ chỗ
- * xếp một chạm, chọn nhiều lô xếp một lượt, cần kệ khác / chia kệ thì mở hộp. Chỉ ghi sổ kệ, tồn kho không đổi.
+ * (tồn lô ở kho − Σ kệ), thường là hàng vừa nhận chuyển kho hoặc khách trả. Gom theo chứng từ nhập; nút "Xếp kệ" của từng lô mở
+ * hộp (kệ gợi ý điền sẵn, đổi kệ / chia kệ được), tích nhiều lô thì xếp một lượt ở thanh "Đã chọn". Chỉ ghi sổ kệ, tồn
+ * kho không đổi.
  * `tuDot`: đợt kiểm kê vừa bị chặn vì hàng chưa có kệ (có nút quay lại). `phieuChuyen` / `phieuNhap`: chỉ hàng của một
  * chứng từ (liên kết "Xếp kệ" ở phiếu chuyển kho, phiếu nhập; có nút về chứng từ).
  */
@@ -174,7 +175,7 @@ export default function StockTakeUnshelved() {
     if (!document.activeElement || document.activeElement === document.body) bangRef.current?.focus();
   };
 
-  /** Xếp một chạm vào kệ gợi ý (một lô, cả nhóm hoặc các lô đang chọn); lô không xếp ngay được thì bỏ qua. */
+  /** Xếp các lô đang chọn vào kệ gợi ý của từng lô (thanh "Đã chọn"); lô không xếp ngay được thì bỏ qua. */
   const xepNgay = async (dsLo) => {
     const ngay = dsLo.filter(xepNgayDuoc);
     if (!ngay.length || khoa) return;
@@ -304,9 +305,7 @@ export default function StockTakeUnshelved() {
         nhom={nhom}
         chon={chon}
         onDoiChon={doiChon}
-        dangXep={dangXep}
         khoa={khoa}
-        onXepNgay={xepNgay}
         onMoHop={moHop}
       />
     </div>
