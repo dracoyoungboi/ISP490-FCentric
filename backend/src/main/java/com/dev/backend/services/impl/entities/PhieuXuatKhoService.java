@@ -1246,15 +1246,9 @@ public class PhieuXuatKhoService extends BaseServiceImpl<PhieuXuatKho, Integer> 
                 }
             }
 
-            if (donGoc.getGhiChu() != null) {
-                java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[PDF_AWB:\\s*([^\\]]+)\\]").matcher(donGoc.getGhiChu());
-                if (m.find()) {
-                    shippingDocUrl = m.group(1).trim();
-                }
-            }
-
-            boolean isTikTok = kb != null && ("TIKTOK".equalsIgnoreCase(kb.getMaKenh()) || "TIKTOK_SHOP".equalsIgnoreCase(kb.getMaKenh()));
+            boolean isTikTok = kb != null && com.dev.backend.workers.OmnichannelOrderSyncJob.isTikTok(kb.getMaKenh());
             boolean isShopee = kb != null && com.dev.backend.workers.OmnichannelOrderSyncJob.isShopee(kb.getMaKenh());
+            boolean isLazada = kb != null && com.dev.backend.workers.OmnichannelOrderSyncJob.isLazada(kb.getMaKenh());
             if (isTikTok) {
                 loaiDichVu = "Giao Nhanh 24H";
                 if (carrierName == null || carrierName.isBlank()) {
@@ -1265,21 +1259,8 @@ public class PhieuXuatKhoService extends BaseServiceImpl<PhieuXuatKho, Integer> 
                 maTramPhat = null;
                 tagGiaoNhan = null;
 
-                // Tự động gọi API TikTok Shop để lấy PDF tem AWB gốc nếu chưa có trong ghi chú
-                if ((shippingDocUrl == null || shippingDocUrl.isBlank()) && donGoc.getMaDonHangKenh() != null && kenhBanHangDongBoService != null) {
-                    try {
-                        shippingDocUrl = kenhBanHangDongBoService.layShippingDocumentUrlTikTok(donGoc.getMaDonHangKenh());
-                        if (shippingDocUrl != null && !shippingDocUrl.isBlank()) {
-                            String currentNote = donGoc.getGhiChu() != null ? donGoc.getGhiChu() : "";
-                            if (!currentNote.contains("[PDF_AWB:")) {
-                                donGoc.setGhiChu((currentNote.isBlank() ? "" : currentNote + " | ") + "[PDF_AWB: " + shippingDocUrl.trim() + "]");
-                                donBanHangRepository.save(donGoc);
-                                log.info("[TIKTOK-AWB] Đã lưu URL PDF vận đơn gốc từ TikTok Shop cho đơn {}", donGoc.getSoDonHang());
-                            }
-                        }
-                    } catch (Exception ex) {
-                        log.warn("[TIKTOK-AWB] Không thể lấy URL PDF vận đơn TikTok Shop cho đơn {}: {}", donGoc.getMaDonHangKenh(), ex.getMessage());
-                    }
+                if (donGoc.getId() != null) {
+                    shippingDocUrl = "/api/v1/don-ban-hang/" + donGoc.getId() + "/van-don-san";
                 }
             } else if (isShopee) {
                 loaiDichVu = "SPX Express";
@@ -1291,29 +1272,34 @@ public class PhieuXuatKhoService extends BaseServiceImpl<PhieuXuatKho, Integer> 
                 maTramPhat = ShopeeWaybillMetadataHelper.extractTag(donGoc.getGhiChu(), ShopeeWaybillMetadataHelper.TAG_TRAM);
                 tagGiaoNhan = maDinhTuyen != null ? "WKD" : null;
 
-                if ((shippingDocUrl == null || shippingDocUrl.isBlank()) && donGoc.getId() != null) {
+                if (donGoc.getId() != null) {
                     shippingDocUrl = "/api/v1/don-ban-hang/" + donGoc.getId() + "/van-don-san";
                 }
-            } else if (lazadaRoutingDecoder != null) {
-                com.fasterxml.jackson.databind.JsonNode traceNode = null;
-                if (kb != null && "LAZADA".equalsIgnoreCase(kb.getMaKenh())
-                        && donGoc.getMaDonHangKenh() != null && lazadaClient != null && kenhBanHangService != null) {
-                    try {
-                        String appKey = kenhBanHangService.getLazadaAppKey(kb.getMaKenh());
-                        String appSecret = kenhBanHangService.getDecryptedLazadaAppSecret(kb.getMaKenh());
-                        String token = kenhBanHangService.getDecryptedLazadaAccessToken(kb.getMaKenh());
-                        if (appKey != null && appSecret != null && token != null) {
-                            traceNode = lazadaClient.getOrderTrace(appKey, appSecret, token, donGoc.getMaDonHangKenh());
+            } else {
+                if (lazadaRoutingDecoder != null) {
+                    com.fasterxml.jackson.databind.JsonNode traceNode = null;
+                    if (isLazada
+                            && donGoc.getMaDonHangKenh() != null && lazadaClient != null && kenhBanHangService != null) {
+                        try {
+                            String appKey = kenhBanHangService.getLazadaAppKey(kb.getMaKenh());
+                            String appSecret = kenhBanHangService.getDecryptedLazadaAppSecret(kb.getMaKenh());
+                            String token = kenhBanHangService.getDecryptedLazadaAccessToken(kb.getMaKenh());
+                            if (appKey != null && appSecret != null && token != null) {
+                                traceNode = lazadaClient.getOrderTrace(appKey, appSecret, token, donGoc.getMaDonHangKenh());
+                            }
+                        } catch (Exception ex) {
+                            log.warn("Lỗi khi gọi trace Lazada cho đơn {}: {}", donGoc.getMaDonHangKenh(), ex.getMessage());
                         }
-                    } catch (Exception ex) {
-                        log.warn("Lỗi khi gọi trace Lazada cho đơn {}: {}", donGoc.getMaDonHangKenh(), ex.getMessage());
+                    }
+                    var routeRes = lazadaRoutingDecoder.decode(traceNode, donGoc.getDiaChiGiaoHang(), carrierName);
+                    if (routeRes != null) {
+                        maDinhTuyen = routeRes.routingCode();
+                        maTramPhat = routeRes.stationCode();
+                        tagGiaoNhan = routeRes.tagGiaoNhan();
                     }
                 }
-                var routeRes = lazadaRoutingDecoder.decode(traceNode, donGoc.getDiaChiGiaoHang(), carrierName);
-                if (routeRes != null) {
-                    maDinhTuyen = routeRes.routingCode();
-                    maTramPhat = routeRes.stationCode();
-                    tagGiaoNhan = routeRes.tagGiaoNhan();
+                if (isLazada && donGoc.getId() != null) {
+                    shippingDocUrl = "/api/v1/don-ban-hang/" + donGoc.getId() + "/van-don-san";
                 }
             }
 
