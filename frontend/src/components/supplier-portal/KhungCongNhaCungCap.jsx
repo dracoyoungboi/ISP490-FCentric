@@ -9,6 +9,7 @@ import {
 import ChanTrangVanHanh from '@/components/auth/ChanTrangVanHanh';
 import { DaiNgonNguChanMenu } from '@/components/shared/ChonNgonNgu';
 import { LY_DO_ROI_TRANG, xinRoiTrang } from '@/lib/chanRoiTrang';
+import { cn } from '@/lib/utils';
 import ThanhTabCong from './ThanhTabCong';
 import { t } from "@/i18n";
 
@@ -22,6 +23,8 @@ import { t } from "@/i18n";
  * Thanh tab "Cần xử lý" / "Lịch sử" (ThanhTabCong) nằm ngay dưới thanh trên ở mọi trang sau đăng nhập:
  * `tab` = tab đang mở (null ở trang biên bản / báo giá), `tuTaiSoViec`, `onRoiTrang` truyền thẳng cho ThanhTabCong.
  * `chanTrang`: vẽ chân trang đơn vị vận hành ở cuối (trang báo giá tắt: chân thẻ bảng là phần cuối trang).
+ * `vuaManHinh`: từ 768px khung cao đúng một màn hình, trang không dài ra theo số dòng; nội dung tự cuộn bên trong
+ * (trang Lịch sử: bảng cuộn trong khối, chân phân trang và chân trang luôn thấy).
  */
 export default function KhungCongNhaCungCap({
     tenNhaCungCap,
@@ -31,10 +34,11 @@ export default function KhungCongNhaCungCap({
     tuTaiSoViec = true,
     onRoiTrang,
     chanTrang = true,
+    vuaManHinh = false,
     children,
 }) {
     return (
-        <div className="flex min-h-dvh flex-col bg-bo-canvas font-backoffice text-bo-foreground">
+        <div className={cn('flex min-h-dvh flex-col bg-bo-canvas font-backoffice text-bo-foreground', vuaManHinh && 'md:h-dvh')}>
             <header className="shrink-0 border-b border-bo-border bg-bo-surface">
                 {/* Cùng bề rộng tối đa 1600px với nội dung trang để tên cổng và nút Thoát thẳng mép nội dung trên màn rộng */}
                 <div className="mx-auto flex h-14 w-full max-w-[1600px] items-center gap-3 pr-1.5 pl-4 md:h-16 md:gap-3.5 md:px-6">
