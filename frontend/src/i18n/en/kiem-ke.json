@@ -500,8 +500,6 @@
   "Xếp vào {{ma}}": "Shelve on {{ma}}",
   "người nhận {{nguoiNhap}}": "received by {{nguoiNhap}}",
   "Hàng có từ trước khi sổ kệ được ghi đúng": "Goods from before shelf records were kept correctly",
-  "Cần chọn kệ từng lô": "Choose a shelf for each lot",
-  "Xếp cả nhóm theo gợi ý": "Shelve whole group as suggested",
   "{{soGiu}} chờ nhặt": "{{soGiu}} awaiting picking",
   "/ tồn {{tonLo}}": "/ stock {{tonLo}}",
   "Chọn lô {{maLo}}": "Select lot {{maLo}}",

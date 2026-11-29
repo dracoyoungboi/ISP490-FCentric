@@ -125,17 +125,6 @@ function ChungTu({ nguon }) {
   );
 }
 
-/** Nút xếp cả nhóm theo gợi ý (chỉ các lô xếp ngay được). */
-function NutXepNhom({ ds, khoa, onXepNgay }) {
-  const ngay = ds.filter(xepNgayDuoc);
-  if (!ngay.length) return <span className="text-xs text-bo-muted">{t("Cần chọn kệ từng lô")}</span>;
-  return (
-    <NutChu onClick={() => onXepNgay(ngay)} disabled={khoa}>
-      {ngay.length === ds.length ? t("Xếp cả nhóm theo gợi ý") : t("Xếp {{soLo}} lô theo gợi ý", { count: ngay.length, soLo: soVN(ngay.length) })}
-    </NutChu>
-  );
-}
-
 const tongSo = (ds) => ds.reduce((s, h) => s + (Number(h.chuaCoKe) || 0), 0);
 /** Id các lô chọn được (xếp được lúc này) trong một nhóm. */
 const idChonDuoc = (ds) => ds.filter(coTheXep).map((h) => h.loHangId);
@@ -161,7 +150,8 @@ function OChonNhom({ ids, chon, onDoiChon, nhan }) {
 }
 
 /**
- * Bảng hàng chưa có kệ. `nhom` "phieu": gom theo chứng từ nhập (dòng đầu nhóm có ô chọn cả nhóm và nút xếp cả nhóm);
+ * Bảng hàng chưa có kệ. `nhom` "phieu": gom theo chứng từ nhập (dòng đầu nhóm có ô chọn cả nhóm; cố ý không có nút xếp
+ * cả nhóm một chạm vì dễ đưa cả chục lô lên kệ ngoài ý muốn: xếp nhiều lô thì tích chọn rồi dùng thanh "Đã chọn");
  * "lo": danh sách phẳng, cột Lô ghi thêm số phiếu nhập. Máy tính có ô chọn từng lô (thanh "Đã chọn" do trang vẽ);
  * điện thoại mỗi lô một thẻ, nút xếp nằm trong thẻ.
  */
@@ -221,7 +211,6 @@ export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, k
             {n.nguon !== undefined ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bo-border bg-[#f6f8fb] px-4 py-2.5">
                 <ChungTu nguon={n.nguon} />
-                <NutXepNhom ds={n.ds} khoa={khoa} onXepNgay={onXepNgay} />
               </div>
             ) : null}
             <ul className="divide-y divide-bo-border border-b border-bo-border last:border-b-0">
@@ -293,9 +282,7 @@ export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, k
                     <td className="whitespace-nowrap py-2.5 pr-4 text-right text-xs tabular-nums text-bo-muted">
                       {t("{{soLo}} lô ·", { count: n.ds.length, soLo: soVN(n.ds.length) })} <b className="font-semibold text-bo-foreground">{soVN(tongSo(n.ds))}</b> {t("sp")}
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-4 text-right">
-                      <NutXepNhom ds={n.ds} khoa={khoa} onXepNgay={onXepNgay} />
-                    </td>
+                    <td />
                   </tr>
                 ) : null}
                 {n.ds.map(dongLo)}
