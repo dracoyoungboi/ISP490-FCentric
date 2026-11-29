@@ -460,4 +460,38 @@ class PhieuXuatKhoServiceDetailTest {
 
         verify(chiTietRepo).findPickedLots(PHIEU_ID, 1);
     }
+
+    @Test
+    void kb17_phieuXuatDonTikTokVaLazada_traDuongDanNoiBoKhongRoRiUrlNgoai() {
+        DonBanHang donTikTok = DonBanHang.builder()
+                .id(701)
+                .soDonHang("TTS-701")
+                .maDonHangKenh("701")
+                .kenhBanHang(KenhBanHang.builder().id(11).maKenh("TIKTOK").tenKenh("TikTok Shop").build())
+                .ghiChu("[PDF_AWB: https://p16-oec-sg.ibyteimg.com/secret-signed.pdf]")
+                .build();
+        PhieuXuatKho pTikTok = phieu("ban_hang", 6);
+        pTikTok.setDonBanHang(donTikTok);
+        when(repository.findById(PHIEU_ID)).thenReturn(Optional.of(pTikTok));
+        when(chiTietRepo.findByPhieuXuatKhoIdAndLoHangIsNull(PHIEU_ID)).thenReturn(List.of());
+        when(chiTietRepo.findByPhieuXuatKhoIdAndLoHangIsNotNull(PHIEU_ID)).thenReturn(List.of());
+
+        PhieuXuatKhoDto dtoTikTok = service.getDetail(PHIEU_ID).getPhieu();
+        assertEquals("/api/v1/don-ban-hang/701/van-don-san", dtoTikTok.getShippingDocUrl());
+        assertEquals("/api/v1/don-ban-hang/701/van-don-san", dtoTikTok.getDonBanHang().getShippingDocUrl());
+
+        DonBanHang donLazada = DonBanHang.builder()
+                .id(702)
+                .soDonHang("LZD-702")
+                .maDonHangKenh("702")
+                .kenhBanHang(KenhBanHang.builder().id(12).maKenh("LAZADA").tenKenh("Lazada").build())
+                .build();
+        PhieuXuatKho pLazada = phieu("ban_hang", 6);
+        pLazada.setDonBanHang(donLazada);
+        when(repository.findById(PHIEU_ID)).thenReturn(Optional.of(pLazada));
+
+        PhieuXuatKhoDto dtoLazada = service.getDetail(PHIEU_ID).getPhieu();
+        assertEquals("/api/v1/don-ban-hang/702/van-don-san", dtoLazada.getShippingDocUrl());
+        assertEquals("/api/v1/don-ban-hang/702/van-don-san", dtoLazada.getDonBanHang().getShippingDocUrl());
+    }
 }
