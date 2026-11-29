@@ -1,15 +1,14 @@
 import { Fragment } from "react";
 import { Link } from "react-router-dom";
-import { CircleDashed, History, Loader2, MapPin, MapPinCheck, PackageOpen, Truck, Undo2, PackagePlus } from "lucide-react";
+import { CircleDashed, History, MapPin, PackageOpen, Truck, Undo2, PackagePlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import AnhBienThe from "@/components/chung-tu/AnhBienThe";
 import MauKichCo from "@/components/chung-tu/MauKichCo";
-import { NutChu } from "@/components/chung-tu/DongThongBao";
 import { soVN } from "@/components/chung-tu/bangChungTu";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "@/utils/formatters";
-import { LY_DO_KE, cauKhongGoiY, coTheXep, nhomTheoNguon, soXepDuoc, tieuDeNguon, xepNgayDuoc } from "./hangChuaCoKe";
+import { LY_DO_KE, cauKhongGoiY, coTheXep, nhomTheoNguon, tieuDeNguon, xepNgayDuoc } from "./hangChuaCoKe";
 import { t } from "@/i18n";
 
 const TH = "h-10 pr-4 text-[11px] font-semibold uppercase tracking-wide text-bo-muted whitespace-nowrap";
@@ -55,38 +54,19 @@ function OGoiY({ h }) {
 }
 
 /**
- * Nút của một lô: gợi ý đủ chỗ thì "Kệ khác" + xếp một chạm; không thì "Chọn kệ"; lô chưa xếp được (đang kiểm kê, phiếu
- * nhặt giữ hết) thì chỉ ghi trạng thái.
+ * Nút của một lô: một nút "Xếp kệ" mở hộp xếp kệ (kệ gợi ý và số lượng điền sẵn, bấm "Xếp lên kệ" trong hộp mới ghi);
+ * lô chưa xếp được (đang kiểm kê, phiếu nhặt giữ hết) thì chỉ ghi trạng thái. Cố ý không xếp một chạm trên dòng: nút
+ * ghi ngay cạnh nút mở hộp dễ bấm nhầm.
  */
-function ThaoTac({ h, dangXep, khoa, onXepNgay, onMoHop }) {
+function ThaoTac({ h, khoa, onMoHop }) {
   if (!coTheXep(h)) {
     return <span className="text-xs font-medium text-bo-muted">{h.dangKiemKe ? t("Đang kiểm kê") : t("Chờ nhặt")}</span>;
   }
-  if (!xepNgayDuoc(h)) {
-    return (
-      <Button size="sm" variant="outline" onClick={() => onMoHop([h])} disabled={khoa} className={NUT_VIEN}>
-        <PackageOpen className="size-3.5" />
-        {t("Chọn kệ")}
-      </Button>
-    );
-  }
   return (
-    <span className="inline-flex items-center gap-3">
-      <NutChu onClick={() => onMoHop([h])} disabled={khoa}>
-        {t("Kệ khác")}
-      </NutChu>
-      <Button
-        size="sm"
-        onClick={() => onXepNgay([h])}
-        disabled={khoa}
-        aria-busy={dangXep || undefined}
-        title={t("Xếp {{soSp}} sản phẩm vào kệ {{ma}}", { count: soXepDuoc(h), soSp: soVN(soXepDuoc(h)), ma: h.keGoiY.ma })}
-        className="h-8 gap-1.5 text-[13px]"
-      >
-        {dangXep ? <Loader2 className="size-3.5 animate-spin" /> : <MapPinCheck className="size-3.5" />}
-        {dangXep ? t("Đang xếp…") : t("Xếp vào {{ma}}", { ma: h.keGoiY.ma })}
-      </Button>
-    </span>
+    <Button size="sm" variant="outline" onClick={() => onMoHop([h])} disabled={khoa} className={NUT_VIEN}>
+      <PackageOpen className="size-3.5" />
+      {t("Xếp kệ")}
+    </Button>
   );
 }
 
@@ -125,17 +105,6 @@ function ChungTu({ nguon }) {
   );
 }
 
-/** Nút xếp cả nhóm theo gợi ý (chỉ các lô xếp ngay được). */
-function NutXepNhom({ ds, khoa, onXepNgay }) {
-  const ngay = ds.filter(xepNgayDuoc);
-  if (!ngay.length) return <span className="text-xs text-bo-muted">{t("Cần chọn kệ từng lô")}</span>;
-  return (
-    <NutChu onClick={() => onXepNgay(ngay)} disabled={khoa}>
-      {ngay.length === ds.length ? t("Xếp cả nhóm theo gợi ý") : t("Xếp {{soLo}} lô theo gợi ý", { count: ngay.length, soLo: soVN(ngay.length) })}
-    </NutChu>
-  );
-}
-
 const tongSo = (ds) => ds.reduce((s, h) => s + (Number(h.chuaCoKe) || 0), 0);
 /** Id các lô chọn được (xếp được lúc này) trong một nhóm. */
 const idChonDuoc = (ds) => ds.filter(coTheXep).map((h) => h.loHangId);
@@ -161,11 +130,12 @@ function OChonNhom({ ids, chon, onDoiChon, nhan }) {
 }
 
 /**
- * Bảng hàng chưa có kệ. `nhom` "phieu": gom theo chứng từ nhập (dòng đầu nhóm có ô chọn cả nhóm và nút xếp cả nhóm);
+ * Bảng hàng chưa có kệ. `nhom` "phieu": gom theo chứng từ nhập (dòng đầu nhóm có ô chọn cả nhóm; cố ý không có nút xếp
+ * cả nhóm một chạm vì dễ đưa cả chục lô lên kệ ngoài ý muốn: xếp nhiều lô thì tích chọn rồi dùng thanh "Đã chọn");
  * "lo": danh sách phẳng, cột Lô ghi thêm số phiếu nhập. Máy tính có ô chọn từng lô (thanh "Đã chọn" do trang vẽ);
  * điện thoại mỗi lô một thẻ, nút xếp nằm trong thẻ.
  */
-export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, khoa, onXepNgay, onMoHop }) {
+export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, khoa, onMoHop }) {
   const nhomDs = nhom === "phieu" ? nhomTheoNguon(ds) : [{ khoa: "tat-ca", nguon: undefined, ds }];
   const tatCa = idChonDuoc(ds);
 
@@ -207,7 +177,7 @@ export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, k
         <PhuSoChuaCoKe h={h} />
       </td>
       <td className="whitespace-nowrap py-3 pr-4 text-right">
-        <ThaoTac h={h} dangXep={dangXep.has(h.loHangId)} khoa={khoa} onXepNgay={onXepNgay} onMoHop={onMoHop} />
+        <ThaoTac h={h} khoa={khoa} onMoHop={onMoHop} />
       </td>
     </tr>
   );
@@ -221,7 +191,6 @@ export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, k
             {n.nguon !== undefined ? (
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-bo-border bg-[#f6f8fb] px-4 py-2.5">
                 <ChungTu nguon={n.nguon} />
-                <NutXepNhom ds={n.ds} khoa={khoa} onXepNgay={onXepNgay} />
               </div>
             ) : null}
             <ul className="divide-y divide-bo-border border-b border-bo-border last:border-b-0">
@@ -249,7 +218,7 @@ export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, k
                       <OGoiY h={h} />
                     </span>
                     <span className="ml-auto shrink-0">
-                      <ThaoTac h={h} dangXep={dangXep.has(h.loHangId)} khoa={khoa} onXepNgay={onXepNgay} onMoHop={onMoHop} />
+                      <ThaoTac h={h} khoa={khoa} onMoHop={onMoHop} />
                     </span>
                   </span>
                 </li>
@@ -293,9 +262,7 @@ export default function BangHangChuaCoKe({ ds, nhom, chon, onDoiChon, dangXep, k
                     <td className="whitespace-nowrap py-2.5 pr-4 text-right text-xs tabular-nums text-bo-muted">
                       {t("{{soLo}} lô ·", { count: n.ds.length, soLo: soVN(n.ds.length) })} <b className="font-semibold text-bo-foreground">{soVN(tongSo(n.ds))}</b> {t("sp")}
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-4 text-right">
-                      <NutXepNhom ds={n.ds} khoa={khoa} onXepNgay={onXepNgay} />
-                    </td>
+                    <td />
                   </tr>
                 ) : null}
                 {n.ds.map(dongLo)}

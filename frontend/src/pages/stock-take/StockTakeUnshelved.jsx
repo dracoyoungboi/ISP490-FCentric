@@ -16,6 +16,7 @@ import SearchInput from "@/components/shared/SearchInput";
 import BangHangChuaCoKe from "@/components/kiem-ke/BangHangChuaCoKe";
 import ChonKhoKiemKe from "@/components/kiem-ke/ChonKhoKiemKe";
 import HopXepKe from "@/components/kiem-ke/HopXepKe";
+import HopXepKeChungTu from "@/components/kiem-ke/HopXepKeChungTu";
 import {
   coTheXep,
   gomTheoLo,
@@ -58,8 +59,9 @@ function cauTheoLo(phan, maLo, maKe) {
 
 /**
  * Hàng chưa có kệ (/warehouse/unshelved?khoId=&tuDot=&phieuChuyen=&phieuNhap=): lô còn tồn ở kho mà sổ kệ chưa ghi đủ
- * (tồn lô ở kho − Σ kệ), thường là hàng vừa nhận chuyển kho hoặc khách trả. Gom theo chứng từ nhập; lô có kệ gợi ý đủ chỗ
- * xếp một chạm, chọn nhiều lô xếp một lượt, cần kệ khác / chia kệ thì mở hộp. Chỉ ghi sổ kệ, tồn kho không đổi.
+ * (tồn lô ở kho − Σ kệ), thường là hàng vừa nhận chuyển kho hoặc khách trả. Gom theo chứng từ nhập; nút "Xếp kệ" của từng lô mở
+ * hộp (kệ gợi ý điền sẵn, đổi kệ / chia kệ được), tích nhiều lô thì xếp một lượt ở thanh "Đã chọn". Chỉ ghi sổ kệ, tồn
+ * kho không đổi.
  * `tuDot`: đợt kiểm kê vừa bị chặn vì hàng chưa có kệ (có nút quay lại). `phieuChuyen` / `phieuNhap`: chỉ hàng của một
  * chứng từ (liên kết "Xếp kệ" ở phiếu chuyển kho, phiếu nhập; có nút về chứng từ).
  */
@@ -70,6 +72,8 @@ export default function StockTakeUnshelved() {
   const phieuChuyen = soTuUrl(params, "phieuChuyen");
   const phieuNhap = soTuUrl(params, "phieuNhap");
   const kho = useKhoKiemKe();
+  const khoDangXem = kho.dsKho.find((k) => k.id === kho.khoId);
+  const tenKhoDangXem = khoDangXem?.tenKho ?? khoDangXem?.ten ?? null;
   const laQtv = hasAnyRole([ROLES.QUAN_TRI_VIEN]);
 
   const tai = useCallback(() => layHangChuaCoKe(kho.khoId), [kho.khoId]);
@@ -88,7 +92,8 @@ export default function StockTakeUnshelved() {
   // Lô đang chọn gắn với kho: một lô có hàng chưa có kệ ở nhiều kho, đổi kho thì lựa chọn cũ không còn hiệu lực
   const [chonTheoKho, setChonTheoKho] = useState({ khoId: null, ids: RONG });
   const chon = chonTheoKho.khoId === kho.khoId ? chonTheoKho.ids : RONG;
-  const [dangXep, setDangXep] = useState(() => new Set());
+  // Hộp xem lại các lô đang chọn trước khi xếp theo gợi ý (mỗi lô một kệ): `phien` đổi mỗi lần mở
+  const [xemLai, setXemLai] = useState({ phien: 0, mo: false, ids: [] });
   // Hộp xếp kệ: `phien` đổi mỗi lần mở (hộp dựng lại với lô mới), giữ nguyên khi đóng để Radix trả tiêu điểm
   const [hop, setHop] = useState({ phien: 0, mo: false, ds: [] });
   const [dangChayHop, setDangChayHop] = useState(false);
@@ -104,9 +109,9 @@ export default function StockTakeUnshelved() {
   // Thanh "Đã chọn" chỉ tính lô đang hiện và xếp được (lô bị tìm kiếm / bộ lọc ẩn đi không bị xếp ngoài ý muốn)
   const daChon = ds.filter((h) => chon.has(h.loHangId) && coTheXep(h));
   const daChonXepNgay = daChon.filter(xepNgayDuoc);
-  const khoa = dangXep.size > 0 || dangChayHop;
+  const khoa = dangChayHop;
 
-  useTaiLaiKhiQuayLai(() => q.reload(), { bat: !q.loading && !hop.mo && !khoa, lanCuoi: q.capNhatLuc });
+  useTaiLaiKhiQuayLai(() => q.reload(), { bat: !q.loading && !hop.mo && !xemLai.mo && !khoa, lanCuoi: q.capNhatLuc });
 
   const doiChon = (ids, bat) =>
     setChonTheoKho((cu) => {
@@ -174,20 +179,22 @@ export default function StockTakeUnshelved() {
     if (!document.activeElement || document.activeElement === document.body) bangRef.current?.focus();
   };
 
-  /** Xếp một chạm vào kệ gợi ý (một lô, cả nhóm hoặc các lô đang chọn); lô không xếp ngay được thì bỏ qua. */
-  const xepNgay = async (dsLo) => {
-    const ngay = dsLo.filter(xepNgayDuoc);
-    if (!ngay.length || khoa) return;
-    setDangXep(new Set(ngay.map((h) => h.loHangId)));
-    try {
-      const kq = await ghi(ngay.map((h) => ({ loHangId: h.loHangId, viTriKhoId: h.keGoiY.id, soLuong: soXepDuoc(h) })));
-      sauKhiXep(kq, ngay);
-    } catch (error) {
-      toast.error(t("Chưa xếp được lên kệ"), { description: getApiErrorMessage(error, t("Lỗi kết nối. Thử lại sau giây lát.")) });
-      q.reload();
-    } finally {
-      setDangXep(new Set());
-    }
+  /**
+   * Thanh "Đã chọn" > "Xếp N lô theo gợi ý": mở hộp liệt kê từng lô và kệ sẽ vào (để sau, đổi kệ được), bấm nút trong
+   * hộp mới ghi. Không ghi thẳng: mỗi lô một kệ khác nhau, người kho cần thấy hết trước khi xác nhận đã cất đúng chỗ.
+   */
+  const moXemLai = (dsLo) => {
+    if (!dsLo.length || khoa) return;
+    setXemLai((cu) => ({ phien: cu.phien + 1, mo: true, ids: dsLo.map((h) => h.loHangId) }));
+  };
+  const dongXemLai = () => {
+    setXemLai((cu) => ({ ...cu, mo: false }));
+    q.reload();
+  };
+  /** Một lượt trong hộp xem lại ghi được: bỏ chọn các lô đó, tải lại bảng. */
+  const sauXemLai = (kq) => {
+    doiChon([...new Set(kq.daXep.map((p) => p.loHangId))], false);
+    q.reload();
   };
 
   const moHop = (dsLo) => {
@@ -272,7 +279,7 @@ export default function StockTakeUnshelved() {
             {t("Xem cả kho")}
           </Button>
         ) : veDot ? (
-          <Button onClick={veDot} className="gap-2">
+          <Button onClick={veDot} className="gap-2 bg-bo-primary text-white hover:bg-bo-primary-hover">
             <ArrowLeft className="size-4" />
             {t("Về đợt kiểm kê")}
           </Button>
@@ -304,9 +311,7 @@ export default function StockTakeUnshelved() {
         nhom={nhom}
         chon={chon}
         onDoiChon={doiChon}
-        dangXep={dangXep}
         khoa={khoa}
-        onXepNgay={xepNgay}
         onMoHop={moHop}
       />
     </div>
@@ -328,7 +333,7 @@ export default function StockTakeUnshelved() {
           {t("Chọn một kệ cho {{soLo}} lô", { count: daChon.length, soLo: soVN(daChon.length) })}
         </Button>
         {daChonXepNgay.length ? (
-          <Button size="sm" onClick={() => xepNgay(daChonXepNgay)} disabled={khoa} className="h-8 gap-1.5 text-[13px]">
+          <Button size="sm" onClick={() => moXemLai(daChon)} disabled={khoa} className="h-8 gap-1.5 bg-bo-primary text-[13px] text-white hover:bg-bo-primary-hover">
             <MapPinCheck className="size-3.5" />
             {t("Xếp {{soLo}} lô theo gợi ý", { count: daChonXepNgay.length, soLo: soVN(daChonXepNgay.length) })}
           </Button>
@@ -456,6 +461,21 @@ export default function StockTakeUnshelved() {
           </TableShell>
         </>
       )}
+
+      {xemLai.mo ? (
+        <HopXepKeChungTu
+          key={xemLai.phien}
+          mo
+          kho={{ id: kho.khoId, ten: tenKhoDangXem }}
+          phieuChuyenId={phieuChuyen}
+          phieuNhapId={phieuNhap}
+          loHangIds={xemLai.ids}
+          tieuDe={t("Xếp {{soLo}} lô đã chọn lên kệ", { count: xemLai.ids.length, soLo: soVN(xemLai.ids.length) })}
+          ghiPhan={ghi}
+          onDaXep={sauXemLai}
+          onDong={dongXemLai}
+        />
+      ) : null}
 
       <HopXepKe
         key={hop.phien}

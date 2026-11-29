@@ -100,8 +100,25 @@ function DongLo({ h, xepGoiY, loi, khoa, onDeSau, onXepGoiY, onChonKe }) {
  * `onDong()`: hộp đóng (nơi gọi đếm lại dòng nhắc). `tuMo`: hộp tự mở ngay sau khi nhận hàng — tải xong mà không lô nào
  * xếp được lúc này (đang kiểm kê, phiếu nhặt giữ hết, người khác vừa xếp) thì tự đóng, không bày hộp không làm gì được.
  * Nơi gọi đổi `key` mỗi lần mở để hộp dựng lại từ đầu.
+ *
+ * Dùng ở màn Hàng chưa có kệ để xem lại các lô đang chọn trước khi xếp theo gợi ý: `loHangIds` (chỉ các lô này, vẫn lọc
+ * theo chứng từ nếu có), `ghiPhan(phan)` gửi thay cách gửi mặc định (theo kho đang xem của màn đó) và trả kết quả
+ * tomTatKetQua, `onDaXep(kq)` sau mỗi lượt có phần ghi được (bỏ chọn, tải lại bảng). Khi đó không có liên kết sang màn
+ * Hàng chưa có kệ, nút đóng là "Quay lại".
  */
-export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNhapId = null, tieuDe, soChungTu, tuMo = false, onDong }) {
+export default function HopXepKeChungTu({
+  mo,
+  kho,
+  phieuChuyenId = null,
+  phieuNhapId = null,
+  loHangIds = null,
+  tieuDe,
+  soChungTu,
+  tuMo = false,
+  ghiPhan = null,
+  onDaXep,
+  onDong,
+}) {
   const navigate = useNavigate();
   const khoId = kho?.id ?? null;
   const tenKho = kho?.ten ?? kho?.tenKho ?? null;
@@ -109,7 +126,13 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
   const tai = useCallback(() => layHangChuaCoKe(khoId), [khoId]);
   const q = useTaiDuLieu(tai, `xep-ke-chung-tu-${khoId}-${phieuChuyenId}-${phieuNhapId}-${lanTai}`, { enabled: mo && khoId != null });
   const duLieu = q.dungKhoa ? q.data : undefined;
-  const ds = useMemo(() => locHangChuaCoKe(duLieu ?? [], { phieuChuyen: phieuChuyenId, phieuNhap: phieuNhapId }), [duLieu, phieuChuyenId, phieuNhapId]);
+  const theoLoChon = loHangIds != null;
+  const ds = useMemo(() => {
+    const theoChungTu = locHangChuaCoKe(duLieu ?? [], { phieuChuyen: phieuChuyenId, phieuNhap: phieuNhapId });
+    if (!theoLoChon) return theoChungTu;
+    const ids = new Set(loHangIds);
+    return theoChungTu.filter((h) => ids.has(h.loHangId));
+  }, [duLieu, phieuChuyenId, phieuNhapId, theoLoChon, loHangIds]);
   // Lô người dùng bấm "Để sau" (mặc định mọi lô có kệ gợi ý đủ chỗ đều được xếp)
   const [deSau, setDeSau] = useState(() => new Set());
   const [loiLo, setLoiLo] = useState(() => new Map());
@@ -134,7 +157,9 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
       ? t("Chưa tải được hàng chưa có kệ")
       : !xepGoiY.length
         ? !ds.length
-          ? t("Hàng của phiếu đã có kệ hết")
+          ? theoLoChon
+            ? t("Các lô đã chọn đã có kệ hết")
+            : t("Hàng của phiếu đã có kệ hết")
           : !coLoXepDuoc
             ? t("Các lô chưa xếp được lúc này")
             : t("Chưa chọn lô nào để xếp: bấm Xếp vào… hoặc Chọn kệ ở từng lô")
@@ -156,6 +181,7 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
 
   /** Gửi các phần xếp kệ ở kho của chứng từ (đổi kho làm việc về kho đó trước, như mọi thao tác ghi theo kho). */
   const ghi = async (phan) => {
+    if (ghiPhan) return ghiPhan(phan);
     lamViecTaiKho(kho);
     return tomTatKetQua(await xepKeNhieu(khoId, phan));
   };
@@ -170,6 +196,7 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
       });
     }
     taiLaiSoHangChuaCoKe();
+    if (kq.daXep.length) onDaXep?.(kq);
   };
 
   const xepCacLoGoiY = async () => {
@@ -183,7 +210,9 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
       if (!loLoi.length) {
         const conDeSau = ds.filter((h) => !xepGoiY.includes(h)).length;
         if (conDeSau) {
-          toast.info(t("{{soLo}} lô để sau", { count: conDeSau, soLo: soVN(conDeSau) }), { description: t("Hàng ở lại phần chưa có kệ; xếp tiếp ở dòng nhắc trên phiếu hoặc màn Hàng chưa có kệ.") });
+          toast.info(t("{{soLo}} lô để sau", { count: conDeSau, soLo: soVN(conDeSau) }), {
+            description: theoLoChon ? t("Hàng ở lại danh sách hàng chưa có kệ.") : t("Hàng ở lại phần chưa có kệ; xếp tiếp ở dòng nhắc trên phiếu hoặc màn Hàng chưa có kệ."),
+          });
         }
         onDong?.();
         return;
@@ -261,7 +290,7 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
         tieuDe={tieuDe}
         moTa={`${tenKho ?? t("Kho")}${soChungTu ? ` · ${soChungTu}` : ""} · ${daTai ? t("{{conLai}} sản phẩm, {{soLo}} lô chưa có kệ", { conLai: soVN(conLai), soLo: soVN(ds.length), count: ds.length }) : t("đang tải")}.${ds.some(xepNgayDuoc) ? t(" Kệ gợi ý đã chọn sẵn cho từng lô, đổi được.") : ""}${t(" Xếp kệ chỉ ghi sổ kệ, tồn kho không đổi.")}`}
         nhanXacNhan={xepGoiY.length ? t("Xếp {{soLo}} lô lên kệ", { count: xepGoiY.length, soLo: soVN(xepGoiY.length) }) : t("Xếp lên kệ")}
-        nhanQuayLai={xongHet ? t("Đóng") : t("Để sau")}
+        nhanQuayLai={xongHet ? t("Đóng") : theoLoChon ? t("Quay lại") : t("Để sau")}
         iconXacNhan={PackageCheck}
         dangChay={dangChay}
         khoaXacNhan={Boolean(lyDoKhoa)}
@@ -277,7 +306,9 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
             {t("Không tải được hàng chưa có kệ: {{loiTai}}.", { loiTai: getApiErrorMessage(loiTai, t("lỗi kết nối")) })} <NutChu onClick={q.reload}>{t("Thử lại")}</NutChu>
           </p>
         ) : xongHet ? (
-          <p className="py-8 text-center text-[13px] text-bo-muted">{t("Hàng của phiếu đã có kệ hết ở {{noi}}.", { noi: tenKho ?? t("kho này") })}</p>
+          <p className="py-8 text-center text-[13px] text-bo-muted">
+            {theoLoChon ? t("Các lô đã chọn đã có kệ hết ở {{noi}}.", { noi: tenKho ?? t("kho này") }) : t("Hàng của phiếu đã có kệ hết ở {{noi}}.", { noi: tenKho ?? t("kho này") })}
+          </p>
         ) : (
           <div className="grid gap-1">
             <ul className="divide-y divide-bo-border">
@@ -300,9 +331,11 @@ export default function HopXepKeChungTu({ mo, kho, phieuChuyenId = null, phieuNh
                   ? t("Bấm nút xếp: {{soSanPham}} sản phẩm của {{soLo}} lô lên kệ gợi ý{{phanDeSau}}.", { count: soSanPham, soSanPham: soVN(soSanPham), soLo: soVN(xepGoiY.length), phanDeSau: xepGoiY.length < ds.length ? t("; {{soLo}} lô để sau", { count: ds.length - xepGoiY.length, soLo: soVN(ds.length - xepGoiY.length) }) : "" })
                   : t("Chưa có lô nào được chọn để xếp.")}
               </span>
-              <NutChu onClick={moManChung} disabled={dangChay}>
-                {t("Mở màn Hàng chưa có kệ")}
-              </NutChu>
+              {theoLoChon ? null : (
+                <NutChu onClick={moManChung} disabled={dangChay}>
+                  {t("Mở màn Hàng chưa có kệ")}
+                </NutChu>
+              )}
             </div>
           </div>
         )}

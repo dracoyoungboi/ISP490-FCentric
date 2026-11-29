@@ -10,7 +10,6 @@ import { KhungLoiTai, KhungXuongCong } from '@/components/supplier-portal/TrangT
 import { cachXuLyLichSu, nhanHangLoi } from '@/components/supplier-portal/congUtils';
 import { xuLyLoiTai } from '@/components/supplier-portal/loiCong';
 import { NHAN_KET_QUA_BAO_GIA } from '@/constants/congNhaCungCap';
-import { LUA_CHON_SO_DONG } from '@/constants/phanTrang';
 import { duongDanBaoGia, duongDanBienBan } from '@/components/supplier-portal/phienCong';
 import { useCongNcc, useTieuDeCong } from '@/components/supplier-portal/useCongNcc';
 import congNhaCungCapService from '@/services/congNhaCungCapService';
@@ -28,6 +27,12 @@ const NUT_PHU = 'h-10 border-bo-border bg-bo-surface px-4 text-bo-foreground hov
 const TRE_TIM = 300;
 /** Cổng mặc định 10 dòng mỗi trang (trang quản trị 20): nhà cung cấp thường chỉ tra vài chứng từ gần đây. */
 const SO_DONG_MAC_DINH = 10;
+/** Cổng bỏ lựa chọn 100 dòng: nhà cung cấp chỉ có vài chục chứng từ, 50 dòng đã đủ xem một lượt. */
+const LUA_CHON_SO_DONG = [10, 20, 50];
+/** Từ 768px bảng cuộn trong khối (khung cao một màn hình): đầu bảng dính mép trên vùng cuộn. */
+const DAU_BANG_DINH = 'md:sticky md:top-0 md:z-10 md:shadow-[0_1px_0_var(--color-bo-border)]';
+/** Vùng cuộn của bảng: chiếm hết phần còn lại của khối, cuộn dọc (và ngang khi khối hẹp hơn bảng). */
+const VUNG_CUON_BANG = 'hidden md:block md:min-h-0 md:flex-1 md:overflow-auto';
 const NGAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Đổi vài tham số trên địa chỉ (null / rỗng: bỏ tham số), giữ các tham số khác. */
@@ -110,13 +115,18 @@ export default function CongLichSu() {
     const doiThamSo = (moi) => setThamSo(datThamSo(thamSo, { trang: null, ...moi }), { replace: true });
     const doiTrang = (trang) => {
         setThamSo(datThamSo(thamSo, { trang: trang > 0 ? String(trang + 1) : null }), { replace: true });
-        // Đang cuộn quá đầu bảng thì đưa đầu bảng lên; bảng còn trong màn thì không nhảy
+        // Điện thoại (cuộn cả trang): đang cuộn quá đầu danh sách thì đưa đầu danh sách lên
         const dau = dauBangRef.current;
         if (dau && dau.getBoundingClientRect().top < 0) {
             const giam = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
             dau.scrollIntoView({ block: 'start', behavior: giam ? 'auto' : 'smooth' });
         }
     };
+    // Đổi trang, số dòng, thẻ hay bộ lọc: vùng cuộn của bảng (máy tính) về đầu, không giữ chỗ cuộn của lần trước
+    useEffect(() => {
+        const cuon = dauBangRef.current?.querySelector('[data-cuon-bang]');
+        if (cuon) cuon.scrollTop = 0;
+    }, [the, trangDiaChi, soDong, tuKhoa, tuNgay, denNgay]);
     const demThe = { 'bao-gia': data?.baoGia.items.length ?? null, 'tra-hang': data?.traHang.items.length ?? null };
 
     if (!phien) return null;
@@ -131,10 +141,12 @@ export default function CongLichSu() {
     const dongTrang = duLieu ? duLieu.items.slice(trang * soDong, (trang + 1) * soDong) : [];
 
     return (
-        <KhungCongNhaCungCap tenNhaCungCap={phien.nhaCungCap?.ten} email={phien.nhaCungCap?.email} onThoat={thoat} tab="lich-su">
-            {/* Khối trắng luôn kéo tới sát chân trang (chốt 26/11), cùng Cần xử lý: mép dưới không nhảy khi đổi tab */}
-            <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-4 md:p-6">
-                <div className="flex flex-1 flex-col overflow-hidden rounded-xl border border-bo-border bg-bo-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <KhungCongNhaCungCap tenNhaCungCap={phien.nhaCungCap?.ten} email={phien.nhaCungCap?.email} onThoat={thoat} tab="lich-su" vuaManHinh>
+            {/* Khối trắng luôn kéo tới sát chân trang (chốt 26/11), cùng Cần xử lý: mép dưới không nhảy khi đổi tab.
+                Từ 768px khung cao đúng một màn hình: chọn 50 dòng thì bảng cuộn trong khối, trang không dài ra, chân
+                phân trang luôn ở đáy khối. Màn quá thấp thì khối giữ tối thiểu 26rem và trang cuộn như thường. */}
+            <main className="mx-auto flex w-full max-w-[1600px] flex-1 flex-col p-4 md:min-h-[26rem] md:p-6">
+                <div className="flex flex-1 flex-col rounded-xl border border-bo-border bg-bo-surface shadow-[0_1px_2px_rgba(16,24,40,0.04)] md:min-h-0">
                     <div className="px-4 pt-5 pb-4 md:px-6 md:pt-6">
                         <h1 className={TIEU_DE_TRANG}>{t("Lịch sử báo giá và hàng lỗi")}</h1>
                     </div>
@@ -214,7 +226,7 @@ export default function CongLichSu() {
                         role="tabpanel"
                         aria-labelledby={`ls-the-${the}`}
                         aria-busy={loading || undefined}
-                        className={cn('flex flex-1 flex-col scroll-mt-4 transition-opacity', loading && !dungKhoa && duLieu && 'opacity-60')}
+                        className={cn('flex flex-1 flex-col scroll-mt-4 transition-opacity md:min-h-0', loading && !dungKhoa && duLieu && 'opacity-60')}
                     >
                         {/* Lỗi của lần tải theo bộ lọc đang chọn: báo lỗi, không để bảng của bộ lọc cũ như thể là kết quả */}
                         {loiTai && (!duLieu || !dungKhoa) ? (
@@ -241,14 +253,16 @@ export default function CongLichSu() {
                                 ) : (
                                     <BangBaoGia ds={dongTrang} onMo={(id) => navigate(duongDanBaoGia(id))} />
                                 )}
-                                {/* Kẻ cả đáy: khối kéo hết chiều cao nên dưới chân phân trang có thể còn phần trắng */}
-                                <div className="border-y border-bo-border px-4 py-3 md:px-6">
+                                {/* Điện thoại kẻ cả đáy (khối kéo hết chiều cao, dưới chân có thể còn phần trắng); từ 768px
+                                    chân phân trang là đáy khối nên chỉ kẻ trên */}
+                                <div className="shrink-0 border-y border-bo-border px-4 py-3 md:border-b-0 md:px-6">
                                     <TablePagination
                                         page={trang}
                                         size={soDong}
                                         total={tong}
                                         onPageChange={doiTrang}
                                         onSizeChange={(so) => doiThamSo({ so: so === SO_DONG_MAC_DINH ? null : String(so) })}
+                                        sizeOptions={LUA_CHON_SO_DONG}
                                         canGiua
                                     />
                                 </div>
@@ -323,9 +337,9 @@ const moKhiBamDong = (onMo, id) => (e) => {
 function BangBaoGia({ ds, onMo }) {
     return (
         <>
-            <div className="hidden overflow-x-auto md:block">
+            <div data-cuon-bang className={VUNG_CUON_BANG}>
                 <table className="w-full min-w-[760px] text-sm">
-                    <thead>
+                    <thead className={DAU_BANG_DINH}>
                         <tr className="border-b border-bo-border bg-bo-surface-subtle">
                             <th scope="col" className={cn(TIEU_DE_COT, COT_DAU)}>{t("Đơn mua", { context: "nhan" })}</th>
                             <th scope="col" className={TIEU_DE_COT}>{t("Ngày yêu cầu")}</th>
@@ -442,9 +456,9 @@ function HangLoi({ dong }) {
 function BangTraHang({ ds, onMo }) {
     return (
         <>
-            <div className="hidden overflow-x-auto md:block">
+            <div data-cuon-bang className={VUNG_CUON_BANG}>
                 <table className="w-full min-w-[820px] text-sm">
-                    <thead>
+                    <thead className={DAU_BANG_DINH}>
                         <tr className="border-b border-bo-border bg-bo-surface-subtle">
                             <th scope="col" className={cn(TIEU_DE_COT, COT_DAU)}>{t("Biên bản")}</th>
                             <th scope="col" className={TIEU_DE_COT}>{t("Ngày lập")}</th>
