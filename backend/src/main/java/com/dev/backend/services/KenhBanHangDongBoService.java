@@ -154,6 +154,14 @@ public interface KenhBanHangDongBoService {
     String layShippingDocumentUrlTikTok(String maDonHangKenh);
 
     /**
+     * Lấy đường dẫn tải file PDF vận đơn chính thức (A6) từ TikTok Shop Open Platform;
+     * khi {@code boQuaCache} = true sẽ bỏ qua link PDF_AWB cũ để lấy link mới nhất từ sàn.
+     */
+    default String layShippingDocumentUrlTikTok(String maDonHangKenh, boolean boQuaCache) {
+        return layShippingDocumentUrlTikTok(maDonHangKenh);
+    }
+
+    /**
      * Đồng bộ chuyển đơn hàng Shopify sang Đang thực hiện (in_progress)
      * khi FCentric bắt đầu quy trình kho (Chờ nhặt hàng, Chờ đóng gói, Chờ xuất kho).
      */

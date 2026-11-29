@@ -10888,6 +10888,11 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
     @Override
     public String layShippingDocumentUrlTikTok(String maDonHangKenh) {
+        return layShippingDocumentUrlTikTok(maDonHangKenh, false);
+    }
+
+    @Override
+    public String layShippingDocumentUrlTikTok(String maDonHangKenh, boolean boQuaCache) {
         if (maDonHangKenh == null || maDonHangKenh.isBlank()) return null;
         String appKey = kenhBanHangService.getTikTokAppKey();
         String appSecret = kenhBanHangService.getDecryptedTikTokAppSecret();
@@ -10900,8 +10905,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 .or(() -> donBanHangRepository.findBySoDonHang("TTS-" + maDonHangKenh))
                 .orElse(null);
 
-        // 1. Kiểm tra cache trong ghi chú đơn hàng
-        if (don != null && don.getGhiChu() != null) {
+        // 1. Kiểm tra cache trong ghi chú đơn hàng (trừ khi buộc làm mới do link cũ hết hạn)
+        if (!boQuaCache && don != null && don.getGhiChu() != null) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\[PDF_AWB:\\s*([^\\]]+)\\]").matcher(don.getGhiChu());
             if (m.find()) {
                 String cachedUrl = m.group(1).trim();
@@ -10954,13 +10959,22 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             }
         }
 
-        // 5. Gọi API lấy link PDF AWB chính thức
+        // 5. Gọi API lấy link PDF AWB chính thức và ghi đè cache [PDF_AWB: ...] nếu đã thay đổi
         if (packageId != null && !packageId.isBlank()) {
             String docUrl = getTikTokShopClient().getPackageShippingDocumentUrl(appKey, appSecret, token, cipher, packageId);
             if (docUrl != null && !docUrl.isBlank() && don != null) {
+                String trimmedUrl = docUrl.trim();
                 String currentNote = don.getGhiChu() != null ? don.getGhiChu() : "";
-                if (!currentNote.contains("[PDF_AWB:")) {
-                    don.setGhiChu((currentNote.isBlank() ? "" : currentNote + " | ") + "[PDF_AWB: " + docUrl.trim() + "]");
+                String newTag = "[PDF_AWB: " + trimmedUrl + "]";
+                String updatedNote;
+                if (java.util.regex.Pattern.compile("\\[PDF_AWB:\\s*[^\\]]+\\]").matcher(currentNote).find()) {
+                    updatedNote = currentNote.replaceFirst("\\[PDF_AWB:\\s*[^\\]]+\\]",
+                            java.util.regex.Matcher.quoteReplacement(newTag));
+                } else {
+                    updatedNote = (currentNote.isBlank() ? "" : currentNote + " | ") + newTag;
+                }
+                if (!updatedNote.equals(currentNote)) {
+                    don.setGhiChu(updatedNote);
                     don.setNgayCapNhat(Instant.now());
                     donBanHangRepository.save(don);
                     log.info("[TIKTOK-FULFILLMENT] Đã lưu cache URL PDF vận đơn gốc TikTok Shop cho đơn {}", don.getSoDonHang());
