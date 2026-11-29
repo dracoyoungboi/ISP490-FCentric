@@ -55,8 +55,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dev.backend.dto.response.customize.LazadaOrderTrackingDto;
+import com.dev.backend.dto.response.customize.VanDonHienThiDto;
 import com.dev.backend.dto.response.customize.VanDonSanDto;
 import com.dev.backend.utils.BarcodeHelper;
+import com.dev.backend.utils.PdfSangAnhHelper;
 import com.dev.backend.services.KenhBanHangService;
 import com.dev.backend.services.lazada.LazadaClient;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -1804,6 +1806,33 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         }
 
         throw new CommonException(ThongDiep.of("banHang.kenhChuaHoTroInVanDon", maKenh), HttpStatus.BAD_REQUEST, null);
+    }
+
+    /**
+     * Lấy vận đơn sàn ở định dạng an toàn cho trình duyệt (chuyển PDF sang danh sách ảnh PNG
+     * độ nét cao để hiển thị trực tiếp bằng thẻ &lt;img&gt;, tránh bị CSP frame-src / object-src chặn).
+     */
+    @Transactional(readOnly = true)
+    public VanDonHienThiDto layVanDonSanHienThi(Integer id) {
+        return chuyenVanDonSangHienThi(layVanDonSan(id));
+    }
+
+    static VanDonHienThiDto chuyenVanDonSangHienThi(VanDonSanDto raw) {
+        if (raw == null || raw.duLieu() == null) {
+            return new VanDonHienThiDto("html", List.of(), "", null, null);
+        }
+        String mime = raw.mimeType() != null ? raw.mimeType().toLowerCase(java.util.Locale.ROOT) : "";
+        boolean laPdf = mime.contains("pdf") || PdfSangAnhHelper.laPdf(raw.duLieu());
+        if (laPdf) {
+            List<String> trangAnh = PdfSangAnhHelper.chuyenPdfThanhDataUrlPng(raw.duLieu());
+            String pdfBase64 = Base64.getEncoder().encodeToString(raw.duLieu());
+            if (!trangAnh.isEmpty()) {
+                return new VanDonHienThiDto("anh", trangAnh, null, pdfBase64, raw.tenTep());
+            }
+            return new VanDonHienThiDto("pdf", List.of(), null, pdfBase64, raw.tenTep());
+        }
+        String html = new String(raw.duLieu(), StandardCharsets.UTF_8);
+        return new VanDonHienThiDto("html", List.of(), html, null, raw.tenTep());
     }
 
     /**
