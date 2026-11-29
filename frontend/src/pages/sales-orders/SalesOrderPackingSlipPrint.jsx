@@ -18,9 +18,17 @@ export default function SalesOrderPackingSlipPrint() {
         const don = payload?.donBanHang ?? payload;
         if (!don || !don.id) return null;
         const maKenh = String(don?.kenhBanHang?.maKenh ?? "").trim().toUpperCase();
+        const soDonUpper = String(don.soDonHang || "").trim().toUpperCase();
         const laShopee = ["SHOPEE", "SHOPEE_OFFICIAL"].includes(maKenh)
           || maKenh.includes("SHOPEE")
-          || String(don.soDonHang || "").startsWith("SHP-");
+          || soDonUpper.startsWith("SHP-");
+        const laTikTok = ["TIKTOK", "TIKTOK_SHOP"].includes(maKenh)
+          || maKenh.includes("TIKTOK")
+          || soDonUpper.startsWith("TTS-");
+        const laLazada = maKenh === "LAZADA"
+          || maKenh.includes("LAZADA")
+          || soDonUpper.startsWith("LZD-");
+        const hoTroVanDonSan = laShopee || laTikTok || laLazada;
         const dsChiTiet = payload?.chiTiet ?? don?.chiTietDonHang ?? [];
         const pxDau = Array.isArray(payload?.phieuXuatKhoList) ? payload.phieuXuatKhoList[0] : null;
         // i18n-giu-nguyen: tên thẻ metadata lưu trong ghi chú đơn hàng từ backend
@@ -65,7 +73,9 @@ export default function SalesOrderPackingSlipPrint() {
             maTramPhat: don.maTramPhat || maTramGhiChu || undefined,
             tagGiaoNhan: don.tagGiaoNhan || (laShopee && (don.maDinhTuyen || maTuyenGhiChu) ? "WKD" : undefined),
             chuoiQrCode: don.chuoiQrCode,
-            shippingDocUrl: don.shippingDocUrl || payload?.shippingDocUrl || (laShopee ? `/api/v1/don-ban-hang/${don.id}/van-don-san` : null),
+            shippingDocUrl: hoTroVanDonSan
+              ? `/api/v1/don-ban-hang/${don.id}/van-don-san`
+              : (don.shippingDocUrl || payload?.shippingDocUrl || null),
           },
           chiTiet: dsChiTiet.map((ct) => ({
             tenSanPham: ct.tenSanPhamGoc || ct.tenSanPham || ct.tenBienThe,
