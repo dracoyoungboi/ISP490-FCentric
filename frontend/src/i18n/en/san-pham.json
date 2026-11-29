@@ -415,6 +415,8 @@
   "SKU · Mã vạch": "SKU · Barcode",
   "Lịch sử giá": "Price history",
   "Hết hàng ở mọi kho": "Out of stock in every warehouse",
+  "Giải thích tab {{tab}}": "About the {{tab}} tab",
+  "Sản phẩm còn hàng ở ít nhất một kho vẫn nằm ở tab Còn hàng. Xem số tồn theo từng kho ở Báo cáo tồn kho.": "Products with stock in at least one warehouse stay in the In stock tab. See stock by warehouse in the Inventory report.",
   "Không thể tải danh sách sản phẩm. Vui lòng thử lại.": "Couldn't load products. Please try again.",
   "Không thể tải danh sách sản phẩm": "Couldn't load products",
   "Thao tác thành công": "Done",
