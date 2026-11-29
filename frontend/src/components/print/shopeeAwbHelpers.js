@@ -63,3 +63,40 @@ export function chuanHoaDonViVanChuyen(carrierName) {
     if (upper.includes("SHOPEE") || upper.includes("SPX")) return "SPX EXPRESS";
     return carrierName;
 }
+
+export function duongDanHienThiVanDon(shippingDocUrl) {
+    if (!shippingDocUrl || typeof shippingDocUrl !== "string") return null;
+    if (shippingDocUrl.endsWith("/van-don-san")) {
+        return `${shippingDocUrl}/hien-thi`;
+    }
+    return null;
+}
+
+export function giaiMaBase64ThanhPdfBlob(base64) {
+    if (!base64 || typeof base64 !== "string") return null;
+    try {
+        const cleaned = base64.replace(/\s+/g, "");
+        const binary = atob(cleaned);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return new Blob([bytes], { type: "application/pdf" });
+    } catch {
+        return null;
+    }
+}
+
+export function laSuKienChanKhung(event) {
+    if (!event) return false;
+    const blockedUri = String(event.blockedURI || "").toLowerCase();
+    const effective = String(event.effectiveDirective || "").toLowerCase();
+    const violated = String(event.violatedDirective || "").toLowerCase();
+    return (
+        blockedUri.startsWith("blob:")
+        || effective.startsWith("frame")
+        || violated.startsWith("frame")
+        || effective.startsWith("object")
+        || violated.startsWith("object")
+    );
+}
