@@ -272,7 +272,7 @@ export default function StockTakeUnshelved() {
             {t("Xem cả kho")}
           </Button>
         ) : veDot ? (
-          <Button onClick={veDot} className="gap-2">
+          <Button onClick={veDot} className="gap-2 bg-bo-primary text-white hover:bg-bo-primary-hover">
             <ArrowLeft className="size-4" />
             {t("Về đợt kiểm kê")}
           </Button>
@@ -328,7 +328,7 @@ export default function StockTakeUnshelved() {
           {t("Chọn một kệ cho {{soLo}} lô", { count: daChon.length, soLo: soVN(daChon.length) })}
         </Button>
         {daChonXepNgay.length ? (
-          <Button size="sm" onClick={() => xepNgay(daChonXepNgay)} disabled={khoa} className="h-8 gap-1.5 text-[13px]">
+          <Button size="sm" onClick={() => xepNgay(daChonXepNgay)} disabled={khoa} className="h-8 gap-1.5 bg-bo-primary text-[13px] text-white hover:bg-bo-primary-hover">
             <MapPinCheck className="size-3.5" />
             {t("Xếp {{soLo}} lô theo gợi ý", { count: daChonXepNgay.length, soLo: soVN(daChonXepNgay.length) })}
           </Button>

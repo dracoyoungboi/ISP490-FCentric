@@ -81,7 +81,7 @@ function ThaoTac({ h, dangXep, khoa, onXepNgay, onMoHop }) {
         disabled={khoa}
         aria-busy={dangXep || undefined}
         title={t("Xếp {{soSp}} sản phẩm vào kệ {{ma}}", { count: soXepDuoc(h), soSp: soVN(soXepDuoc(h)), ma: h.keGoiY.ma })}
-        className="h-8 gap-1.5 text-[13px]"
+        className="h-8 gap-1.5 bg-bo-primary text-[13px] text-white hover:bg-bo-primary-hover"
       >
         {dangXep ? <Loader2 className="size-3.5 animate-spin" /> : <MapPinCheck className="size-3.5" />}
         {dangXep ? t("Đang xếp…") : t("Xếp vào {{ma}}", { ma: h.keGoiY.ma })}
