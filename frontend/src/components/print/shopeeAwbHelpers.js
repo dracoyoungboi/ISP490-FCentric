@@ -30,7 +30,11 @@ export async function laPdfBlob(blob) {
 
 export function laHtmlNoiBoFCentric(html) {
     if (!html) return false;
-    return html.includes("Shopee Express · Tem in nhiệt chuẩn A6");
+    return (
+        html.includes("Shopee Express · Tem in nhiệt chuẩn A6")
+        || html.includes("FCentric Omnichannel · Tem in nhiệt chuẩn A6")
+        || html.includes("TikTok Shop · Tem in nhiệt chuẩn A6")
+    );
 }
 
 export function trichMaVanDonTuHtml(html) {

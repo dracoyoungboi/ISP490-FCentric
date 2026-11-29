@@ -1,18 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { QRCodeSVG } from "qrcode.react";
 import PrintDocCode from "@/components/print/PrintDocCode";
-import {
-    docLoiTuBlob,
-    duongDanHienThiVanDon,
-    giaiMaBase64ThanhPdfBlob,
-    laHtmlNoiBoFCentric,
-    laPdfBlob,
-    laSuKienChanKhung,
-    lamSachHtmlDeNhung,
-    trichMaVanDonTuHtml,
-} from "@/components/print/shopeeAwbHelpers";
-import apiClient from "@/services/apiClient";
-import { getApiErrorMessage } from "@/utils/apiError";
+import { useVanDonSanHienThi } from "@/components/print/useVanDonSanHienThi";
 import { t } from "@/i18n";
 import "@/components/print/shopeeAwb.css";
 
@@ -22,254 +11,13 @@ import "@/components/print/shopeeAwb.css";
  * hoặc fallback về /van-don-san và tem nhiệt A6 nội bộ FCentric khi sàn chưa trả tệp.
  */
 export default function ShopeeAwbDocument({ model, company }) {
-    const [reloadSeq, setReloadSeq] = useState(0);
-    const [docState, setDocState] = useState({
-        key: null,
-        status: "idle",
-        imageUrls: [],
-        pdfUrl: null,
-        fileName: null,
-        htmlContent: null,
-        resolvedTracking: null,
-        errorMessage: null,
-    });
-    const pdfUrlRef = useRef(null);
-
     const shippingDocUrl = model?.shippingDocUrl || null;
-    const isInternalApi = Boolean(shippingDocUrl && shippingDocUrl.startsWith("/"));
-    const fetchKey = isInternalApi ? `${shippingDocUrl}#${reloadSeq}` : null;
-
-    const giaiPhongPdfUrl = () => {
-        if (pdfUrlRef.current) {
-            window.URL.revokeObjectURL(pdfUrlRef.current);
-            pdfUrlRef.current = null;
-        }
-    };
-
-    useEffect(() => {
-        const xuLyChanKhung = (ev) => {
-            if (!laSuKienChanKhung(ev)) return;
-            setDocState((prev) => (prev.status === "pdf" ? { ...prev, status: "csp_blocked" } : prev));
-        };
-        window.addEventListener("securitypolicyviolation", xuLyChanKhung);
-        return () => window.removeEventListener("securitypolicyviolation", xuLyChanKhung);
-    }, []);
-
-    useEffect(() => {
-        if (!fetchKey || !shippingDocUrl) {
-            giaiPhongPdfUrl();
-            return undefined;
-        }
-
-        let huy = false;
-        giaiPhongPdfUrl();
-
-        const taiVanDonNoiBo = async () => {
-            try {
-                const previewUrl = duongDanHienThiVanDon(shippingDocUrl);
-                if (previewUrl) {
-                    try {
-                        const previewRes = await apiClient.get(previewUrl);
-                        if (huy) return;
-                        const dto = previewRes?.data?.data;
-                        if (dto?.loai === "anh" && Array.isArray(dto.trangAnh) && dto.trangAnh.length > 0) {
-                            setDocState({
-                                key: fetchKey,
-                                status: "images",
-                                imageUrls: dto.trangAnh,
-                                pdfUrl: null,
-                                fileName: dto.tenTep || "van-don-shopee.pdf",
-                                htmlContent: null,
-                                resolvedTracking: null,
-                                errorMessage: null,
-                            });
-                            return;
-                        }
-                        if (dto?.loai === "html" && typeof dto.html === "string") {
-                            if (laHtmlNoiBoFCentric(dto.html)) {
-                                setDocState({
-                                    key: fetchKey,
-                                    status: "fallback",
-                                    imageUrls: [],
-                                    pdfUrl: null,
-                                    fileName: dto.tenTep || null,
-                                    htmlContent: null,
-                                    resolvedTracking: trichMaVanDonTuHtml(dto.html),
-                                    errorMessage: null,
-                                });
-                                return;
-                            }
-                            setDocState({
-                                key: fetchKey,
-                                status: "html",
-                                imageUrls: [],
-                                pdfUrl: null,
-                                fileName: dto.tenTep || null,
-                                htmlContent: lamSachHtmlDeNhung(dto.html),
-                                resolvedTracking: null,
-                                errorMessage: null,
-                            });
-                            return;
-                        }
-                        if (dto?.loai === "pdf" && dto.pdfBase64) {
-                            const pdfBlob = giaiMaBase64ThanhPdfBlob(dto.pdfBase64);
-                            const objectUrl = pdfBlob ? window.URL.createObjectURL(pdfBlob) : null;
-                            if (huy) {
-                                if (objectUrl) window.URL.revokeObjectURL(objectUrl);
-                                return;
-                            }
-                            pdfUrlRef.current = objectUrl;
-                            setDocState({
-                                key: fetchKey,
-                                status: "pdf_fallback_actions",
-                                imageUrls: [],
-                                pdfUrl: objectUrl,
-                                fileName: dto.tenTep || "van-don-shopee.pdf",
-                                htmlContent: null,
-                                resolvedTracking: null,
-                                errorMessage: null,
-                            });
-                            return;
-                        }
-                    } catch (previewErr) {
-                        const httpStatus = previewErr?.response?.status;
-                        if (httpStatus !== 404 && httpStatus !== 405) {
-                            throw previewErr;
-                        }
-                    }
-                }
-
-                const res = await apiClient.get(shippingDocUrl, { responseType: "blob" });
-                if (huy) return;
-                const blob = res.data;
-                if (await laPdfBlob(blob)) {
-                    const pdfBlob = new Blob([blob], { type: "application/pdf" });
-                    const objectUrl = window.URL.createObjectURL(pdfBlob);
-                    if (huy) {
-                        window.URL.revokeObjectURL(objectUrl);
-                        return;
-                    }
-                    pdfUrlRef.current = objectUrl;
-                    setDocState({
-                        key: fetchKey,
-                        status: "pdf",
-                        imageUrls: [],
-                        pdfUrl: objectUrl,
-                        fileName: "van-don-shopee.pdf",
-                        htmlContent: null,
-                        resolvedTracking: null,
-                        errorMessage: null,
-                    });
-                    return;
-                }
-
-                const text = await blob.text();
-                if (huy) return;
-
-                if (text.trim().startsWith("{")) {
-                    let parsed = null;
-                    try {
-                        parsed = JSON.parse(text);
-                    } catch {
-                        parsed = null;
-                    }
-                    if (parsed) {
-                        setDocState({
-                            key: fetchKey,
-                            status: "error",
-                            imageUrls: [],
-                            pdfUrl: null,
-                            fileName: null,
-                            htmlContent: null,
-                            resolvedTracking: null,
-                            errorMessage: parsed.message || parsed.error || t("Lỗi kết nối"),
-                        });
-                        return;
-                    }
-                }
-
-                if (laHtmlNoiBoFCentric(text)) {
-                    setDocState({
-                        key: fetchKey,
-                        status: "fallback",
-                        imageUrls: [],
-                        pdfUrl: null,
-                        fileName: null,
-                        htmlContent: null,
-                        resolvedTracking: trichMaVanDonTuHtml(text),
-                        errorMessage: null,
-                    });
-                    return;
-                }
-
-                setDocState({
-                    key: fetchKey,
-                    status: "html",
-                    imageUrls: [],
-                    pdfUrl: null,
-                    fileName: null,
-                    htmlContent: lamSachHtmlDeNhung(text),
-                    resolvedTracking: null,
-                    errorMessage: null,
-                });
-            } catch (err) {
-                if (huy) return;
-                const msgTuBlob = await docLoiTuBlob(err);
-                const msg = msgTuBlob || getApiErrorMessage(err, t("Lỗi kết nối"));
-                if (huy) return;
-                setDocState({
-                    key: fetchKey,
-                    status: "error",
-                    imageUrls: [],
-                    pdfUrl: null,
-                    fileName: null,
-                    htmlContent: null,
-                    resolvedTracking: null,
-                    errorMessage: msg,
-                });
-            }
-        };
-
-        taiVanDonNoiBo();
-        return () => {
-            huy = true;
-            giaiPhongPdfUrl();
-        };
-    }, [fetchKey, shippingDocUrl]);
+    const { activeDoc, reload } = useVanDonSanHienThi({
+        shippingDocUrl,
+        defaultFileName: "van-don-shopee.pdf",
+    });
 
     if (!model) return null;
-
-    const activeDoc = !shippingDocUrl
-        ? {
-            status: "idle",
-            imageUrls: [],
-            pdfUrl: null,
-            fileName: null,
-            htmlContent: null,
-            resolvedTracking: null,
-            errorMessage: null,
-        }
-        : !isInternalApi
-            ? {
-                status: "pdf",
-                imageUrls: [],
-                pdfUrl: shippingDocUrl,
-                fileName: "van-don-shopee.pdf",
-                htmlContent: null,
-                resolvedTracking: null,
-                errorMessage: null,
-            }
-            : docState.key === fetchKey
-                ? docState
-                : {
-                    status: "loading",
-                    imageUrls: [],
-                    pdfUrl: null,
-                    fileName: null,
-                    htmlContent: null,
-                    resolvedTracking: null,
-                    errorMessage: null,
-                };
 
     const channelInfo = model.channelOrderInfo || {};
     const recipient = model.recipient || {};
@@ -308,7 +56,7 @@ export default function ShopeeAwbDocument({ model, company }) {
                     <div className="sawb-official-pdf-actions">
                         <button
                             type="button"
-                            onClick={() => setReloadSeq((n) => n + 1)}
+                            onClick={reload}
                             className="sawb-btn sawb-btn-primary"
                         >
                             {t("Thử tải lại")}
