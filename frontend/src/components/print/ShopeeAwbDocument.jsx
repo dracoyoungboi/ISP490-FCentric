@@ -3,8 +3,11 @@ import { QRCodeSVG } from "qrcode.react";
 import PrintDocCode from "@/components/print/PrintDocCode";
 import {
     docLoiTuBlob,
+    duongDanHienThiVanDon,
+    giaiMaBase64ThanhPdfBlob,
     laHtmlNoiBoFCentric,
     laPdfBlob,
+    laSuKienChanKhung,
     lamSachHtmlDeNhung,
     trichMaVanDonTuHtml,
 } from "@/components/print/shopeeAwbHelpers";
@@ -15,16 +18,17 @@ import "@/components/print/shopeeAwb.css";
 
 /**
  * Bản in Vận Đơn Shopee Chuẩn Sàn AWB (Air Waybill) khổ tem nhiệt A6 (100 × 150 mm).
- * Tự động tải tệp vận đơn chính thức từ Shopee (/van-don-san) qua apiClient và nhúng gọn trực tiếp
- * vào khung A6 giữa màn hình (giống TikTokShopAwbDocument, không thêm thanh nút/khung bao ngoài),
- * fallback sang tem nhiệt A6 FCentric khi sàn chưa trả tệp.
+ * Tự động tải vận đơn chính thức từ Shopee (/van-don-san/hien-thi dạng ảnh PNG để không bị CSP chặn khung)
+ * hoặc fallback về /van-don-san và tem nhiệt A6 nội bộ FCentric khi sàn chưa trả tệp.
  */
 export default function ShopeeAwbDocument({ model, company }) {
     const [reloadSeq, setReloadSeq] = useState(0);
     const [docState, setDocState] = useState({
         key: null,
         status: "idle",
+        imageUrls: [],
         pdfUrl: null,
+        fileName: null,
         htmlContent: null,
         resolvedTracking: null,
         errorMessage: null,
@@ -43,6 +47,15 @@ export default function ShopeeAwbDocument({ model, company }) {
     };
 
     useEffect(() => {
+        const xuLyChanKhung = (ev) => {
+            if (!laSuKienChanKhung(ev)) return;
+            setDocState((prev) => (prev.status === "pdf" ? { ...prev, status: "csp_blocked" } : prev));
+        };
+        window.addEventListener("securitypolicyviolation", xuLyChanKhung);
+        return () => window.removeEventListener("securitypolicyviolation", xuLyChanKhung);
+    }, []);
+
+    useEffect(() => {
         if (!fetchKey || !shippingDocUrl) {
             giaiPhongPdfUrl();
             return undefined;
@@ -53,6 +66,79 @@ export default function ShopeeAwbDocument({ model, company }) {
 
         const taiVanDonNoiBo = async () => {
             try {
+                const previewUrl = duongDanHienThiVanDon(shippingDocUrl);
+                if (previewUrl) {
+                    try {
+                        const previewRes = await apiClient.get(previewUrl);
+                        if (huy) return;
+                        const dto = previewRes?.data?.data;
+                        if (dto?.loai === "anh" && Array.isArray(dto.trangAnh) && dto.trangAnh.length > 0) {
+                            setDocState({
+                                key: fetchKey,
+                                status: "images",
+                                imageUrls: dto.trangAnh,
+                                pdfUrl: null,
+                                fileName: dto.tenTep || "van-don-shopee.pdf",
+                                htmlContent: null,
+                                resolvedTracking: null,
+                                errorMessage: null,
+                            });
+                            return;
+                        }
+                        if (dto?.loai === "html" && typeof dto.html === "string") {
+                            if (laHtmlNoiBoFCentric(dto.html)) {
+                                setDocState({
+                                    key: fetchKey,
+                                    status: "fallback",
+                                    imageUrls: [],
+                                    pdfUrl: null,
+                                    fileName: dto.tenTep || null,
+                                    htmlContent: null,
+                                    resolvedTracking: trichMaVanDonTuHtml(dto.html),
+                                    errorMessage: null,
+                                });
+                                return;
+                            }
+                            setDocState({
+                                key: fetchKey,
+                                status: "html",
+                                imageUrls: [],
+                                pdfUrl: null,
+                                fileName: dto.tenTep || null,
+                                htmlContent: lamSachHtmlDeNhung(dto.html),
+                                resolvedTracking: null,
+                                errorMessage: null,
+                            });
+                            return;
+                        }
+                        if (dto?.loai === "pdf" && dto.pdfBase64) {
+                            const pdfBlob = giaiMaBase64ThanhPdfBlob(dto.pdfBase64);
+                            const objectUrl = pdfBlob ? window.URL.createObjectURL(pdfBlob) : null;
+                            if (huy) {
+                                if (objectUrl) window.URL.revokeObjectURL(objectUrl);
+                                return;
+                            }
+                            pdfUrlRef.current = objectUrl;
+                            setDocState({
+                                key: fetchKey,
+                                status: "pdf_fallback_actions",
+                                imageUrls: [],
+                                pdfUrl: objectUrl,
+                                fileName: dto.tenTep || "van-don-shopee.pdf",
+                                htmlContent: null,
+                                resolvedTracking: null,
+                                errorMessage: null,
+                            });
+                            return;
+                        }
+                    } catch (previewErr) {
+                        const httpStatus = previewErr?.response?.status;
+                        if (httpStatus !== 404 && httpStatus !== 405) {
+                            throw previewErr;
+                        }
+                    }
+                }
+
                 const res = await apiClient.get(shippingDocUrl, { responseType: "blob" });
                 if (huy) return;
                 const blob = res.data;
@@ -67,7 +153,9 @@ export default function ShopeeAwbDocument({ model, company }) {
                     setDocState({
                         key: fetchKey,
                         status: "pdf",
+                        imageUrls: [],
                         pdfUrl: objectUrl,
+                        fileName: "van-don-shopee.pdf",
                         htmlContent: null,
                         resolvedTracking: null,
                         errorMessage: null,
@@ -89,7 +177,9 @@ export default function ShopeeAwbDocument({ model, company }) {
                         setDocState({
                             key: fetchKey,
                             status: "error",
+                            imageUrls: [],
                             pdfUrl: null,
+                            fileName: null,
                             htmlContent: null,
                             resolvedTracking: null,
                             errorMessage: parsed.message || parsed.error || t("Lỗi kết nối"),
@@ -102,7 +192,9 @@ export default function ShopeeAwbDocument({ model, company }) {
                     setDocState({
                         key: fetchKey,
                         status: "fallback",
+                        imageUrls: [],
                         pdfUrl: null,
+                        fileName: null,
                         htmlContent: null,
                         resolvedTracking: trichMaVanDonTuHtml(text),
                         errorMessage: null,
@@ -113,7 +205,9 @@ export default function ShopeeAwbDocument({ model, company }) {
                 setDocState({
                     key: fetchKey,
                     status: "html",
+                    imageUrls: [],
                     pdfUrl: null,
+                    fileName: null,
                     htmlContent: lamSachHtmlDeNhung(text),
                     resolvedTracking: null,
                     errorMessage: null,
@@ -126,7 +220,9 @@ export default function ShopeeAwbDocument({ model, company }) {
                 setDocState({
                     key: fetchKey,
                     status: "error",
+                    imageUrls: [],
                     pdfUrl: null,
+                    fileName: null,
                     htmlContent: null,
                     resolvedTracking: null,
                     errorMessage: msg,
@@ -146,7 +242,9 @@ export default function ShopeeAwbDocument({ model, company }) {
     const activeDoc = !shippingDocUrl
         ? {
             status: "idle",
+            imageUrls: [],
             pdfUrl: null,
+            fileName: null,
             htmlContent: null,
             resolvedTracking: null,
             errorMessage: null,
@@ -154,7 +252,9 @@ export default function ShopeeAwbDocument({ model, company }) {
         : !isInternalApi
             ? {
                 status: "pdf",
+                imageUrls: [],
                 pdfUrl: shippingDocUrl,
+                fileName: "van-don-shopee.pdf",
                 htmlContent: null,
                 resolvedTracking: null,
                 errorMessage: null,
@@ -163,7 +263,9 @@ export default function ShopeeAwbDocument({ model, company }) {
                 ? docState
                 : {
                     status: "loading",
+                    imageUrls: [],
                     pdfUrl: null,
+                    fileName: null,
                     htmlContent: null,
                     resolvedTracking: null,
                     errorMessage: null,
@@ -190,7 +292,9 @@ export default function ShopeeAwbDocument({ model, company }) {
     const orderDateShort = model.orderDateShort || "15 Nov 2026";
     const senderName = company?.tenCongTy || "FCentric";
 
-    const coTepSan = activeDoc.status === "pdf" || activeDoc.status === "html";
+    const coTepAnh = activeDoc.status === "images" && activeDoc.imageUrls?.length > 0;
+    const coTepKhung = activeDoc.status === "pdf" || activeDoc.status === "html";
+    const biChanHoacDuPhongTep = activeDoc.status === "csp_blocked" || activeDoc.status === "pdf_fallback_actions";
 
     return (
         <div className="sawb-page-container">
@@ -213,7 +317,46 @@ export default function ShopeeAwbDocument({ model, company }) {
                 </div>
             )}
 
-            {coTepSan ? (
+            {biChanHoacDuPhongTep && (
+                <div className="sawb-warning-banner no-print">
+                    <div className="sawb-warning-desc">
+                        {activeDoc.status === "csp_blocked"
+                            ? t("Trình duyệt đang chặn hiển thị trực tiếp tệp vận đơn gốc. Bạn có thể mở hoặc tải tệp về để in, hoặc dùng tem A6 nội bộ bên dưới.")
+                            : t("Chưa hiển thị được bản ảnh của vận đơn gốc. Bạn có thể mở hoặc tải tệp gốc để in, hoặc dùng tem A6 nội bộ bên dưới.")}
+                    </div>
+                    {activeDoc.pdfUrl && (
+                        <div className="sawb-official-pdf-actions">
+                            <button
+                                type="button"
+                                onClick={() => window.open(activeDoc.pdfUrl, "_blank", "noopener")}
+                                className="sawb-btn sawb-btn-primary"
+                            >
+                                {t("Mở tệp vận đơn")}
+                            </button>
+                            <a
+                                href={activeDoc.pdfUrl}
+                                download={activeDoc.fileName || "van-don-shopee.pdf"}
+                                className="sawb-btn"
+                            >
+                                {t("Tải xuống")}
+                            </a>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {coTepAnh ? (
+                <div className="sawb-official-images-wrapper">
+                    {activeDoc.imageUrls.map((src, idx) => (
+                        <img
+                            key={idx}
+                            src={src}
+                            alt={t("Vận đơn AWB chính thức Shopee")}
+                            className="sawb-pdf-page-img"
+                        />
+                    ))}
+                </div>
+            ) : coTepKhung ? (
                 <div className="sawb-official-pdf-embed-wrapper">
                     {activeDoc.status === "pdf" ? (
                         <iframe
