@@ -47,8 +47,13 @@ const realService = {
     const res = await apiClient.put(`${BASE}/pick-list/${id}/chi-tiet/${chiTietId}/phan-bo-lo`, payload);
     return res.data?.data;
   },
+  /** Lệnh hoàn kệ còn chờ của `khoId` (gửi kho trên header: máy chủ chỉ đọc tham số khoId cho quản trị viên). */
   async getHangCanHoanKe(khoId) {
-    const res = await apiClient.get(`${BASE}/hang-can-hoan-ke`, { params: { khoId } });
+    const res = await apiClient.get(`${BASE}/hang-can-hoan-ke`, {
+      params: { khoId },
+      needKho: false,
+      headers: { kho_id: String(khoId) },
+    });
     return res.data?.data;
   },
   async xacNhanHoanKe(id) {

@@ -102,7 +102,7 @@ function DongLo({ h, xepGoiY, loi, khoa, onDeSau, onXepGoiY, onChonKe }) {
  * Nơi gọi đổi `key` mỗi lần mở để hộp dựng lại từ đầu.
  *
  * Dùng ở màn Hàng chưa có kệ để xem lại các lô đang chọn trước khi xếp theo gợi ý: `loHangIds` (chỉ các lô này, vẫn lọc
- * theo chứng từ nếu có), `ghiPhan(phan)` gửi thay cách gửi mặc định (theo kho đang xem của màn đó) và trả kết quả
+ * theo chứng từ nếu có), `ghiPhan(phan)` gửi thay cách gửi mặc định (màn đó gắn cờ hoàn kệ, phiếu nhập) và trả kết quả
  * tomTatKetQua, `onDaXep(kq)` sau mỗi lượt có phần ghi được (bỏ chọn, tải lại bảng). Khi đó không có liên kết sang màn
  * Hàng chưa có kệ, nút đóng là "Quay lại".
  */
