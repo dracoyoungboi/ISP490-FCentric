@@ -113,6 +113,19 @@ public class KhoaKiemKeGuard {
             return dotToanKho != null || keToanKe.containsKey(viTriId);
         }
 
+        /** Có đợt kiểm toàn kho đang giữ khóa. */
+        public boolean toanKho() {
+            return dotToanKho != null;
+        }
+
+        /**
+         * Hàng của danh mục này không nhập lại vào kho được, kệ nào cũng vậy (cùng luật {@code kiemTraNhapKho} /
+         * {@code kiemTraLoTheoDanhMuc}): kho kiểm toàn bộ, hoặc danh mục nằm trong phạm vi một đợt.
+         */
+        public boolean danhMucDangKhoa(Integer danhMucId) {
+            return dotToanKho != null || (danhMucId != null && danhMuc.containsKey(danhMucId));
+        }
+
         public boolean capDangKhoa(Integer viTriId, Integer loId) {
             return keDangKhoaToan(viTriId) || capKhoaMin.containsKey(khoa(viTriId, loId));
         }

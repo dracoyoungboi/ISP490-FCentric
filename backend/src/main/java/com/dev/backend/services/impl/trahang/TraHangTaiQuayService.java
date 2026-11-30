@@ -11,6 +11,7 @@ import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.i18n.ThongDiep;
 import com.dev.backend.repository.*;
 import com.dev.backend.services.impl.entities.PosCatalogService;
+import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import com.dev.backend.utils.PublicAssetUrl;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,6 +46,8 @@ public class TraHangTaiQuayService {
     private EntityManager em;
     @Autowired
     private PosCatalogService posCatalogService;
+    @Autowired(required = false)
+    private KhoaKiemKeGuard khoaKiemKeGuard;
     @Autowired
     private PhieuTraHangRepository phieuTraHangRepository;
     @Autowired
@@ -166,7 +169,14 @@ public class TraHangTaiQuayService {
         Map<Integer, BigDecimal> daTra = daTraTheoDong(don.getId());
         Map<Integer, BigDecimal> daHoan = daHoanTheoDong(don.getId());
         List<Integer> bienTheIds = don.getChiTietDonBanHangs().stream().map(c -> c.getBienTheSanPham().getId()).toList();
+        // Đợt kiểm kê đang giữ khóa ở cửa hàng nhận: đánh dấu kệ và mã chưa nhận lại hàng Đạt được để màn báo ngay
+        // (chốt chặn thật vẫn là KhoaKiemKeGuard lúc xác nhận). Đọc thường như các đường chỉ hiển thị khác.
+        KhoaKiemKeGuard.TrangThaiKhoa khoa = khoaKiemKeGuard == null ? null : khoaKiemKeGuard.trangThaiHienThi(khoNhanId);
+        boolean coKhoa = khoa != null && !khoa.trong();
         List<TraHangDto.Ke> ke = keCuaKho(khoNhanId);
+        if (coKhoa) {
+            ke = ke.stream().map(k -> new TraHangDto.Ke(k.id(), k.ma(), k.conCho(), khoa.keDangKhoaToan(k.id()))).toList();
+        }
         Map<Integer, Integer> keGoiY = keGoiY(khoNhanId, don.getId(), bienTheIds, ke);
         List<TraHangDto.Dong> dong = new ArrayList<>();
         for (ChiTietDonBanHang ct : don.getChiTietDonBanHangs()) {
@@ -182,7 +192,9 @@ public class TraHangTaiQuayService {
                     TraHangQuyTac.donGiaThucTra(ct.getThanhTien(), ct.getTienGiamGia(), ct.getSoLuongDat()),
                     keGoiY.get(bt.getId()),
                     TraHangQuyTac.tienHoan(ct.getThanhTien(), ct.getTienGiamGia(), ct.getSoLuongDat(), tra,
-                            daHoan.getOrDefault(ct.getId(), BigDecimal.ZERO), ct.getSoLuongDat().subtract(tra).max(BigDecimal.ZERO))));
+                            daHoan.getOrDefault(ct.getId(), BigDecimal.ZERO), ct.getSoLuongDat().subtract(tra).max(BigDecimal.ZERO)),
+                    coKhoa && khoa.danhMucDangKhoa(bt.getSanPham() == null || bt.getSanPham().getDanhMuc() == null
+                            ? null : bt.getSanPham().getDanhMuc().getId())));
         }
 
         KhachHang kh = don.getKhachHang();
@@ -452,7 +464,7 @@ public class TraHangTaiQuayService {
                 """).setParameter("kho", khoId).setParameter("hd", IKiemKe.KE_HOAT_DONG)
                 .setParameter("day", IKiemKe.KE_DAY_HANG).getResultList();
         return rows.stream().map(r -> new TraHangDto.Ke(((Number) r[0]).intValue(), (String) r[1],
-                conCho(r[2] == null ? null : ((Number) r[2]).intValue(), ((Number) r[3]).intValue()))).toList();
+                conCho(r[2] == null ? null : ((Number) r[2]).intValue(), ((Number) r[3]).intValue()), false)).toList();
     }
 
     /** Số còn xếp thêm được; null khi kệ không đặt sức chứa (cùng quy ước SoTonKeService.kiemTraSucChua). */
@@ -462,7 +474,7 @@ public class TraHangTaiQuayService {
     }
 
     static boolean conChoXep(TraHangDto.Ke ke) {
-        return ke != null && (ke.conCho() == null || ke.conCho() > 0);
+        return ke != null && !ke.dangKiemKe() && (ke.conCho() == null || ke.conCho() > 0);
     }
 
     public Set<Integer> keHoatDongCuaKho(Integer khoId) {
