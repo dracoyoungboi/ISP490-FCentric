@@ -970,5 +970,11 @@
   "Phiếu trả · {{luc}}": "Return slip · {{luc}}",
   "Đã hoàn khách ({{so}} phiếu trả)_one": "Refunded ({{so}} return)",
   "Đã hoàn khách ({{so}} phiếu trả)_other": "Refunded ({{so}} returns)",
-  "Thực thu sau trả": "Net after returns"
+  "Thực thu sau trả": "Net after returns",
+  "Tạm chưa nhận lại hàng Đạt vào kho tới khi đợt được duyệt hoặc hủy. Hàng Lỗi vẫn trả được.": "Good-condition returns can't go back into stock until the stock take is approved or cancelled. Faulty items can still be returned.",
+  "Mã hoặc kệ đang kiểm kê tạm chưa nhận lại hàng Đạt, các mã khác trả bình thường.": "Good-condition returns for items or shelves being counted are paused. Other items can be returned as usual.",
+  "Đang kiểm kê nên chưa nhận lại hàng Đạt.": "Good-condition returns are paused during the stock take.",
+  "Để riêng hàng lỗi, không đặt vào khu đang kiểm kê.": "Keep faulty items separate, away from areas being counted.",
+  "Bỏ món đang kiểm kê khỏi phiếu để hoàn tiền các món còn lại.": "Remove items under stock take to refund the rest.",
+  "Kệ {{ma}} đang kiểm kê, chọn kệ khác.": "Shelf {{ma}} is being counted. Choose another shelf."
 }
