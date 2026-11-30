@@ -175,6 +175,13 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
     private PosPaymentRepository posPaymentRepository;
 
     @Autowired
+    private com.dev.backend.repository.ChiTietPhieuTraHangRepository chiTietPhieuTraHangRepository;
+
+    @Autowired
+    @Lazy
+    private com.dev.backend.services.impl.trahang.TraHangTaiQuayService traHangTaiQuayService;
+
+    @Autowired
     private BangChungDongGoiService bangChungDongGoiService;
 
     @Autowired
@@ -647,11 +654,19 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         // Map đơn bán
         DonBanHangDto donDto = donBanHangMapper.toDto(don);
 
-        // Map chi tiết đơn
+        // Map chi tiết đơn, kèm số khách đã trả lại của từng dòng (cột SL ghi "Đã trả n")
+        Map<Integer, BigDecimal> daTraTheoDong = new HashMap<>();
+        for (Object[] r : chiTietPhieuTraHangRepository.daTraTheoDong(id)) {
+            daTraTheoDong.put(((Number) r[0]).intValue(), (BigDecimal) r[1]);
+        }
         List<ChiTietDonBanHangDto> chiTietDtos =
                 don.getChiTietDonBanHangs()
                         .stream()
-                        .map(chiTietDonBanHangMapper::toDto)
+                        .map(ct -> {
+                            ChiTietDonBanHangDto dto = chiTietDonBanHangMapper.toDto(ct);
+                            dto.setSoLuongDaTra(daTraTheoDong.get(ct.getId()));
+                            return dto;
+                        })
                         .toList();
 
         // Lấy danh sách phiếu xuất kho liên quan
@@ -719,6 +734,11 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
                 .thieuTonKhoXuat(Integer.valueOf(ITrangThaiDonBanHang.CHO_NHAT_HANG).equals(don.getTrangThai())
                         ? tinhThieuTonTaiKho(don, don.getKhoXuat())
                         : null)
+                // Biên bản trả ở POS chỉ mở cho quản trị viên và bán hàng: vai trò kho không nhận phần tài khoản hoàn tiền
+                .phieuTraHangList(daTraTheoDong.isEmpty() ? List.of() : traHangTaiQuayService.phieuCuaDon(id,
+                        currentUser != null && currentUser.getVaiTro() != null
+                                && (currentUser.getVaiTro().contains(IRoleType.quan_tri_vien)
+                                || currentUser.getVaiTro().contains(IRoleType.nhan_vien_ban_hang))))
                 .build();
     }
 

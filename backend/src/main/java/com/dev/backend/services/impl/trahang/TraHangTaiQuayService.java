@@ -210,6 +210,33 @@ public class TraHangTaiQuayService {
         if (!coQuyenKho(p.getKhoNhanId()) && !coQuyenKho(p.getKhoBanId())) {
             throw new CommonException(HttpStatus.FORBIDDEN, ThongDiep.of("traHang.khongCoQuyenXemPhieu"));
         }
+        return bienBan(p);
+    }
+
+    /**
+     * Các phiếu trả của một đơn bán, cũ trước (cột Chứng từ liên quan ở Chi tiết đơn bán hàng). Không kiểm quyền kho
+     * ở đây: màn chi tiết đơn đã kiểm phạm vi xem đơn trước khi gọi. Tên chủ tài khoản luôn bỏ (màn không hiện).
+     * {@code xemTaiChinh} = false (vai trò kho, không có quyền xem biên bản ở POS): bỏ thêm ngân hàng, số tài khoản, mã
+     * giao dịch và người / lý do duyệt quá hạn; vẫn giữ cách hoàn và số tiền hoàn (đã hiện ở khối tiền của đơn).
+     */
+    @Transactional(readOnly = true)
+    public List<TraHangDto.PhieuChiTiet> phieuCuaDon(Integer donBanHangId, boolean xemTaiChinh) {
+        return phieuTraHangRepository.findByDonBanHangIdOrderByIdAsc(donBanHangId).stream()
+                .map(this::bienBan)
+                .map(p -> anChoManDon(p, xemTaiChinh))
+                .toList();
+    }
+
+    static TraHangDto.PhieuChiTiet anChoManDon(TraHangDto.PhieuChiTiet p, boolean xemTaiChinh) {
+        return new TraHangDto.PhieuChiTiet(p.id(), p.soPhieu(), p.ngayTao(), p.soPhieuNhap(), p.donBanHangId(),
+                p.soDonHang(), p.thanhToanLuc(), p.khoBan(), p.khoNhan(), p.traCheo(), p.khachHang(), p.soDienThoai(),
+                p.nguoiLap(), p.quaHan(), xemTaiChinh ? p.nguoiDuyet() : null, xemTaiChinh ? p.lyDoDuyet() : null,
+                p.phuongThucHoan(), xemTaiChinh ? p.nganHang() : null, xemTaiChinh ? p.soTaiKhoan() : null, null,
+                xemTaiChinh ? p.maGiaoDich() : null, p.tongSoLuong(), p.soLuongDat(), p.soLuongLoi(),
+                p.tongTienHoan(), p.ghiChu(), p.dong());
+    }
+
+    private TraHangDto.PhieuChiTiet bienBan(PhieuTraHang p) {
         DonBanHang don = em.find(DonBanHang.class, p.getDonBanHangId());
         KhachHang kh = don.getKhachHang();
         List<TraHangDto.DongPhieu> dong = new ArrayList<>();
