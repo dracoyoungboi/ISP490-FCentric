@@ -20,6 +20,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -81,6 +82,17 @@ public class DuyetTraHangService {
             if (!TraHangQuyTac.quaHan(thanhToan, bayGio)) {
                 throw new CommonException(ThongDiep.of("traHang.conHanKhongCanDuyet"));
             }
+            // Đơn đã trả hết thì không còn gì để duyệt: không gửi thư cho quản lý
+            Map<Integer, BigDecimal> daTra = doc.daTraTheoDong(don.getId());
+            boolean conMonTra = don.getChiTietDonBanHangs().stream().anyMatch(ct -> ct.getSoLuongDat()
+                    .compareTo(daTra.getOrDefault(ct.getId(), BigDecimal.ZERO)) > 0);
+            if (!conMonTra) throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("traHang.daTraHetKhongCanDuyet"));
+            // Thu ngân đang có duyệt chưa dùng, còn hiệu lực ở cửa hàng này: dùng duyệt đó, không xin thêm mã
+            boolean conDuyet = yeuCauRepository.findByDonBanHangIdAndTrangThaiIn(don.getId(),
+                    List.of(YeuCauDuyetTraHang.DA_DUYET)).stream().anyMatch(y -> Objects.equals(y.getNguoiYeuCauId(), userId)
+                    && Objects.equals(y.getKhoId(), req.khoId()) && y.getDuyetLuc() != null
+                    && y.getDuyetLuc().plus(TraHangQuyTac.HIEU_LUC_DUYET).isAfter(bayGio));
+            if (conDuyet) throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("traHang.daCoDuyetConHieuLuc"));
             // Tối đa 5 yêu cầu mỗi đơn trong 24 giờ (mỗi yêu cầu 5 lần nhập): chặn dò mã và gửi tràn email quản lý
             if (yeuCauRepository.countByDonBanHangIdAndNgayTaoAfter(don.getId(), bayGio.minus(Duration.ofHours(24)))
                     >= TraHangQuyTac.SO_YEU_CAU_DUYET_TOI_DA) {
