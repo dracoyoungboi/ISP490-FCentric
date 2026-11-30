@@ -965,5 +965,10 @@
   "Kho đang thiếu hàng cho đơn này. Xem dải cảnh báo trên đơn để chuyển thêm hàng về kho.": "The warehouse is short on stock for this order. See the warning on the order to transfer more stock in.",
   "Lập phiếu chuyển kho": "Create transfer order",
   "Tất cả thanh toán": "All payment statuses",
-  "Ngày tạo mã QR": "QR created date"
+  "Ngày tạo mã QR": "QR created date",
+  "Trả một phần · {{daTra}}/{{tong}}": "Partially returned · {{daTra}}/{{tong}}",
+  "Phiếu trả · {{luc}}": "Return slip · {{luc}}",
+  "Đã hoàn khách ({{so}} phiếu trả)_one": "Refunded ({{so}} return)",
+  "Đã hoàn khách ({{so}} phiếu trả)_other": "Refunded ({{so}} returns)",
+  "Thực thu sau trả": "Net after returns"
 }
