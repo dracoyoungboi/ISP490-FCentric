@@ -25,6 +25,18 @@ const VIEC_XEM_LAI = {
 
 /** Thứ tự khai báo là thứ tự hiện trong tầng. */
 export const VIEC = {
+  lech_ton: {
+    tang: "lam",
+    tieuDe: t("Tồn AMIS sẽ lệch F Centric"),
+    huongDan: t("Tồn F Centric tại ngày chốt khác tồn cộng từ chứng từ đã giao ở mọi lô và chứng từ của lô này, tức tồn AMIS sau khi nhập. Lệch dương: F Centric nhiều hơn AMIS (biến động chưa thành chứng từ, chứng từ bị chặn); lệch âm: AMIS nhiều hơn. Xử lý các việc bên dưới hoặc sửa dữ liệu F Centric rồi kiểm tra lại, không lập bù trên AMIS."),
+    bang: "lechTon",
+  },
+  so_kho_dut: {
+    tang: "lam",
+    tieuDe: t("Sổ kho đứt chuỗi"),
+    huongDan: t("Tồn của lô đã đổi mà sổ kho không có dòng ghi nhận, nên lô xuất (tính theo sổ kho) không thấy phần chênh. Bổ sung dòng sổ kho cho đúng nghiệp vụ đã làm thay vì sửa tay trên AMIS."),
+    bang: "soKhoDut",
+  },
   xuat_kho_hao_hut: {
     tang: "lam",
     tieuDe: t("Lập phiếu xuất kho cho hao hụt chuyển kho"),
@@ -200,6 +212,7 @@ export function xepViecKeToan(xemTruoc) {
     ...(xemTruoc.bienDongKho ?? []).map((v) => ({ v, nguon: "bd" })),
     ...(xemTruoc.phatSinhSauXuat ?? []).map((v) => ({ v, nguon: "sx", loTruoc: true })),
     ...(xemTruoc.canhBao ?? []).map((v) => ({ v, nguon: "cb" })),
+    ...(xemTruoc.khopTon ?? []).map((v) => ({ v, nguon: "kt" })),
   ];
   const theoViec = new Map();
   nguon.forEach(({ v, nguon: n, loTruoc }, i) => {
