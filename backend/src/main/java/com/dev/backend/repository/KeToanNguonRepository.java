@@ -102,18 +102,20 @@ public class KeToanNguonRepository {
     }
 
     /**
-     * Đơn đã giao kế toán (chứng từ bán đang khóa) rồi bị hoàn trả (trạng thái 6), có nhật ký hoàn trả trong [tu, den),
-     * chưa có chứng từ trả lại. Đơn hoàn trả trước 14/11/2026 không có nhật ký: vẫn ở danh sách "Phát sinh sau khi xuất".
+     * Đơn đã giao kế toán (chứng từ bán đang khóa) rồi bị hoàn trả (trạng thái 6), hoàn trả trước {@code den}, chưa có
+     * chứng từ trả lại. Lúc hoàn trả lấy theo nhật ký (từ 14/11/2026); đơn cũ hơn không có nhật ký thì lấy lúc cập nhật
+     * cuối của đơn (đơn đã hoàn trả không đổi nữa).
      */
     public List<NguonKeToan.DonHoan> donHoanChuaXuat(Instant tu, Instant den) {
-        String sql = COT_DON_BAN + ", h.ngay_hoan, cb.ma_khach AS ma_khach_ban" + NOI_DON_BAN + """
-                  JOIN (%s) h ON h.id_tham_chieu = d.id
+        String sql = COT_DON_BAN + ", COALESCE(h.ngay_hoan, d.ngay_cap_nhat) AS ngay_hoan, cb.ma_khach AS ma_khach_ban"
+                + NOI_DON_BAN + """
+                  LEFT JOIN (%s) h ON h.id_tham_chieu = d.id
                   JOIN chung_tu_xuat_ke_toan cb ON cb.khoa_hieu_luc = CONCAT('ban_hang:', d.id)
                   LEFT JOIN chung_tu_xuat_ke_toan c ON c.khoa_hieu_luc = CONCAT('tra_lai_don:', d.id)
                  WHERE d.trang_thai = 6
-                   AND h.ngay_hoan >= :tu AND h.ngay_hoan < :den
+                   AND COALESCE(h.ngay_hoan, d.ngay_cap_nhat) < :den
                    AND c.id IS NULL
-                 ORDER BY h.ngay_hoan, d.id
+                 ORDER BY COALESCE(h.ngay_hoan, d.ngay_cap_nhat), d.id
                 """.formatted(NHAT_KY_HOAN_TRA);
         return jdbc.query(sql, khoang(tu, den), (rs, i) -> new NguonKeToan.DonHoan(donBan(rs), instant(rs, "ngay_hoan"),
                 rs.getString("ma_khach_ban")));
@@ -610,8 +612,8 @@ public class KeToanNguonRepository {
     }
 
     /**
-     * Đơn đã giao kế toán (còn khóa) nhưng giờ ở trạng thái Bị hoàn trả (6), không có nhật ký hoàn trả (hoàn trả trước
-     * 14/11/2026): kế toán lập Hàng bán trả lại tay. Đơn có nhật ký thì đã thành chứng từ trả lại (donHoanChuaXuat).
+     * Đơn đã giao kế toán (còn khóa) nhưng giờ ở trạng thái Bị hoàn trả (6) mà không biết lúc hoàn trả (không nhật ký,
+     * không lúc cập nhật): kế toán lập Hàng bán trả lại tay. Đơn còn lại đã thành chứng từ trả lại (donHoanChuaXuat).
      */
     public List<NguonKeToan.SauXuat> donDaXuatBiHoanTra() {
         String sql = """
@@ -619,7 +621,7 @@ public class KeToanNguonRepository {
                   FROM chung_tu_xuat_ke_toan c
                   JOIN lo_xuat_ke_toan l ON l.id = c.lo_xuat_id
                   JOIN don_ban_hang d ON d.id = c.id_nguon
-                 WHERE c.loai = 'ban_hang' AND c.trang_thai = 'da_xuat' AND d.trang_thai = 6
+                 WHERE c.loai = 'ban_hang' AND c.trang_thai = 'da_xuat' AND d.trang_thai = 6 AND d.ngay_cap_nhat IS NULL
                    AND NOT EXISTS (SELECT 1 FROM lich_su_thay_doi h
                                     WHERE h.loai_tham_chieu = 'don_ban_hang' AND h.id_tham_chieu = d.id
                                       AND h.hanh_dong = 'hoan_tra_don_ban')

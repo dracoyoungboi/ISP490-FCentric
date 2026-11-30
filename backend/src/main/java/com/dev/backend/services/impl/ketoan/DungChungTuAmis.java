@@ -779,8 +779,8 @@ public final class DungChungTuAmis {
                 rows.add(r);
             }
             canhBao(ChungTuXuatKeToan.LOAI_TRA_LAI_DON, don.id(), so, "Đơn " + don.soDon() + " bị hoàn trả: chứng từ trả lại"
-                    + " giảm trừ công nợ, không kèm phiếu nhập kho. Hàng về kho (phiếu nhập hoàn trả PN-RET) thì lập phiếu nhập"
-                    + " kho loại \"Nhập kho hàng bán trả lại\" trên AMIS; tiền đã thu của khách thì lập phiếu chi khi hoàn tiền.",
+                    + " giảm trừ công nợ, không kèm phiếu nhập kho: hàng về kho theo phiếu nhập hoàn trả PN-RET đã thành phiếu nhập"
+                    + " kho khác trong lô có phiếu đó. Tiền đã thu của khách thì lập phiếu chi khi hoàn tiền.",
                     ViecKeToan.TRA_LAI_DON, chiTiet("soDon", don.soDon(), "soTien", TachThue.dong(don.tongCong())));
             kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rows, ngay);
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_TRA_LAI_DON, don.id(), so, ngay, TachThue.dong(don.tongCong()),
