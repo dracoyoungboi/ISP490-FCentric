@@ -1,8 +1,12 @@
 package com.dev.backend.services.impl.kiemke;
 
+import com.dev.backend.config.SecurityContextHolder;
 import com.dev.backend.constant.variables.IKiemKe;
+import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.entities.*;
+import com.dev.backend.event.InventoryRestockedEvent;
 import com.dev.backend.exception.customize.CommonException;
+import com.dev.backend.repository.CanhBaoRepository;
 import com.dev.backend.repository.LoHangRepository;
 import com.dev.backend.repository.TonKhoTheoLoRepository;
 import com.dev.backend.repository.TonKhoViTriRepository;
@@ -12,6 +16,7 @@ import jakarta.persistence.LockModeType;
 import jakarta.persistence.PersistenceContext;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -19,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Instant;
 import java.util.*;
 import com.dev.backend.i18n.ThongDiep;
 
@@ -52,6 +58,14 @@ public class SoTonKeService {
     /** Phần kệ / hàng chưa có kệ phiếu nhặt đang giữ (phân bổ nhặt theo kệ); null khi unit test dựng tay. */
     @Autowired(required = false)
     private PhanBoKeService phanBoKeService;
+
+    /** Lệnh hoàn kệ (đóng khi xếp hàng chờ hoàn kệ lên kệ); null khi unit test dựng tay. */
+    @Autowired(required = false)
+    private CanhBaoRepository canhBaoRepository;
+
+    /** Đẩy lại tồn lên sàn khi hàng chờ hoàn kệ được xếp lên kệ (bán lại được); null khi unit test dựng tay. */
+    @Autowired(required = false)
+    private ApplicationEventPublisher eventPublisher;
 
     public SoTonKeService(TonKhoViTriRepository tonKhoViTriRepository, TonKhoTheoLoRepository tonKhoTheoLoRepository,
                           ViTriKhoRepository viTriKhoRepository, LoHangRepository loHangRepository,
@@ -166,6 +180,58 @@ public class SoTonKeService {
     }
 
     /**
+     * Hàng đã rời kệ nhưng vẫn ở trong kho (đơn / phiếu chuyển bị hủy sau khi nhặt, đặc tả kiểm kê khoanh vùng 8.2 dòng
+     * Hoàn kệ): bớt sổ kệ đúng như lúc xuất ({@link #tru}) mà tồn lô giữ nguyên, nên phần vừa bớt thành hàng chưa có kệ
+     * (hàng chờ hoàn kệ) tới khi được xếp lại lên kệ. {@code keDaNhat}: [kệ → số] đã nhặt ở từng kệ, phần còn lại đã nhặt
+     * ở hàng chưa có kệ; null = không rõ kệ (trừ theo thứ tự Đ3). {@code dangChoHoanKe}: phần chưa có kệ của lô đang là
+     * hàng chờ hoàn kệ khác — không coi là chỗ hàng này được lấy ra. Bên gọi đã khóa dòng tồn lô.
+     */
+    @Transactional
+    public void goKhoiKe(Integer khoId, LoHang lo, int soLuong, BigDecimal tonLo, int dangChoHoanKe,
+                         Map<Integer, Integer> keDaNhat) {
+        if (soLuong <= 0 || khoId == null || lo == null) return;
+        BigDecimal ton = tonLo == null ? BigDecimal.ZERO : tonLo;
+        if (keDaNhat == null) {
+            // Không rõ kệ: bớt theo thứ tự Đ3 như lúc xuất. Hủy đơn từ sàn không được hỏng vì kệ đang kiểm kê (chốt chặn lúc
+            // bắt đầu đợt đã loại trường hợp này): phần không bớt được chỉ ghi log
+            try {
+                tru(khoId, lo, BigDecimal.valueOf(soLuong), ton.subtract(BigDecimal.valueOf(Math.max(0, dangChoHoanKe))), null);
+            } catch (CommonException e) {
+                log.warn("[SO-KE] Gỡ khỏi kệ lô {} ở kho {}: {}", lo.getId(), khoId, e.getMessage());
+            }
+            return;
+        }
+        // Biết kệ: chỉ bớt đúng các kệ đã nhặt; phần còn lại đã nhặt ở hàng chưa có kệ (không ghi gì). Kệ thiếu so với số đã
+        // nhặt (sổ kệ đã lệch từ trước) hoặc đang kiểm kê thì ghi log, không bớt sang kệ khác
+        List<TonKhoViTri> dong = khoaDong(khoId, lo.getId());
+        Set<Integer> dangKiem = guard.keDangKiemCuaLo(khoId, lo.getId());
+        int con = soLuong;
+        int canTuKe = 0;
+        for (Integer so : keDaNhat.values()) canTuKe += so == null ? 0 : Math.max(0, so);
+        int daBot = 0;
+        for (TonKhoViTri t : dong) {
+            Integer goi = keDaNhat.get(t.getViTriKho().getId());
+            if (con == 0 || goi == null || goi <= 0) continue;
+            if (dangKiem.contains(t.getViTriKho().getId())) continue;
+            int co = Math.max(0, t.getSoLuong() == null ? 0 : t.getSoLuong());
+            int lay = Math.min(Math.min(co, goi), con);
+            if (lay > 0) {
+                t.setSoLuong(co - lay);
+                tonKhoViTriRepository.save(t);
+                con -= lay;
+                daBot += lay;
+            }
+        }
+        int tongKe = dong.stream().mapToInt(t -> Math.max(0, t.getSoLuong() == null ? 0 : t.getSoLuong())).sum();
+        int chuaCoKeThuong = soNguyen(ton) - Math.max(0, dangChoHoanKe) - tongKe - daBot;
+        int tuChuaCoKe = soLuong - Math.min(soLuong, canTuKe);
+        if (daBot < Math.min(soLuong, canTuKe) || tuChuaCoKe > Math.max(0, chuaCoKeThuong)) {
+            log.warn("[SO-KE] Gỡ khỏi kệ lô {} ở kho {}: cần {} (kệ {}), bớt được ở kệ {}, hàng chưa có kệ thường {}",
+                    lo.getId(), khoId, soLuong, keDaNhat, daBot, chuaCoKeThuong);
+        }
+    }
+
+    /**
      * Nhập {@code soLuong} của lô lên kệ {@code viTri} ở kho {@code khoId}. Kệ null hoặc thuộc kho khác (vd. phiếu nhập
      * hoàn trả về kho không phải kho của kệ lô) thì hàng vào phần chưa có kệ, không ghi gì.
      */
@@ -249,18 +315,48 @@ public class SoTonKeService {
         return kq;
     }
 
+    /** Hàng chưa có kệ của lô ở kho với tồn lô {@code tonLo}: tồn lô − tổng sổ kệ (dòng âm tính 0), không âm. */
+    public int chuaCoKe(Integer khoId, Integer loId, BigDecimal tonLo) {
+        Number ke = (Number) em.createNativeQuery("""
+                SELECT COALESCE(SUM(GREATEST(t.so_luong, 0)), 0) FROM ton_kho_vi_tri t JOIN vi_tri_kho v ON v.id = t.vi_tri_kho_id
+                 WHERE v.kho_id = :kho AND t.lo_hang_id = :lo
+                """).setParameter("kho", khoId).setParameter("lo", loId).getSingleResult();
+        return Math.max(0, soNguyen(tonLo) - (ke == null ? 0 : ke.intValue()));
+    }
+
     /** Kho đã khai báo ít nhất một kệ. */
-    private boolean khoCoKe(Integer khoId) {
+    public boolean khoCoKe(Integer khoId) {
         return !em.createNativeQuery("SELECT 1 FROM vi_tri_kho WHERE kho_id = :kho LIMIT 1")
                 .setParameter("kho", khoId).getResultList().isEmpty();
     }
 
     /**
      * Đưa {@code soLuong} hàng chưa có kệ của lô lên kệ {@code viTriId} cùng kho. Kệ phải đang hoạt động, còn sức chứa,
-     * không đang kiểm kê. Lô chưa có kệ chính thì nhận kệ này làm kệ của lô.
+     * không đang kiểm kê. Lô chưa có kệ chính thì nhận kệ này làm kệ của lô. Lô có hàng chờ hoàn kệ thì phần xếp được
+     * tính cho lệnh hoàn kệ trước ({@link #nhaHoanKe}): đây là bước "cất về kệ" của lệnh, kệ khóa kiểm kê thì chờ hoặc
+     * chọn kệ khác (đặc tả kiểm kê khoanh vùng 8.2).
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void xepKe(Integer khoId, Integer loId, Integer viTriId, int soLuong) {
+        xepKe(khoId, loId, viTriId, soLuong, false);
+    }
+
+    /**
+     * Như {@link #xepKe(Integer, Integer, Integer, int)}. {@code uuTienHoanKe}: phần xếp là hàng chờ hoàn kệ của lô (dòng
+     * ở nhóm Chờ hoàn kệ màn Hàng chưa có kệ) — đóng lệnh trước; false (xếp hàng của phiếu nhập, khách trả): chỉ tính cho
+     * lệnh phần vượt quá hàng chưa có kệ thường của lô.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void xepKe(Integer khoId, Integer loId, Integer viTriId, int soLuong, boolean uuTienHoanKe) {
+        xepKe(khoId, loId, viTriId, soLuong, uuTienHoanKe, null);
+    }
+
+    /**
+     * Như {@link #xepKe(Integer, Integer, Integer, int, boolean)}. {@code uuTienPhieuNhap}: id phiếu nhập khách trả đang
+     * xếp (màn lọc theo phiếu) — lệnh giữ hàng của phiếu đó đóng trước các lệnh khác của lô, để phiếu vừa xếp hiện đã xếp.
+     */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void xepKe(Integer khoId, Integer loId, Integer viTriId, int soLuong, boolean uuTienHoanKe, Integer uuTienPhieuNhap) {
         if (soLuong <= 0) throw new CommonException(ThongDiep.of("khoVanHanh.soLuongXepKePhaiDuong"));
         guard.giuKho(khoId);
         TonKhoTheoLo ton = khoaTonLo(khoId, loId);
@@ -284,6 +380,59 @@ public class SoTonKeService {
             lo.setViTriKho(viTri);
             loHangRepository.save(lo);
         }
+        nhaHoanKe(khoId, ton, soLuong, chuaCoKe - giuChua, uuTienHoanKe, uuTienPhieuNhap);
+    }
+
+    /**
+     * Lô vừa xếp {@code soLuong} lên kệ, phần tính cho hàng chờ hoàn kệ của lô (lệnh cũ trước): đóng hoặc bớt lệnh, nhả
+     * phần đang giữ ở so_luong_da_dat để hàng bán lại được, đẩy lại tồn lên sàn sau commit. {@code tuDo}: hàng chưa có kệ
+     * xếp được trước lần xếp này (đã trừ phần phiếu nhặt giữ, gồm cả hàng chờ hoàn kệ). {@code uuTienHoanKe} false thì
+     * hàng chưa có kệ thường của lô được tính trước, chỉ phần vượt mới đóng lệnh. {@code uuTienPhieuNhap}: lệnh giữ hàng
+     * của phiếu nhập khách trả này đóng trước. Dòng tồn lô đã khóa ở {@link #xepKe}. Trả số đã nhả.
+     */
+    private int nhaHoanKe(Integer khoId, TonKhoTheoLo ton, int soLuong, int tuDo, boolean uuTienHoanKe, Integer uuTienPhieuNhap) {
+        if (canhBaoRepository == null || soLuong <= 0) return 0;
+        LoHang lo = ton.getLoHang();
+        List<Object[]> lenh = new ArrayList<>(canhBaoRepository.khoaChoHoanKeCuaLo(khoId, lo.getId()));
+        if (lenh.isEmpty()) return 0;
+        if (uuTienPhieuNhap != null) {
+            BigDecimal nguon = HoanKeService.nguonPhieuNhap(uuTienPhieuNhap);
+            // Sắp xếp ổn định: lệnh của phiếu lên đầu, các lệnh khác giữ thứ tự cũ trước
+            lenh.sort(Comparator.comparing((Object[] r) -> !(r.length > 2 && r[2] != null
+                    && nguon.compareTo(new BigDecimal(r[2].toString())) == 0)));
+        }
+        int tongCho = 0;
+        for (Object[] r : lenh) tongCho += r[1] == null ? 0 : Math.max(0, soNguyen(new BigDecimal(r[1].toString())));
+        int thuong = Math.max(0, tuDo - tongCho);
+        int con = Math.min(tongCho, uuTienHoanKe ? soLuong : Math.max(0, soLuong - thuong));
+        if (con <= 0) return 0;
+        NguoiDungAuthInfo nguoi = SecurityContextHolder.getUser();
+        Integer nguoiId = nguoi != null ? nguoi.getId() : null;
+        Instant bayGio = Instant.now();
+        int nha = 0;
+        for (Object[] r : lenh) {
+            if (con == 0) break;
+            Integer id = ((Number) r[0]).intValue();
+            int cho = r[1] == null ? 0 : soNguyen(new BigDecimal(r[1].toString()));
+            int lay = Math.min(Math.max(0, cho), con);
+            if (lay >= cho) {
+                canhBaoRepository.danhDauDaCatKe(id, bayGio, nguoiId);
+            } else {
+                canhBaoRepository.datSoChoHoanKe(id, BigDecimal.valueOf(cho - lay));
+            }
+            con -= lay;
+            nha += lay;
+        }
+        if (nha > 0) {
+            BigDecimal dat = ton.getSoLuongDaDat() == null ? BigDecimal.ZERO : ton.getSoLuongDaDat();
+            ton.setSoLuongDaDat(dat.subtract(BigDecimal.valueOf(nha)).max(BigDecimal.ZERO));
+            tonKhoTheoLoRepository.save(ton);
+            if (eventPublisher != null && lo.getBienTheSanPham() != null) {
+                eventPublisher.publishEvent(new InventoryRestockedEvent(this, lo.getBienTheSanPham().getId(),
+                        BigDecimal.valueOf(nha), khoId));
+            }
+        }
+        return nha;
     }
 
     private TonKhoTheoLo khoaTonLo(Integer khoId, Integer loId) {

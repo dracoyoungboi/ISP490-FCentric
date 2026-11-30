@@ -37,6 +37,7 @@ import com.dev.backend.services.impl.BaseServiceImpl;
 import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import com.dev.backend.utils.ShopeeWaybillMetadataHelper;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.Tuple;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -52,6 +53,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dev.backend.dto.response.customize.LazadaOrderTrackingDto;
@@ -1236,13 +1238,28 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
      * sinh lệnh hoàn kệ (phiếu nhặt), thu hồi phiếu xuất chưa xuất. Đơn đã xuất kho (hoặc hoàn thành / hoàn trả)
      * thì KHÔNG chuyển sang hủy — chỉ ghi nhật ký để xử lý hoàn trả. Đơn được nạp trong giao dịch này nên quan hệ
      * lazy (phiếu nhặt) đọc được — job đồng bộ gọi qua proxy, không truyền entity tách rời.
+     * READ COMMITTED như các luồng ghi sổ kệ khác: lệnh hoàn kệ đọc có khóa các lệnh chờ của lô, ở REPEATABLE READ thì
+     * khóa cả khoảng chỉ mục nên hai lần hủy cùng kho chạy song song có thể khóa chéo nhau (một lần bị bỏ ngang). Mức cô
+     * lập chỉ có hiệu lực ở nơi mở giao dịch: job đồng bộ chạy theo lịch gọi tới đây ngoài giao dịch nên giao dịch mở ở
+     * đây. Webhook Shopify (OmnichannelOrderSyncJob.processShopifyWebhookOrder), nút Lấy đơn và Đồng bộ tất cả
+     * (KenhBanHangDongBoServiceImpl) mở giao dịch ở chỗ của chúng với mức mặc định: ở các đường đó mức này không có tác dụng.
      *
      * @return true nếu đơn đã được chuyển sang Đã hủy
      */
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public boolean huyDonTuSan(Integer donId, String lyDo) {
         DonBanHang don = repository.findById(donId).orElse(null);
-        if (don == null || Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
+        if (don == null) {
+            return false;
+        }
+        // Khóa dòng đơn rồi đọc lại trước khi xét trạng thái: job đồng bộ, webhook hay nút Lấy đơn cùng báo hủy một đơn thì
+        // lần sau chờ lần trước xong và thấy đơn đã hủy, không cắt phiếu nhặt / ghi lệnh hoàn kệ, giữ hàng lần nữa. Ghi trước
+        // các thay đổi bên gọi đã làm trên đơn (refresh bỏ thay đổi chưa ghi)
+        if (entityManager != null) {
+            entityManager.flush();
+            entityManager.refresh(don, LockModeType.PESSIMISTIC_WRITE);
+        }
+        if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
             return false;
         }
         Integer trangThai = don.getTrangThai();
@@ -1308,7 +1325,8 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         ghiNhatKyDon(don, "tien_trinh_tu_shopify", "Shopify xác nhận đang xử lý; đơn chuyển sang chờ nhặt");
     }
 
-    @Transactional
+    /** READ COMMITTED: có thể gọi thẳng huyDonTuSan (gọi trong lớp, không qua proxy) nên dùng cùng mức cô lập. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean capNhatTrangThaiGiaoHangTuSan(Integer donId, String trangThaiSan) {
         DonBanHang don = repository.findById(donId).orElse(null);
         if (don == null) {

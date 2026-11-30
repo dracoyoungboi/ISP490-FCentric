@@ -29,6 +29,8 @@ public interface ViTriKhoRepository extends JpaRepository<ViTriKho, Integer> {
     boolean existsByMaViTri(String maViTri);
     /** Kho có kệ đang hoạt động: khi đó lô có hàng đạt phải chọn kệ. */
     boolean existsByKho_IdAndTrangThai(Integer khoId, String trangThai);
+    /** Kho đã khai báo ít nhất một kệ; không có kệ nào là kho không quản lý kệ (cùng điều kiện SoTonKeService.khoCoKe). */
+    boolean existsByKho_Id(Integer khoId);
     /** Mã quét trùng mã kệ của kho (không phân biệt hoa thường): không liên kết thành mã vạch NCC. */
     boolean existsByKho_IdAndMaViTriIgnoreCase(Integer khoId, String maViTri);
     long countByKhuVucKho_Id(Integer khuVucKhoId);

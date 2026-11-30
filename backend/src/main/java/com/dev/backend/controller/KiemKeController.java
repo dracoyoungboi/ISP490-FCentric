@@ -244,7 +244,8 @@ public class KiemKeController {
     @RequireAuth(roles = {IRoleType.quan_tri_vien, IRoleType.quan_ly_kho, IRoleType.nhan_vien_kho}, inWarehouse = true)
     public ResponseEntity<ResponseData<String>> xepKe(@RequestParam Integer khoId, @RequestBody KiemKeYeuCau.XepKe yc) {
         com.dev.backend.utils.KhoDangChon.kiemTra(com.dev.backend.entities.Kho.builder().id(khoId).build(), "Kho đang chọn");
-        soTonKe.xepKe(khoId, yc.loHangId(), yc.viTriKhoId(), yc.soLuong() == null ? 0 : yc.soLuong());
+        soTonKe.xepKe(khoId, yc.loHangId(), yc.viTriKhoId(), yc.soLuong() == null ? 0 : yc.soLuong(),
+                Boolean.TRUE.equals(yc.hoanKe()), yc.phieuNhapId());
         return ok("Success", ThongDiep.dich("khoVanHanh.daXepHangLenKe"));
     }
 

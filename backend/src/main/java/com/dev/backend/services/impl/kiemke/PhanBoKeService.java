@@ -274,9 +274,22 @@ public class PhanBoKeService {
         return kq;
     }
 
-    /** Hàng chưa có kệ của lô còn tự do cho phiếu {@code phieuNhatId}: sổ chưa có kệ − phần phiếu nhặt khác đang giữ. */
+    /**
+     * Hàng chưa có kệ của lô còn tự do cho phiếu {@code phieuNhatId}: sổ chưa có kệ − hàng chờ hoàn kệ của lô (đang giữ tới
+     * khi xếp lại lên kệ, không được nhặt) − phần phiếu nhặt khác đang giữ.
+     */
     public int soChuaCoKeTuDo(Integer khoId, Integer loId, Integer phieuNhatId) {
-        return Math.max(0, soChuaCoKe(khoId, loId) - giuChuaCoKe(khoId, loId, phieuNhatId));
+        return Math.max(0, soChuaCoKe(khoId, loId) - choHoanKe(khoId, loId) - giuChuaCoKe(khoId, loId, phieuNhatId));
+    }
+
+    /** Hàng chờ hoàn kệ (lệnh HOAN_KE_CHO_CAT có lô, còn chờ) của lô ở kho: đã ra khỏi sổ kệ, nằm trong phần chưa có kệ. */
+    private int choHoanKe(Integer khoId, Integer loId) {
+        if (khoId == null || loId == null) return 0;
+        Object cho = em.createNativeQuery("""
+                SELECT COALESCE(SUM(so_luong_hien_tai), 0) FROM canh_bao
+                 WHERE kho_id = :kho AND lo_hang_id = :lo AND loai_canh_bao = 'HOAN_KE_CHO_CAT' AND trang_thai = 0
+                """).setParameter("kho", khoId).setParameter("lo", loId).getSingleResult();
+        return Math.max(0, soNguyen(new BigDecimal(String.valueOf(cho))));
     }
 
     /**
@@ -322,6 +335,29 @@ public class PhanBoKeService {
                 can -= lay;
             }
         }
+        return kq;
+    }
+
+    /** Một phần của dòng phân bổ theo thứ tự lấy: kệ ({@code viTriId} null = hàng chưa có kệ) và số sản phẩm. */
+    public record PhanLay(Integer viTriId, int soLuong) {
+    }
+
+    /**
+     * Phần của một dòng phân bổ theo thứ tự người nhặt lấy: các kệ theo thứ tự chia (kệ của lô trước, rồi theo mã), cuối
+     * cùng phần chưa có kệ — đúng thứ tự {@link #catBot} bớt ngược lại khi đơn bị hủy. null khi phân bổ chưa chia kệ (ghi
+     * trước bản chia kệ, hoặc CSDL chưa có cột): không biết hàng được lấy ở kệ nào.
+     */
+    public List<PhanLay> thuTuLay(PhanBoLoNhatHang pb) {
+        if (!batDuoc() || pb == null || pb.getId() == null || !daChia(pb.getId())) return null;
+        List<PhanLay> kq = new ArrayList<>();
+        int tren = 0;
+        for (Map.Entry<Integer, Integer> e : dongCuaPhanBo(pb.getId()).entrySet()) {
+            if (e.getValue() == null || e.getValue() <= 0) continue;
+            kq.add(new PhanLay(e.getKey(), e.getValue()));
+            tren += e.getValue();
+        }
+        int chuaCoKe = soNguyen(pb.getSoLuong()) - tren;
+        if (chuaCoKe > 0) kq.add(new PhanLay(null, chuaCoKe));
         return kq;
     }
 

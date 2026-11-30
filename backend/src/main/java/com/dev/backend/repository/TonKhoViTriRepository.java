@@ -70,6 +70,15 @@ public interface TonKhoViTriRepository extends JpaRepository<TonKhoViTri, Intege
             + "WHERE v.kho.id = :khoId AND t.loHang.id IN :loHangIds AND t.soLuong > 0 ORDER BY v.maViTri, v.id")
     List<Object[]> keCuaLoTheoKho(@Param("khoId") Integer khoId, @Param("loHangIds") java.util.Collection<Integer> loHangIds);
 
+    /**
+     * Các kệ đang chứa những mã hàng này ở một kho, cộng mọi lô (chỉ dòng dương): [bienTheSanPhamId, maViTri, soLuong],
+     * theo mã kệ. Lệnh hoàn kệ cũ chỉ ghi mã hàng: màn Hàng chưa có kệ chỉ chỗ cất về.
+     */
+    @Query("SELECT t.bienTheSanPham.id, v.maViTri, SUM(t.soLuong) FROM TonKhoViTri t JOIN t.viTriKho v "
+            + "WHERE v.kho.id = :khoId AND t.bienTheSanPham.id IN :bienTheIds AND t.soLuong > 0 "
+            + "GROUP BY t.bienTheSanPham.id, v.id, v.maViTri ORDER BY v.maViTri, v.id")
+    List<Object[]> keCuaBienTheTheoKho(@Param("khoId") Integer khoId, @Param("bienTheIds") java.util.Collection<Integer> bienTheIds);
+
     /** Kệ còn dòng tồn dương (kiểm thêm khi tổng tồn kệ về 0 vì có dòng âm bù). */
     boolean existsByViTriKho_IdAndSoLuongGreaterThan(Integer viTriKhoId, Integer soLuong);
 
