@@ -797,6 +797,7 @@ public final class DungChungTuAmis {
             case "phieu_dieu_chinh_kho" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_DCK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_DCK;
             case "phieu_xuat_kho" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_PXK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_PXK;
             case "phieu_nhap_kho" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_PNK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_PNK;
+            case "kiem_ke" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_KK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_KK;
             default -> throw new IllegalArgumentException(loaiThamChieu);
         };
     }
@@ -894,6 +895,10 @@ public final class DungChungTuAmis {
             case "ghi_giam_chuyen_kho" -> "Ghi giảm hao hụt chuyển kho" + so;
             case "xuat_khac" -> (tang ? "Nhập lại hàng của phiếu xuất khác" : "Xuất kho khác theo phiếu") + so;
             case "nhap_khac" -> (tang ? "Nhập kho khác theo phiếu" : "Ghi giảm hàng của phiếu nhập khác") + so;
+            case "nhap_hang_hoan" -> (tang ? "Nhập lại hàng hoàn của đơn bán theo phiếu" : "Ghi giảm hàng hoàn theo phiếu") + so;
+            case "nhap_lai_ban_truoc_moc" -> "Nhập lại hàng của phiếu xuất bán trước ngày mốc" + so;
+            case "xuat_ban_khong_doanh_thu" -> (tang ? "Nhập lại hàng của phiếu xuất bán đơn hủy / hoàn trả"
+                    : "Xuất hàng theo phiếu xuất bán của đơn hủy / hoàn trả (không ghi doanh thu)") + so;
             default -> "Biến động kho" + so;
         };
         String kq = cau + ghiChu;

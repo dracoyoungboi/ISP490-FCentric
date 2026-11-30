@@ -562,16 +562,6 @@ public class KeToanNguonRepository {
         return kq == null ? BigDecimal.ZERO : kq;
     }
 
-    /** Tiền hoàn của phiếu trả hàng tại quầy lập trong [tu, den) chưa có chứng từ trả lại đang khóa. */
-    public BigDecimal tienHoanTraQuayChuaXuat(Instant tu, Instant den) {
-        BigDecimal kq = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(p.tong_tien_hoan), 0) FROM phieu_tra_hang p
-                  LEFT JOIN chung_tu_xuat_ke_toan c ON c.khoa_hieu_luc = CONCAT('tra_lai_quay:', p.id)
-                 WHERE p.ngay_tao >= :tu AND p.ngay_tao < :den AND c.id IS NULL
-                """, khoang(tu, den), BigDecimal.class);
-        return kq == null ? BigDecimal.ZERO : kq;
-    }
-
     /**
      * Doanh thu đã giao kế toán (chứng từ còn khóa) có ngày hạch toán trong [tuNgay, denNgay]: chứng từ bán trừ chứng từ
      * hàng bán trả lại.
@@ -639,10 +629,14 @@ public class KeToanNguonRepository {
                 rs.getString("so_lo")));
     }
 
-    /** Nhóm biến động kho tự dựng thành phiếu nhập / xuất kho khác (bảng nguồn là phiếu điều chỉnh, phiếu xuất, phiếu nhập). */
+    /**
+     * Biến động kho tự dựng thành phiếu nhập / xuất kho khác: mọi nhóm, miễn chứng từ gốc là phiếu điều chỉnh, phiếu xuất,
+     * phiếu nhập hoặc đợt kiểm kê kiểu cũ (ghi sổ thẳng theo đợt). Phiếu nhập hàng đạt của trả hàng tại quầy đã nằm trong
+     * chứng từ Hàng bán trả lại (kiêm phiếu nhập kho) nên bỏ.
+     */
     private static final String NHOM_TU_DONG = """
-            nhom IN ('kiem_ke', 'xuat_khac', 'nhap_khac', 'ghi_giam_chuyen_kho')
-            AND loai_tham_chieu IN ('phieu_dieu_chinh_kho', 'phieu_xuat_kho', 'phieu_nhap_kho')
+            nhom IS NOT NULL AND NOT tra_quay
+            AND loai_tham_chieu IN ('phieu_dieu_chinh_kho', 'phieu_xuat_kho', 'phieu_nhap_kho', 'kiem_ke')
             AND id_tham_chieu IS NOT NULL
             """;
 
@@ -664,11 +658,12 @@ public class KeToanNguonRepository {
                         WHEN k.ma_kho = 'KHO_TRANSIT' THEN NULL
                         WHEN l.loai_giao_dich = 'dieu_chinh' THEN 'kiem_ke'
                         WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat NOT IN ('ban_hang', 'chuyen_kho') THEN 'xuat_khac'
-                        -- Xuất bán của đơn đã hủy / hoàn trả mà chưa từng sang kế toán: không có chứng từ bán hàng
-                        WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat = 'ban_hang' AND l.loai_giao_dich = 'xuat_kho'
-                             AND dx.trang_thai IN (4, 6) AND cb.id IS NULL THEN 'xuat_ban_khong_doanh_thu'
                         WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat = 'ban_hang' AND l.loai_giao_dich = 'nhap_kho'
                              AND px.ngay_xuat < :moc THEN 'nhap_lai_ban_truoc_moc'
+                        -- Xuất bán (và nhập lại khi hủy phiếu xuất) của đơn đã hủy / hoàn trả mà chưa từng sang kế toán:
+                        -- không có chứng từ bán hàng, cả hai chiều thành phiếu kho khác
+                        WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat = 'ban_hang'
+                             AND dx.trang_thai IN (4, 6) AND cb.id IS NULL THEN 'xuat_ban_khong_doanh_thu'
                         WHEN l.loai_tham_chieu = 'phieu_nhap_kho' AND pn.don_mua_hang_id IS NULL AND pn.phieu_chuyen_kho_id IS NULL
                              AND pn.so_phieu_nhap LIKE 'PN-RET-%' THEN 'nhap_hang_hoan'
                         WHEN l.loai_tham_chieu = 'phieu_nhap_kho' AND pn.don_mua_hang_id IS NULL AND pn.phieu_chuyen_kho_id IS NULL THEN 'nhap_khac'
@@ -691,14 +686,11 @@ public class KeToanNguonRepository {
             """;
 
     /**
-     * Biến động kho trong [tu, den) mà lô kế toán không có chứng từ tương ứng, để kế toán lập tay trên AMIS (không thì tồn
-     * AMIS lệch dần và phiếu xuất sau bị báo xuất quá tồn): hàng của phiếu xuất bán trước ngày mốc nhập lại kho; hàng hoàn
-     * của đơn bán (PN-RET); phiếu xuất bán của đơn đã hủy / hoàn trả chưa từng sang kế toán; giao dịch khác. Kiểm kê, hao
-     * hụt chuyển kho, xuất khác, nhập khác và phiếu nhập của trả hàng tại quầy phát sinh từ {@code tuDong} trở đi đã thành
-     * chứng từ (khoKhacChuaXuat, phieuTraQuayChuaXuat) nên bỏ; trước {@code tuDong} (lô tạo trước khi có chức năng tự dựng)
-     * vẫn liệt kê như cũ.
+     * Biến động kho trong [tu, den) mà lô kế toán không dựng được chứng từ (không có chứng từ gốc nhận ra được), để kế toán
+     * xem tay. Biến động có chứng từ gốc đã thành phiếu kho khác (khoKhacChuaXuat), phiếu nhập của trả hàng tại quầy nằm
+     * trong chứng từ Hàng bán trả lại (phieuTraQuayChuaXuat) nên bỏ.
      */
-    public List<NguonKeToan.BienDongKho> bienDongKhoKhongCoChungTu(Instant tu, Instant den, Instant moc, Instant tuDong) {
+    public List<NguonKeToan.BienDongKho> bienDongKhoKhongCoChungTu(Instant tu, Instant den, Instant moc) {
         String sql = """
                 SELECT nhom, loai_tham_chieu, id_tham_chieu, ma_kho,
                        MAX(so_chung_tu) AS so_chung_tu, MAX(ghi_chu) AS ghi_chu, COUNT(*) AS so_dong,
@@ -707,12 +699,11 @@ public class KeToanNguonRepository {
                        SUM(GREATEST(chenh, 0)) AS tang, SUM(GREATEST(-chenh, 0)) AS giam, MIN(ngay_giao_dich) AS ngay
                   FROM (%s) x
                  WHERE nhom IS NOT NULL
-                   AND NOT (ngay_giao_dich >= :tuDong AND (tra_quay OR (%s)))
+                   AND NOT (tra_quay OR (%s))
                  GROUP BY nhom, loai_tham_chieu, id_tham_chieu, ma_kho
                  ORDER BY MIN(ngay_giao_dich), id_tham_chieu
                 """.formatted(DONG_BIEN_DONG, NHOM_TU_DONG);
-        MapSqlParameterSource thamSo = khoang(tu, den).addValue("moc", Timestamp.from(moc))
-                .addValue("tuDong", Timestamp.from(tuDong));
+        MapSqlParameterSource thamSo = khoang(tu, den).addValue("moc", Timestamp.from(moc));
         return jdbc.query(sql, thamSo, (rs, i) -> new NguonKeToan.BienDongKho(
                 rs.getString("nhom"),
                 rs.getString("loai_tham_chieu"),
@@ -756,7 +747,8 @@ public class KeToanNguonRepository {
                   LEFT JOIN chat_lieu cl ON cl.id = bt.chat_lieu_id
                   LEFT JOIN chung_tu_xuat_ke_toan c ON c.khoa_hieu_luc = CONCAT(
                         IF(y.huong = 'tang', 'nhap_khac_', 'xuat_khac_'),
-                        CASE y.loai_tham_chieu WHEN 'phieu_dieu_chinh_kho' THEN 'dck' WHEN 'phieu_xuat_kho' THEN 'pxk' ELSE 'pnk' END,
+                        CASE y.loai_tham_chieu WHEN 'phieu_dieu_chinh_kho' THEN 'dck' WHEN 'phieu_xuat_kho' THEN 'pxk'
+                                               WHEN 'kiem_ke' THEN 'kk' ELSE 'pnk' END,
                         ':', y.id_tham_chieu)
                  WHERE c.id IS NULL
                  ORDER BY y.ngay, y.id_tham_chieu, y.huong, y.ma_kho, bt.ma_sku

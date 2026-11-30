@@ -142,11 +142,6 @@ public class XuatKeToanService {
         if (lo.lyDoKhongTheTao() != null) {
             throw new CommonException(HttpStatus.CONFLICT, lo.lyDoKhongTheTao());
         }
-        // Lô đầu tiên của bản tự dựng chốt mốc tự dựng (đúng mốc vừa dùng để dựng lô này). Sau đó hủy lô cũng không dời
-        // mốc: chứng từ tự dựng bị chặn ở lô này vẫn quay lại lô sau, biến động trước mốc vẫn ở danh sách lập tay.
-        if (ch.getTuDongTu() == null) {
-            ch.setTuDongTu(mocTuDong(ch, ch.getNgayMoc().atStartOfDay(MUI_GIO).toInstant()));
-        }
         if (req.getDauVet() != null && !req.getDauVet().equals(dauVet(lo.ketQua()))) {
             throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("keToanDuLieuVao.duLieuDaThayDoi"));
         }
@@ -367,18 +362,6 @@ public class XuatKeToanService {
         return ketThuc;
     }
 
-    /**
-     * Mốc tự dựng phiếu nhập / xuất kho khác và chứng từ trả hàng tại quầy. Cột tu_dong_tu chốt ở lô đầu tiên tạo bằng
-     * bản tự dựng (taoLo); trước đó suy từ các lô còn hiệu lực — đều do bản cũ tạo, kể cả lô tạo giữa lúc chạy migration
-     * và lúc lên backend mới: biến động các lô đó đã liệt kê để kế toán lập tay thì không dựng lại (khỏi ghi sổ hai lần).
-     */
-    Instant mocTuDong(CauHinhKeToan ch, Instant tu) {
-        if (ch.getTuDongTu() != null) {
-            return ch.getTuDongTu().isAfter(tu) ? ch.getTuDongTu() : tu;
-        }
-        return ketThucLietKeLoTruoc(ch, tu);
-    }
-
     Lo dung(CauHinhKeToan ch, LocalDate denNgay) {
         LocalDate homNay = LocalDate.now(dongHo);
         if (ch.getNgayMoc() == null) {
@@ -396,8 +379,6 @@ public class XuatKeToanService {
         Instant tu = ch.getNgayMoc().atStartOfDay(MUI_GIO).toInstant();
         Instant den = denNgay.plusDays(1).atStartOfDay(MUI_GIO).toInstant();
         DungChungTuAmis bo = new DungChungTuAmis(ch, thueSuatService.boTra());
-        // Phiếu kho khác và trả hàng tại quầy chỉ tự dựng từ mốc tự dựng: phần trước đó các lô cũ đã liệt kê để kế toán lập tay
-        Instant tuDong = mocTuDong(ch, tu);
 
         boolean canTonDauKy = !chungTuRepository.existsByLoaiAndIdNguonAndTrangThai(
                 ChungTuXuatKeToan.LOAI_TON_DAU_KY, 0, ChungTuXuatKeToan.TRANG_THAI_DA_XUAT);
@@ -424,9 +405,9 @@ public class XuatKeToanService {
         chuyen.sort(Comparator.comparing(NguonKeToan.PhieuChuyen::ngay));
         bo.chuyenKho(chuyen, dongChuyen);
 
-        if (tuDong.isBefore(den)) {
-            bo.khoKhac(nguon.khoKhacChuaXuat(tuDong, den, tu));
-        }
+        // Mọi biến động kho từ ngày mốc chưa có chứng từ (kiểm kê, hao hụt, xuất / nhập khác, hàng hoàn, đơn hủy) thành
+        // phiếu kho khác: tồn AMIS phải đi đúng như sổ kho F Centric, không để kế toán lập tay
+        bo.khoKhac(nguon.khoKhacChuaXuat(tu, den, tu));
 
         List<NguonKeToan.DonBan> don = nguon.donBanChuaXuat(tu, den);
         Map<Integer, List<NguonKeToan.DongBan>> dongBan = nguon.dongDonBan(ids(don, NguonKeToan.DonBan::id)).stream()
@@ -438,7 +419,7 @@ public class XuatKeToanService {
                 .filter(c -> ChungTuXuatKeToan.LOAI_BAN_HANG.equals(c.loai()))
                 .map(DungChungTuAmis.ChungTu::idNguon).collect(Collectors.toSet());
 
-        List<NguonKeToan.PhieuTraQuay> traQuay = tuDong.isBefore(den) ? nguon.phieuTraQuayChuaXuat(tuDong, den) : List.of();
+        List<NguonKeToan.PhieuTraQuay> traQuay = nguon.phieuTraQuayChuaXuat(tu, den);
         Map<Integer, List<NguonKeToan.DongTraQuay>> dongTra = nguon.dongTraQuay(ids(traQuay, NguonKeToan.PhieuTraQuay::id)).stream()
                 .collect(Collectors.groupingBy(NguonKeToan.DongTraQuay::phieuId, LinkedHashMap::new, Collectors.toList()));
         bo.traLaiQuay(traQuay, dongTra, donTrongLo, ch.getNgayMoc());
@@ -480,11 +461,6 @@ public class XuatKeToanService {
                 biChan = biChan.subtract(tongHoan.getOrDefault(v.idNguon(), BigDecimal.ZERO));
             }
         }
-        // Trả hàng tại quầy trước mốc tự dựng chưa có chứng từ: kế toán lập tay theo danh sách biến động của lô cũ, không
-        // nằm trong lô nào nhưng Báo cáo doanh thu vẫn trừ
-        if (tuDong.isAfter(tu)) {
-            biChan = biChan.subtract(TachThue.dong(nguon.tienHoanTraQuayChuaXuat(tu, tuDong.isBefore(den) ? tuDong : den)));
-        }
         XemTruocXuatKeToanDto.DoiChieu doiChieu = XemTruocXuatKeToanDto.DoiChieu.builder()
                 .doanhThuBaoCao(baoCao)
                 .doanhThuLoTruoc(loTruoc)
@@ -503,7 +479,7 @@ public class XuatKeToanService {
         // Biến động kho chưa có chứng từ: chỉ phần phát sinh sau lô trước (mỗi biến động hiện ở đúng một lô)
         Instant tuBienDong = ketThucLietKeLoTruoc(ch, tu);
         List<DungChungTuAmis.VanDe> bienDong = tuBienDong.isBefore(den)
-                ? ghepDonHuy(nguon.bienDongKhoKhongCoChungTu(tuBienDong, den, tu, tuDong).stream().map(XuatKeToanService::bienDong).toList())
+                ? ghepDonHuy(nguon.bienDongKhoKhongCoChungTu(tuBienDong, den, tu).stream().map(XuatKeToanService::bienDong).toList())
                 : List.of();
         // Phiếu mua đã giao dạng chưa có hóa đơn, nay mới có hóa đơn (hoặc ghi không có): nhắc kế toán làm trên AMIS
         Instant taoLoMoiNhat = loXuatRepository.ngayTaoMoiNhat();
