@@ -1057,7 +1057,8 @@ function ChuThichCot({ cot, children }) {
                 side="bottom"
                 sideOffset={6}
                 collisionPadding={16}
-                className="max-w-[280px] bg-bo-foreground py-2 text-left normal-case tracking-normal text-white shadow-lg"
+                // Mũi tên của TooltipContent dùng màu foreground không có trong bộ bo-*, nên tô lại cùng màu hộp
+                className="max-w-[280px] bg-bo-foreground py-2 text-left normal-case tracking-normal text-white shadow-lg [&_svg]:bg-bo-foreground [&_svg]:fill-bo-foreground"
             >
                 <p className="font-semibold">{ten}</p>
                 <p className="mt-0.5 font-normal leading-relaxed text-slate-300">{giai}</p>
