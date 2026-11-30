@@ -32,7 +32,7 @@ import FilterSelect from "@/components/shared/FilterSelect";
 import MockModeNotice from "@/components/shared/MockModeNotice";
 import BieuTuongKenhDon from "@/components/channel/BieuTuongKenhDon";
 import OrderFlagBadges from "@/components/channel/OrderFlagBadges";
-import { CHANNELS, MARKETPLACE_FILTER_OPTIONS } from "@/constants/channel";
+import { MARKETPLACE_FILTER_OPTIONS } from "@/constants/channel";
 import { DON_BAN_HANG_TABS, DON_BAN_HANG_THANH_TOAN, getDonBanHangStatus } from "@/constants/donBanHang";
 import useDemTheoTrangThai from "@/hooks/useDemTheoTrangThai";
 import useTabTrenUrl from "@/hooks/useTabTrenUrl";
@@ -42,10 +42,11 @@ import useTuKhoaTuUrl, { docTuKhoaUrl } from "@/hooks/useTuKhoaTuUrl";
 import { trangCuoiNeuVuot } from "@/lib/tinhTaiLai";
 import { t } from "@/i18n";
 
-// Lọc theo kênh (S-OC-05): filters kenhBanHang.id EQUALS <id> trên POST /don-ban-hang/filter
+// Lọc theo kênh (S-OC-05): đơn sàn lọc kenhBanHang.id EQUALS <id> trên POST /don-ban-hang/filter.
+// Đơn POS không gắn kênh bán hàng nên lọc bằng trường ảo laDonTaiQuay (đơn có thanh toán tại quầy).
 const ORDER_CHANNEL_OPTIONS = [
   ...MARKETPLACE_FILTER_OPTIONS.map((o) => ({ ...o, label: t(o.label) })),
-  { value: "pos", label: "POS", id: CHANNELS.POS.id },
+  { value: "pos", label: "POS", taiQuay: true },
 ];
 
 // Lọc theo trạng thái thanh toán lưu trên đơn (đơn sàn theo sàn, đơn tại quầy đã thu)
@@ -109,7 +110,9 @@ function buildFilterList({ keyword, kenh, tuNgay, denNgay, trangThai, thanhToan 
   }
 
   const kenhOption = ORDER_CHANNEL_OPTIONS.find((option) => option.value === kenh);
-  if (kenhOption?.id) {
+  if (kenhOption?.taiQuay) {
+    filterList.push({ fieldName: "laDonTaiQuay", operation: "EQUALS", value: true });
+  } else if (kenhOption?.id) {
     filterList.push({
       fieldName: "kenhBanHang.id",
       operation: "EQUALS",
