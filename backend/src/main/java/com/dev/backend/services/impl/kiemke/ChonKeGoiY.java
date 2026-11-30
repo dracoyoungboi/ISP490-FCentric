@@ -12,15 +12,16 @@ import java.util.stream.Collectors;
  * cơ sở dữ liệu; dựng một lần cho cả danh sách và gọi {@link #chon} lần lượt THEO THỨ TỰ HIỂN THỊ: mỗi gợi ý giữ chỗ trên
  * kệ, lô sau thấy kệ đã bớt chỗ, nên "xếp cả nhóm theo gợi ý" không dồn nhiều lô vào một kệ không đủ chỗ.
  * <p>
- * Ứng viên theo bậc: kệ chính của lô (khi thuộc kho này) → kệ đang chứa lô → kệ đang có cùng biến thể (SKU) → kệ đang có
- * cùng sản phẩm khác màu, cỡ. Trong một bậc, kệ đang chứa nhiều hơn đứng trước; kệ đã có ở bậc trên không lặp lại.
+ * Ứng viên theo bậc: (hàng chờ hoàn kệ) kệ vừa lấy hàng ra → kệ chính của lô (khi thuộc kho này) → kệ đang chứa lô →
+ * kệ đang có cùng biến thể (SKU) → kệ đang có cùng sản phẩm khác màu, cỡ. Trong một bậc, kệ đang chứa nhiều hơn đứng trước; kệ đã có ở bậc trên không lặp lại.
  * Kệ chọn được: không bảo trì, không khóa kiểm kê với lô này, còn chỗ — đúng các điều kiện xếp kệ ở {@link SoTonKeService}.
  * Gợi ý là kệ chọn được đầu tiên đủ chỗ cho cả phần cần xếp; không kệ nào đủ thì kệ chọn được đầu tiên (người dùng chia
  * thêm kệ cho phần còn lại).
  */
 final class ChonKeGoiY {
 
-    static final String KE_CUA_LO = "KE_CUA_LO",
+    static final String KE_VUA_LAY = "KE_VUA_LAY",
+            KE_CUA_LO = "KE_CUA_LO",
             DANG_CHUA_LO = "DANG_CHUA_LO",
             CUNG_SKU = "CUNG_SKU",
             CUNG_MAU = "CUNG_MAU";
@@ -84,8 +85,18 @@ final class ChonKeGoiY {
      * kiểm kê (toàn kho / theo danh mục) nên không kệ nào nhận được.
      */
     KetQua chon(Integer loId, Integer bienTheId, Integer sanPhamId, Integer keChinhId, int can, boolean loDangKiemKe) {
+        return chon(loId, bienTheId, sanPhamId, null, keChinhId, can, loDangKiemKe);
+    }
+
+    /**
+     * Như trên, {@code keVuaLayId}: kệ hàng chờ hoàn kệ của lô vừa được lấy ra (đơn / phiếu chuyển hủy sau khi nhặt) —
+     * đứng trước mọi bậc, cất về đúng chỗ cũ.
+     */
+    KetQua chon(Integer loId, Integer bienTheId, Integer sanPhamId, Integer keVuaLayId, Integer keChinhId, int can,
+                boolean loDangKiemKe) {
         LinkedHashMap<Integer, String> thuTu = new LinkedHashMap<>();
-        if (keChinhId != null && ke.containsKey(keChinhId)) thuTu.put(keChinhId, KE_CUA_LO);
+        if (keVuaLayId != null && ke.containsKey(keVuaLayId)) thuTu.put(keVuaLayId, KE_VUA_LAY);
+        if (keChinhId != null && ke.containsKey(keChinhId)) thuTu.putIfAbsent(keChinhId, KE_CUA_LO);
         themTheoSoLuong(thuTu, theoLo.get(loId), DANG_CHUA_LO);
         themTheoSoLuong(thuTu, theoBienThe.get(bienTheId), CUNG_SKU);
         themTheoSoLuong(thuTu, theoSanPham.get(sanPhamId), CUNG_MAU);
