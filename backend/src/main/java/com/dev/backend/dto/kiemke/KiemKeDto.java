@@ -62,10 +62,18 @@ public final class KiemKeDto {
                        Instant ngayKiemDem, long phienBan, boolean phatSinh, List<Anh> anh, List<LanDem> lanTruoc) {
     }
 
-    /** noiDung theo ngôn ngữ request; noiDungGoc là câu tiếng Việt (giao diện nhận diện vướng mắc theo câu gốc). */
-    public record VanDe(String ma, String noiDung, String noiDungGoc) {
+    /**
+     * noiDung theo ngôn ngữ request; noiDungGoc là câu tiếng Việt. {@code loai}: PHIEU_NHAT · PHIEU_XUAT · QR_POS ·
+     * HOAN_KE · DON_DA_NHAT · CHUA_CO_KE (null với vướng mắc khác) — giao diện gắn nút gỡ theo loại;
+     * {@code thamChieuId}: id chứng từ khi vướng đúng một chứng từ (phiếu nhặt / phiếu xuất / đơn bán), null khi nhiều.
+     */
+    public record VanDe(String ma, String noiDung, String noiDungGoc, String loai, Integer thamChieuId) {
         public VanDe(String ma, String noiDung) {
-            this(ma, noiDung, null);
+            this(ma, noiDung, null, null, null);
+        }
+
+        public VanDe(String ma, String noiDung, String noiDungGoc) {
+            this(ma, noiDung, noiDungGoc, null, null);
         }
     }
 

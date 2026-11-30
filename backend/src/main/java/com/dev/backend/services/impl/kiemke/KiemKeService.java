@@ -354,9 +354,11 @@ public class KiemKeService {
         quyen.batBuocLapDot(kho.getId());
         KiemKePhamViService.PhamVi pv = phamVi.xacDinh(luaChon(yc), dotId, false);
         List<KiemKeDto.VanDe> vanDe = pv.vanDe().stream()
-                .map(v -> new KiemKeDto.VanDe(v.ma(), v.cau().theoNgonNgu(NgonNgu.hienTai()), v.cau().tiengViet())).toList();
+                .map(v -> new KiemKeDto.VanDe(v.ma(), v.cau().theoNgonNgu(NgonNgu.hienTai()), v.cau().tiengViet(),
+                        v.loai(), v.thamChieuId())).toList();
         List<KiemKeDto.VanDe> canhBao = pv.canhBao().stream()
-                .map(v -> new KiemKeDto.VanDe(v.ma(), v.cau().theoNgonNgu(NgonNgu.hienTai()), v.cau().tiengViet())).toList();
+                .map(v -> new KiemKeDto.VanDe(v.ma(), v.cau().theoNgonNgu(NgonNgu.hienTai()), v.cau().tiengViet(),
+                        v.loai(), v.thamChieuId())).toList();
         return new KiemKeDto.XemTruoc(pv.keIds().size(), pv.dong().size(), pv.soLo(), pv.tongSoLuong(),
                 pv.danhMuc().size(), vanDe, vanDe.isEmpty(), canhBao);
     }
