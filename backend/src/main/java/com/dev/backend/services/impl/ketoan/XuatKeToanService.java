@@ -656,8 +656,10 @@ public class XuatKeToanService {
         sb.append("Lô ").append(soLo).append(" — tạo lúc ").append(luc.format(GIO)).append(" bởi ").append(nguoiTao).append(n);
         sb.append("Gồm chứng từ chưa giao có ngày hạch toán từ ").append(lo.cauHinh().getNgayMoc().format(GhiTepAmis.NGAY))
                 .append(" (ngày mốc) đến hết ").append(lo.denNgay().format(GhiTepAmis.NGAY)).append('.').append(n).append(n);
-        sb.append("Nhập ĐÚNG THỨ TỰ dưới đây. Hàng phải vào kho trước khi xuất: nhập hết mua hàng, chuyển kho, nhập kho khác").append(n)
-                .append("trước xuất kho khác và bán hàng, nếu không AMIS báo tồn âm (khi đặt \"không cho xuất quá số lượng tồn\").").append(n)
+        sb.append("Nhập ĐÚNG THỨ TỰ dưới đây. Hàng phải vào kho trước khi xuất: nhập hết mua hàng, chuyển kho, nhập kho khác,").append(n)
+                .append("hàng bán trả lại trước xuất kho khác và bán hàng, nếu không AMIS báo tồn âm (khi đặt \"không cho xuất quá số").append(n)
+                .append("lượng tồn\"). Chứng từ cùng ngày AMIS xếp theo giờ nhập tệp, nên hàng khách trả rồi bán lại trong ngày chỉ").append(n)
+                .append("ghi sổ được khi tệp hàng bán trả lại nhập trước tệp bán hàng.").append(n)
                 .append("Ở bước Chọn tệp: bỏ tick \"Tự động ghép cột với AVA Kế toán\" (tên cột trong tệp đã đúng mẫu AMIS).").append(n).append(n);
         int stt = 1;
         for (DungChungTuAmis.Tep t : lo.ketQua().tep()) {
@@ -671,10 +673,12 @@ public class XuatKeToanService {
         }
         sb.append(n);
         sb.append("GHI SỔ: chứng từ nhập từ Excel chưa ghi sổ. Nhập xong mỗi tệp chứng từ, mở danh sách tương ứng trên AMIS").append(n)
-                .append("(Mua hàng, Kho › Chuyển kho / Nhập kho / Xuất kho, Bán hàng, Trả lại hàng bán), chọn các chứng từ vừa nhập,").append(n)
-                .append("bấm Ghi sổ, theo đúng thứ tự tệp ở trên. Danh sách AMIS mặc định 20 dòng/trang: đặt Số dòng/trang = 100").append(n)
-                .append("hoặc ghi sổ từng trang, chứng từ ở trang sau không được chọn. Ghi sổ cả loạt mà AMIS báo \"vượt quá số lượng").append(n)
-                .append("tồn\" thì bấm Ghi sổ lại các chứng từ còn lại (AMIS xử lý cả loạt không theo thứ tự ngày). Màn kết quả nhập").append(n)
+                .append("(Mua hàng, Kho › Chuyển kho / Nhập kho / Xuất kho, Trả lại hàng bán, Bán hàng), chọn các chứng từ vừa nhập,").append(n)
+                .append("bấm Ghi sổ, theo đúng thứ tự tệp ở trên. Danh sách AMIS mặc định 20 dòng/trang và mỗi lần ghi sổ tối đa").append(n)
+                .append("50 chứng từ: đặt Số dòng/trang = 50 rồi ghi sổ từng trang. Ghi sổ cả loạt mà AMIS báo \"vượt quá số lượng").append(n)
+                .append("tồn\" thì bấm Ghi sổ lại các chứng từ còn lại (AMIS xử lý cả loạt không theo thứ tự ngày). Vẫn báo vượt tồn").append(n)
+                .append("dù đã nhập đủ chứng từ nhập kho của ngày đó: Kho › Tiện ích › Sắp xếp thứ tự chứng từ nhập xuất, chọn ngày,").append(n)
+                .append("dời Thời gian nhập xuất của chứng từ xuất ra sau chứng từ nhập rồi ghi sổ lại. Màn kết quả nhập").append(n)
                 .append("của AMIS có lúc báo số dòng thành công sai: kiểm tra lại danh sách chứng từ trên AMIS.").append(n);
         sb.append("Danh mục: chọn phương thức nhập \"Cập nhật\" (mã đã có thì sửa theo tệp, mã mới thì thêm).").append(n);
         sb.append("Khách hàng: đơn sàn ghi theo mã sàn (SAN_LAZADA, SAN_SHOPEE, SAN_TIKTOK, SAN_SHOPIFY), đơn tại quầy ghi").append(n)
@@ -906,7 +910,7 @@ public class XuatKeToanService {
     static List<TongLoai> tongHopTheoLoai(DungChungTuAmis.KetQua kq) {
         List<String> thuTu = List.of(ChungTuXuatKeToan.LOAI_TON_DAU_KY, ChungTuXuatKeToan.LOAI_MUA_HANG,
                 ChungTuXuatKeToan.LOAI_CHUYEN_KHO_XUAT, ChungTuXuatKeToan.LOAI_CHUYEN_KHO_NHAN, NHOM_NHAP_KHO_KHAC,
-                NHOM_XUAT_KHO_KHAC, ChungTuXuatKeToan.LOAI_BAN_HANG, NHOM_TRA_LAI);
+                NHOM_TRA_LAI, NHOM_XUAT_KHO_KHAC, ChungTuXuatKeToan.LOAI_BAN_HANG);
         List<TongLoai> ds = new ArrayList<>();
         for (String loai : thuTu) {
             List<DungChungTuAmis.ChungTu> cua = kq.chungTu().stream().filter(c -> loai.equals(nhomHienThi(c.loai()))).toList();

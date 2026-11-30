@@ -712,10 +712,10 @@ public final class DungChungTuAmis {
                         ViecKeToan.HANG_LOI, chiTiet("soDong", rowsHong.size(), "chungTuAmis", p.soPhieu() + "-L"));
             }
             if (!rowsDat.isEmpty()) {
-                kq.them("31_HangTraLai", HoSoAmis.TRA_LAI, rowsDat, ngay);
+                kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rowsDat, ngay);
             }
             if (!rowsHong.isEmpty()) {
-                kq.them("31_HangTraLai", HoSoAmis.TRA_LAI, rowsHong, ngay);
+                kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rowsHong, ngay);
             }
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_TRA_LAI_QUAY, p.id(), p.soPhieu(), ngay, tong, truocThue, thue,
                     rowsDat.size() + rowsHong.size(), kh.ma()));
@@ -773,7 +773,7 @@ public final class DungChungTuAmis {
                     + " giảm trừ công nợ, không kèm phiếu nhập kho. Hàng về kho (phiếu nhập hoàn trả PN-RET) thì lập phiếu nhập"
                     + " kho loại \"Nhập kho hàng bán trả lại\" trên AMIS; tiền đã thu của khách thì lập phiếu chi khi hoàn tiền.",
                     ViecKeToan.TRA_LAI_DON, chiTiet("soDon", don.soDon(), "soTien", TachThue.dong(don.tongCong())));
-            kq.them("31_HangTraLai", HoSoAmis.TRA_LAI, rows, ngay);
+            kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rows, ngay);
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_TRA_LAI_DON, don.id(), so, ngay, TachThue.dong(don.tongCong()),
                     td.truocThue(), td.thue(), rows.size(), kh.ma()));
         }
