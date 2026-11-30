@@ -670,6 +670,15 @@ public class XuatKeToanService {
             if (luuY != null) {
                 sb.append("   ").append(luuY).append(n);
             }
+            if (HoSoAmis.TON_DAU_KY.equals(t.mau())) {
+                // Tệp tồn đầu kỳ chỉ vào sổ kho; sổ cái TK hàng hóa cần số dư riêng, thiếu thì Bảng cân đối lệch sổ kho
+                BigDecimal giaTriTon = lo.ketQua().chungTu().stream()
+                        .filter(c -> ChungTuXuatKeToan.LOAI_TON_DAU_KY.equals(c.loai()))
+                        .map(DungChungTuAmis.ChungTu::tongTien).reduce(BigDecimal.ZERO, BigDecimal::add);
+                sb.append("   Nhập xong, vào Số dư ban đầu › Số dư tài khoản nhập số dư Nợ TK ").append(lo.cauHinh().getTkKho())
+                        .append(" = ").append(tienVn(giaTriTon)).append(" đ (tài khoản đối ứng theo sổ sách công ty):").append(n)
+                        .append("   tệp tồn đầu kỳ chỉ vào sổ kho, không vào sổ cái.").append(n);
+            }
         }
         sb.append(n);
         sb.append("GHI SỔ: chứng từ nhập từ Excel chưa ghi sổ. Nhập xong mỗi tệp chứng từ, mở danh sách tương ứng trên AMIS").append(n)
@@ -691,7 +700,9 @@ public class XuatKeToanService {
         sb.append("Chứng từ: AMIS chỉ thêm mới. Muốn sửa chứng từ đã nhập: xóa trên AMIS, nhờ quản trị viên F Centric mở khóa").append(n)
                 .append("chứng từ đó (hoặc hủy cả lô nếu là lô mới nhất) ở màn Xuất dữ liệu kế toán, rồi tạo lô mới.").append(n);
         sb.append("Hóa đơn điện tử: tệp để trống số hóa đơn; kế toán phát hành trên MISA meInvoice.").append(n);
-        sb.append("Giá vốn: để trống, AMIS tính theo phương pháp đã đăng ký (bình quân cuối kỳ).").append(n);
+        sb.append("Giá vốn: để trống, AMIS tính theo phương pháp đã đăng ký (bình quân cuối kỳ). Ghi sổ xong, cuối mỗi tháng chạy").append(n)
+                .append("Kho › Tính giá xuất kho (chọn tháng, tất cả kho): chưa chạy thì giá vốn 632 bằng 0, hàng hóa không giảm, phiếu").append(n)
+                .append("chuyển kho và hàng bán trả lại chưa có giá.").append(n);
         sb.append("Đối chiếu sau khi nhập: 90_DoiChieu.xlsx. Mã băm SHA-256 của tệp nén xem ở màn Xuất dữ liệu kế toán.").append(n);
         List<DungChungTuAmis.ChungTu> choHoaDon = lo.ketQua().chungTu().stream()
                 .filter(c -> c.thueChoHoaDon() != null && c.thueChoHoaDon().signum() > 0).toList();
