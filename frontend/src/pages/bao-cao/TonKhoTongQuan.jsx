@@ -13,6 +13,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { getKhoLamViecId } from "@/utils/khoLamViec";
 import { toast } from "@/lib/thongBaoNhanh";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
     DropdownMenu, DropdownMenuContent,
     DropdownMenuItem, DropdownMenuTrigger,
@@ -829,10 +830,10 @@ export default function TonKhoTongQuan() {
                                 <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Mã SP / SKU")}</th>
                                 <th className={`${TH_CLASS} min-w-[200px] text-left`}>{t("Sản phẩm & biến thể")}</th>
                                 <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Kho")}</th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}>On Hand</th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}>↓ Incoming</th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}>↑ Outgoing</th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}>Free to Use</th>
+                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="onHand">On Hand</ChuThichCot></th>
+                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="incoming">↓ Incoming</ChuThichCot></th>
+                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="outgoing">↑ Outgoing</ChuThichCot></th>
+                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="freeToUse">Free to Use</ChuThichCot></th>
                                 <th className={`${TH_CLASS} text-right tabular-nums cam-ung:max-lg:hidden`}>{t("Tồn tối thiểu")}</th>
                                 {xemGiaVon ? <th className={`${TH_CLASS} text-right tabular-nums`}>{t("Giá trị tồn")}</th> : null}
                                 <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Tình trạng")}</th>
@@ -1024,6 +1025,47 @@ function nhanDangKiemKe(d) {
 }
 
 /** Số lượng trong bảng: chữ thường (không ô màu); 0 hiện xám, số âm hiện đỏ để nổi lên. */
+// Chú thích tiêu đề cột số tồn: giữ tên tiếng Anh trên bảng, di chuột (hoặc Tab, chạm) hiện tên tiếng Việt và cách hiểu.
+const CHU_THICH_COT = {
+    onHand: [t("Tồn thực tế"), t("Số hàng đang nằm trong kho, kể cả phần đã giữ cho đơn chưa xuất.")],
+    incoming: [t("Đang về"), t("Hàng đã đặt hoặc đang chuyển tới kho, chưa nhập kho.")],
+    outgoing: [t("Đang chờ xuất"), t("Hàng đã giữ cho đơn bán hoặc phiếu xuất, chưa rời kho.")],
+    freeToUse: [t("Tồn khả dụng"), t("Số còn bán được: Tồn thực tế + Đang về − Đang chờ xuất.")],
+};
+
+function ChuThichCot({ cot, children }) {
+    const [mo, setMo] = useState(false);
+    const chamRef = useRef(false);
+    const [ten, giai] = CHU_THICH_COT[cot];
+    return (
+        <Tooltip open={mo} onOpenChange={setMo}>
+            <TooltipTrigger asChild>
+                <span
+                    tabIndex={0}
+                    onPointerDown={(e) => { chamRef.current = e.pointerType === "touch"; }}
+                    onClick={(e) => {
+                        // Chặn Radix đóng hộp khi bấm; chạm trên máy tính bảng thì bật / tắt
+                        e.preventDefault();
+                        setMo((x) => (chamRef.current ? !x : true));
+                    }}
+                    className="cursor-pointer rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bo-primary/30"
+                >
+                    {children}
+                </span>
+            </TooltipTrigger>
+            <TooltipContent
+                side="bottom"
+                sideOffset={6}
+                collisionPadding={16}
+                className="max-w-[280px] bg-bo-foreground py-2 text-left normal-case tracking-normal text-white shadow-lg"
+            >
+                <p className="font-semibold">{ten}</p>
+                <p className="mt-0.5 font-normal leading-relaxed text-slate-300">{giai}</p>
+            </TooltipContent>
+        </Tooltip>
+    );
+}
+
 function SoLuong({ value, className = "text-slate-700" }) {
     const so = Number(value);
     const mau = so < 0 ? "font-semibold text-bo-danger" : so === 0 ? "text-bo-muted" : className;
