@@ -27,6 +27,8 @@ public final class ViecKeToan {
 
     // Cảnh báo khi dựng chứng từ (DungChungTuAmis)
     public static final String LAP_PHIEU_THU = "lap_phieu_thu";
+    /** Đơn bán thường F Centric ghi đã thanh toán nhưng không lưu cách thu: xuất phải thu, kế toán lập phiếu thu. */
+    public static final String THU_TIEN_DON_THUONG = "thu_tien_don_thuong";
     public static final String LAP_PHIEU_CHI = "lap_phieu_chi";
     public static final String TRA_LAI_DON = "tra_lai_don";
     public static final String NHAN_HOA_DON = "nhan_hoa_don";

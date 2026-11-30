@@ -446,6 +446,15 @@ public final class DungChungTuAmis {
                                 "tienMat", TachThue.dong(don.tienMatDaThu()), "tkTienMat", cauHinh.getTkTienMat(),
                                 "chuyenKhoan", TachThue.dong(don.nganHangDaThu()), "tkNganHang", cauHinh.getTkNganHang(),
                                 "tkPhaiThu", cauHinh.getTkPhaiThu()));
+            } else if (don.daThanhToan() && don.phuongThucPos() == null && maNhomKenh(don.maKenh()) == null) {
+                // Đơn bán thường không lưu cách thu (tiền mặt hay chuyển khoản): vẫn xuất phải thu, nhắc lập phiếu thu
+                // để công nợ khách không treo trên AMIS trong khi F Centric đã ghi thu đủ
+                canhBao(ChungTuXuatKeToan.LOAI_BAN_HANG, don.id(), don.soDon(), "Đơn đã ghi đã thanh toán trên F Centric"
+                        + " nhưng không lưu cách thu: xuất dạng \"" + CHUA_THU_TIEN + "\" (" + cauHinh.getTkPhaiThu()
+                        + "). Lập phiếu thu " + tien(TachThue.dong(don.tongCong())) + " đ trên AMIS (tiền mặt vào "
+                        + cauHinh.getTkTienMat() + ", chuyển khoản vào " + cauHinh.getTkNganHang() + ") để tất toán công nợ.",
+                        ViecKeToan.THU_TIEN_DON_THUONG, chiTiet("soTien", TachThue.dong(don.tongCong()),
+                                "soDon", don.soDon(), "idDon", don.id()));
             }
             kq.them("30_BanHang", HoSoAmis.BAN_HANG, rows, ngay);
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_BAN_HANG, don.id(), don.soDon(), ngay,

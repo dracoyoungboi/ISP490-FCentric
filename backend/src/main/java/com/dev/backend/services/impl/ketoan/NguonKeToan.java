@@ -20,12 +20,14 @@ public final class NguonKeToan {
      * báo kế toán cách tách đơn trả kết hợp). thueSuatHoaDon: thuế suất in trên hóa đơn bán hàng (mức chung chụp lúc chốt
      * đơn khi bật in thuế, chụp lại theo ngày giao khi xuất đủ hàng), null = hóa đơn không in thuế. maKenh: mã kênh bán
      * (POS, SHOPIFY, LAZADA, SHOPEE…, null với đơn bán thường) — để gom khách sàn thành một mã khách khi xuất.
+     * daThanhToan: đơn ghi "đã thanh toán" trên F Centric — đơn bán thường không lưu cách thu nên vẫn xuất phải thu,
+     * kèm việc lập phiếu thu.
      */
     public record DonBan(int id, String soDon, Instant ngayGiaoHang, String maKhachHang, String tenKhachHang,
                          String diaChiKhachHang, String maKho, BigDecimal tienHang,
                          BigDecimal phiVanChuyen, BigDecimal tongCong, String phuongThucPos, boolean laShopify,
                          String maDonKenh, String tenKenh, String soPhieuXuat, BigDecimal tienMatDaThu,
-                         BigDecimal nganHangDaThu, BigDecimal thueSuatHoaDon, String maKenh) {
+                         BigDecimal nganHangDaThu, BigDecimal thueSuatHoaDon, String maKenh, boolean daThanhToan) {
 
         public DonBan(int id, String soDon, Instant ngayGiaoHang, String maKhachHang, String tenKhachHang,
                       String diaChiKhachHang, String maKho, BigDecimal tienHang,
@@ -33,7 +35,7 @@ public final class NguonKeToan {
                       String maDonKenh, String tenKenh, String soPhieuXuat) {
             this(id, soDon, ngayGiaoHang, maKhachHang, tenKhachHang, diaChiKhachHang, maKho, tienHang,
                     phiVanChuyen, tongCong, phuongThucPos, laShopify, maDonKenh, tenKenh, soPhieuXuat, null, null, null,
-                    null);
+                    null, false);
         }
     }
 

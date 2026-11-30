@@ -48,7 +48,7 @@ public class KeToanNguonRepository {
     /** Cột của đơn bán (dùng chung cho đơn chưa xuất và đơn hoàn trả); đi kèm {@link #NOI_DON_BAN}. */
     private static final String COT_DON_BAN = """
             SELECT d.id, d.so_don_hang, d.ngay_giao_hang, d.tien_hang, d.phi_van_chuyen, d.tong_cong, d.thue_suat_gtgt,
-                   d.ma_don_hang_kenh, kb.ma_kenh, kb.ten_kenh,
+                   d.ma_don_hang_kenh, kb.ma_kenh, kb.ten_kenh, d.trang_thai_thanh_toan,
                    kh.ma_khach_hang, kh.ten_khach_hang, kh.dia_chi,
                    -- Đơn bán tại quầy (có pos_payment, luôn thu đủ tổng cộng): tiền mặt -> CASH (111), QR payOS
                    -- -> PAYOS (112), tiền mặt trả trước + QR -> KET_HOP (tạm 131, kèm cảnh báo cách tách).
@@ -141,7 +141,8 @@ public class KeToanNguonRepository {
                 so(rs, "tien_mat_da_thu"),
                 so(rs, "ngan_hang_da_thu"),
                 rs.getBigDecimal("thue_suat_gtgt"),
-                rs.getString("ma_kenh"));
+                rs.getString("ma_kenh"),
+                "da_thanh_toan".equals(rs.getString("trang_thai_thanh_toan")));
     }
 
     public List<NguonKeToan.DongBan> dongDonBan(Collection<Integer> donIds) {
