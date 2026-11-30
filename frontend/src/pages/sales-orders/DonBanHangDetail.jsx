@@ -26,6 +26,7 @@ import { idKho } from "@/components/ban-hang/chonKho";
 import HopGuiSangKho from "@/components/ban-hang/chi-tiet-don-ban/HopGuiSangKho";
 import ThuocTinhDonBan from "@/components/ban-hang/chi-tiet-don-ban/ThuocTinhDonBan";
 import DaiThieuTonKhoXuat from "@/components/ban-hang/chi-tiet-don-ban/DaiThieuTonKhoXuat";
+import NhanTraHang from "@/components/ban-hang/chi-tiet-don-ban/NhanTraHang";
 import {
   buocDonBan,
   cauLechDong,
@@ -46,6 +47,7 @@ import {
   thieuTonDonBan,
   thongBaoDonBan,
   tienDonBan,
+  traHangCuaDon,
 } from "@/components/ban-hang/chi-tiet-don-ban/tinhDonBan";
 import MockModeNotice from "@/components/shared/MockModeNotice";
 import StatusBadge from "@/components/shared/StatusBadge";
@@ -165,6 +167,7 @@ function ChiTietDonBanHang({ id }) {
   const buoc = buocDonBan(ct);
   const tien = tienDonBan(don, dong, { laSan });
   const thanhToan = thanhToanDonBan(ct);
+  const traHang = traHangCuaDon(ct);
 
   // ── Thao tác ────────────────────────────────────────────────────────────
   const guiThangKhoHienTai = async () => {
@@ -463,6 +466,18 @@ function ChiTietDonBanHang({ id }) {
     // Trả kết hợp tại quầy: phần tiền mặt khách trả trước và phần quét QR payOS
     thanhToan.ketHop ? { ma: "tien-mat", nhan: t("Tiền mặt"), giaTri: formatCurrency(thanhToan.ketHop.tienMat) } : null,
     thanhToan.ketHop ? { ma: "qr", nhan: "QR payOS", giaTri: formatCurrency(thanhToan.ketHop.qr) } : null,
+    // Khách đã trả hàng: Tổng cộng giữ số của hóa đơn gốc, phần hoàn và số thực thu tách thành nhóm riêng bên dưới
+    traHang
+      ? {
+        ma: "da-hoan",
+        nhan: t("Đã hoàn khách ({{so}} phiếu trả)", { count: traHang.phieu.length, so: soVN(traHang.phieu.length) }),
+        giaTri: `−${formatCurrency(traHang.daHoan)}`,
+        vach: true,
+      }
+      : null,
+    traHang
+      ? { ma: "thuc-thu", nhan: t("Thực thu sau trả"), giaTri: formatCurrency(Number(tien.tongCong) - traHang.daHoan), dam: true }
+      : null,
   ];
 
   const tieuDeHuy = t("Hủy đơn {{so}}?", { so });
@@ -475,6 +490,7 @@ function ChiTietDonBanHang({ id }) {
           <DauChungTu
             ma={so}
             trangThai={{ label: getDonBanHangStatus(don.trangThai).label, quyTrinh: "donBan" }}
+            nhanPhu={traHang ? <NhanTraHang traHang={traHang} /> : null}
             dongPhu={[
               nguon,
               bang.rong ? t("chưa có sản phẩm") : <b key="bt" className="font-semibold text-bo-foreground">{t("{{so}} biến thể", { count: bang.tong.soDong, so: soVN(bang.tong.soDong) })}</b>,
