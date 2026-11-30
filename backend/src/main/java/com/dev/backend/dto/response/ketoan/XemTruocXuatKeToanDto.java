@@ -39,6 +39,11 @@ public class XemTruocXuatKeToanDto {
     /** Biến động kho từ sau lô trước không có chứng từ kế toán tương ứng (kiểm kê, xuất khác…): kế toán lập tay. */
     private List<VanDe> bienDongKho;
     /**
+     * Kiểm khớp tồn: kho × mã hàng có tồn F Centric tại ngày chốt khác tồn cộng từ chứng từ đã giao ở mọi lô và chứng từ
+     * của lô này (đúng những gì AMIS có sau khi nhập), và chỗ sổ kho đứt chuỗi. Rỗng = AMIS khớp F Centric.
+     */
+    private List<VanDe> khopTon;
+    /**
      * Các tệp Excel kế toán nhập vào AMIS, đúng thứ tự trong 00_HUONG_DAN.txt của lô (danh mục trước, chứng từ sau).
      * Màn tạo lô hiện danh sách này để người tạo lô thấy trước kế toán sẽ nhập những gì.
      */

@@ -778,6 +778,134 @@ public class KeToanNguonRepository {
                 rs.getInt("thieu_gia")));
     }
 
+    // ── Kiểm khớp tồn ──────────────────────────────────────────────────────
+
+    /** Chênh số lượng của một dòng sổ kho (cùng cách tính với DONG_BIEN_DONG). */
+    private static final String CHENH_SO_KHO = """
+            CASE WHEN l.so_luong_truoc IS NOT NULL AND l.so_luong_sau IS NOT NULL THEN l.so_luong_sau - l.so_luong_truoc
+                 WHEN l.loai_giao_dich = 'xuat_kho' THEN -l.so_luong
+                 ELSE l.so_luong END
+            """;
+
+    /**
+     * Tồn F Centric từng mã hàng ở từng kho tại thời điểm {@code den}. Kho thật: tồn hiện tại (bảng tồn theo lô, số màn
+     * F Centric hiện) trừ ngược biến động sổ kho từ {@code den} trở đi. Kho trung chuyển: tính từ chứng từ, cùng cách với
+     * tồn đầu kỳ (tonTaiMoc) — sổ của kho này trước 29/10/2026 không đủ.
+     */
+    public List<NguonKeToan.TonMa> tonTheoMaTai(Instant den) {
+        String sql = """
+                SELECT k.ma_kho, bt.ma_sku, SUM(x.so_luong) AS so_luong
+                  FROM (
+                        SELECT t.kho_id, t.lo_hang_id, t.so_luong_ton AS so_luong FROM ton_kho_theo_lo t
+                        UNION ALL
+                        SELECT l.kho_id, l.lo_hang_id, -(%s)
+                          FROM lich_su_giao_dich_kho l
+                         WHERE l.ngay_giao_dich >= :den AND l.loai_giao_dich <> 'chuyen_ke_noi_bo' AND l.lo_hang_id IS NOT NULL
+                  ) x
+                  JOIN kho k ON k.id = x.kho_id
+                  JOIN lo_hang lh ON lh.id = x.lo_hang_id
+                  JOIN bien_the_san_pham bt ON bt.id = lh.bien_the_san_pham_id
+                 WHERE k.ma_kho <> 'KHO_TRANSIT'
+                 GROUP BY k.ma_kho, bt.ma_sku
+                HAVING SUM(x.so_luong) <> 0
+                UNION ALL
+                SELECT 'KHO_TRANSIT', bt.ma_sku, SUM(y.so_luong)
+                  FROM (
+                        SELECT ct.lo_hang_id, ct.so_luong_xuat AS so_luong
+                          FROM chi_tiet_phieu_xuat_kho ct
+                          JOIN phieu_xuat_kho px ON px.id = ct.phieu_xuat_kho_id
+                         WHERE px.loai_xuat = 'chuyen_kho' AND px.trang_thai = 3
+                           AND px.ngay_xuat < :den AND ct.lo_hang_id IS NOT NULL
+                        UNION ALL
+                        SELECT ct.lo_hang_id, -ct.so_luong_nhap
+                          FROM chi_tiet_phieu_nhap_kho ct
+                          JOIN phieu_nhap_kho pn ON pn.id = ct.phieu_nhap_kho_id
+                         WHERE pn.phieu_chuyen_kho_id IS NOT NULL AND pn.trang_thai = 3
+                           AND pn.ngay_nhap < :den AND ct.lo_hang_id IS NOT NULL
+                        UNION ALL
+                        SELECT ct.lo_hang_id, ct.so_luong_dieu_chinh
+                          FROM chi_tiet_phieu_dieu_chinh ct
+                          JOIN phieu_dieu_chinh_kho d ON d.id = ct.phieu_dieu_chinh_kho_id
+                         WHERE d.nguon = 'chuyen_kho' AND d.trang_thai = 2
+                           AND d.ngay_dieu_chinh < :den AND ct.lo_hang_id IS NOT NULL
+                  ) y
+                  JOIN lo_hang lh ON lh.id = y.lo_hang_id
+                  JOIN bien_the_san_pham bt ON bt.id = lh.bien_the_san_pham_id
+                 GROUP BY bt.ma_sku
+                HAVING SUM(y.so_luong) <> 0
+                """.formatted(CHENH_SO_KHO);
+        return jdbc.query(sql, new MapSqlParameterSource("den", Timestamp.from(den)), (rs, i) -> new NguonKeToan.TonMa(
+                rs.getString(1), rs.getString(2), so(rs, "so_luong")));
+    }
+
+    /**
+     * Chỗ sổ kho đứt chuỗi (trừ kho trung chuyển): dòng có lúc từ {@code tu} trở đi mà "số trước" khác "số sau" của dòng
+     * liền trước cùng kho, cùng lô; và lô có "số sau" của dòng sổ cuối khác tồn hiện tại.
+     */
+    public List<NguonKeToan.SoKhoDut> soKhoDut(Instant tu) {
+        String sql = """
+                WITH s AS (
+                        SELECT l.id, l.kho_id, l.lo_hang_id, l.ngay_giao_dich, l.so_luong_truoc, l.so_luong_sau,
+                               l.loai_tham_chieu, l.id_tham_chieu,
+                               LAG(l.so_luong_sau) OVER w AS sau_dong_truoc,
+                               LAG(l.ngay_giao_dich) OVER w AS ngay_truoc,
+                               ROW_NUMBER() OVER (PARTITION BY l.kho_id, l.lo_hang_id ORDER BY l.ngay_giao_dich DESC, l.id DESC) AS tu_cuoi
+                          FROM lich_su_giao_dich_kho l
+                         WHERE l.loai_giao_dich <> 'chuyen_ke_noi_bo' AND l.lo_hang_id IS NOT NULL
+                        WINDOW w AS (PARTITION BY l.kho_id, l.lo_hang_id ORDER BY l.ngay_giao_dich, l.id)
+                )
+                SELECT k.ma_kho, bt.ma_sku, x.lo_hang_id, x.ngay_truoc, x.sau_dong_truoc, x.ngay, x.so_truoc,
+                       x.loai_tham_chieu, x.id_tham_chieu
+                  FROM (
+                        SELECT kho_id, lo_hang_id, ngay_truoc, sau_dong_truoc, ngay_giao_dich AS ngay,
+                               so_luong_truoc AS so_truoc, loai_tham_chieu, id_tham_chieu
+                          FROM s
+                         WHERE ngay_giao_dich >= :tu AND sau_dong_truoc IS NOT NULL AND so_luong_truoc IS NOT NULL
+                           AND so_luong_truoc <> sau_dong_truoc
+                        UNION ALL
+                        SELECT s.kho_id, s.lo_hang_id, s.ngay_giao_dich, s.so_luong_sau, NULL,
+                               COALESCE(t.so_luong_ton, 0), NULL, NULL
+                          FROM s
+                          LEFT JOIN ton_kho_theo_lo t ON t.kho_id = s.kho_id AND t.lo_hang_id = s.lo_hang_id
+                         WHERE s.tu_cuoi = 1 AND s.so_luong_sau IS NOT NULL
+                           AND s.so_luong_sau <> COALESCE(t.so_luong_ton, 0)
+                  ) x
+                  JOIN kho k ON k.id = x.kho_id
+                  JOIN lo_hang lh ON lh.id = x.lo_hang_id
+                  JOIN bien_the_san_pham bt ON bt.id = lh.bien_the_san_pham_id
+                 WHERE k.ma_kho <> 'KHO_TRANSIT'
+                 ORDER BY k.ma_kho, bt.ma_sku, x.lo_hang_id, x.ngay IS NULL, x.ngay
+                """;
+        return jdbc.query(sql, new MapSqlParameterSource("tu", Timestamp.from(tu)), (rs, i) -> new NguonKeToan.SoKhoDut(
+                rs.getString("ma_kho"),
+                rs.getString("ma_sku"),
+                rs.getInt("lo_hang_id"),
+                instant(rs, "ngay_truoc"),
+                so(rs, "sau_dong_truoc"),
+                instant(rs, "ngay"),
+                so(rs, "so_truoc"),
+                rs.getString("loai_tham_chieu"),
+                soNguyen(rs, "id_tham_chieu")));
+    }
+
+    public List<NguonKeToan.LoHieuLuc> loHieuLuc() {
+        return jdbc.query("SELECT id, so_lo, ma_bam FROM lo_xuat_ke_toan WHERE trang_thai = 'hieu_luc' ORDER BY id",
+                (rs, i) -> new NguonKeToan.LoHieuLuc(rs.getInt("id"), rs.getString("so_lo"), rs.getString("ma_bam")));
+    }
+
+    public byte[] tepLo(int id) {
+        return jdbc.queryForObject("SELECT tep FROM lo_xuat_ke_toan WHERE id = :id", new MapSqlParameterSource("id", id),
+                (rs, i) -> rs.getBytes(1));
+    }
+
+    public List<NguonKeToan.ChungTuMoKhoa> chungTuMoKhoa() {
+        return jdbc.query("""
+                SELECT c.lo_xuat_id, c.loai, c.so_chung_tu
+                  FROM chung_tu_xuat_ke_toan c JOIN lo_xuat_ke_toan l ON l.id = c.lo_xuat_id
+                 WHERE c.trang_thai = 'da_mo_khoa' AND l.trang_thai = 'hieu_luc'
+                """, (rs, i) -> new NguonKeToan.ChungTuMoKhoa(rs.getInt(1), rs.getString(2), rs.getString(3)));
+    }
+
     // ── Tiện ích ───────────────────────────────────────────────────────────
 
     private static MapSqlParameterSource khoang(Instant tu, Instant den) {

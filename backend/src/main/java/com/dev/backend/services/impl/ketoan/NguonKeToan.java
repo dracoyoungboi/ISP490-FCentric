@@ -150,4 +150,28 @@ public final class NguonKeToan {
                               int soDong, BigDecimal tang, BigDecimal giam, Instant ngay, String ghiChu,
                               String phuongAn, String soBienBan, String soPhieuChuyen, Integer idDon) {
     }
+
+    /** Tồn F Centric của một mã hàng ở một kho tại một thời điểm (cộng các lô). */
+    public record TonMa(String maKho, String maSku, BigDecimal soLuong) {
+    }
+
+    /**
+     * Chỗ sổ kho đứt chuỗi của một lô ở một kho: "số trước" của một dòng sổ khác "số sau" của dòng liền trước (ngay =
+     * lúc của dòng sau, ngayTruoc = lúc của dòng trước), hoặc "số sau" của dòng cuối khác tồn hiện tại (ngay null, soTruoc =
+     * tồn hiện tại). Tồn đã đổi mà không ghi sổ: lô xuất (tính theo sổ) lệch tồn F Centric đúng phần chênh.
+     */
+    public record SoKhoDut(String maKho, String maSku, int loHangId, Instant ngayTruoc, BigDecimal sauDongTruoc,
+                           Instant ngay, BigDecimal soTruoc, String loaiThamChieu, Integer idThamChieu) {
+        public BigDecimal chenh() {
+            return soTruoc.subtract(sauDongTruoc);
+        }
+    }
+
+    /** Lô xuất còn hiệu lực (không kéo cột tệp). */
+    public record LoHieuLuc(int id, String soLo, String maBam) {
+    }
+
+    /** Chứng từ đã mở khóa của một lô: số chứng từ đã giao nằm trong tệp lô nhưng kế toán đã xóa trên AMIS. */
+    public record ChungTuMoKhoa(int loId, String loai, String soChungTu) {
+    }
 }

@@ -105,10 +105,17 @@ public class XuatKeToanService {
     record Lo(CauHinhKeToan cauHinh, LocalDate denNgay, DungChungTuAmis.KetQua ketQua, boolean coTonDauKy,
               List<NguonKeToan.SauXuat> sauXuat, List<DungChungTuAmis.VanDe> bienDongKho,
               XemTruocXuatKeToanDto.DoiChieu doiChieu, ThongDiep lyDoKhongTheTao,
-              List<NguonKeToan.HoaDonSauXuat> hoaDonSauXuat) {
+              List<NguonKeToan.HoaDonSauXuat> hoaDonSauXuat, List<DungChungTuAmis.VanDe> khopTon) {
     }
 
     static final String LOAI_BIEN_DONG_KHO = "bien_dong_kho";
+    static final String LOAI_KHOP_TON = "khop_ton";
+
+    /** Dòng tồn đã đọc từ tệp nén của lô đã giao, theo id lô (tệp lô không đổi; mã băm khác thì đọc lại). */
+    private record DongLo(String maBam, List<KhopTon.Dong> dong) {
+    }
+
+    private final Map<Integer, DongLo> dongTonCuaLo = new java.util.concurrent.ConcurrentHashMap<>();
 
     // ── Xem trước ──────────────────────────────────────────────────────────
 
@@ -503,11 +510,76 @@ public class XuatKeToanService {
         var traThue = thueSuatService.boTra();
         List<NguonKeToan.HoaDonSauXuat> hoaDonSau = nguon.hoaDonSauXuat(taoLoMoiNhat == null ? Instant.EPOCH : taoLoMoiNhat)
                 .stream().map(h -> h.voiThueUoc(traThue.mucChung(h.ngayNhap().atZone(MUI_GIO).toLocalDate()))).toList();
-        return new Lo(ch, denNgay, kq, canTonDauKy, nguon.donDaXuatBiHoanTra(), bienDong, doiChieu, lyDo, hoaDonSau);
+        return new Lo(ch, denNgay, kq, canTonDauKy, nguon.donDaXuatBiHoanTra(), bienDong, doiChieu, lyDo, hoaDonSau,
+                khopTon(kq, tu, den));
     }
 
     private Lo rong(CauHinhKeToan ch, LocalDate denNgay, ThongDiep lyDo) {
-        return new Lo(ch, denNgay, new DungChungTuAmis.KetQua(), false, List.of(), List.of(), null, lyDo, List.of());
+        return new Lo(ch, denNgay, new DungChungTuAmis.KetQua(), false, List.of(), List.of(), null, lyDo, List.of(), List.of());
+    }
+
+    // ── Kiểm khớp tồn ──────────────────────────────────────────────────────
+
+    /**
+     * So tồn F Centric tại hết ngày chốt với tồn AMIS sẽ có sau khi nhập lô này: cộng dòng tồn của mọi lô còn hiệu lực
+     * (bỏ chứng từ đã mở khóa — kế toán đã xóa trên AMIS, chứng từ quay lại lô sau) và của lô này. Kèm các chỗ sổ kho
+     * đứt chuỗi từ ngày mốc: nguyên nhân hay gặp nhất của lệch (tồn đổi mà không ghi sổ, lô xuất không thấy).
+     */
+    List<DungChungTuAmis.VanDe> khopTon(DungChungTuAmis.KetQua kq, Instant tu, Instant den) {
+        Map<Integer, Set<String>> moKhoa = new HashMap<>();
+        Set<Integer> moTonDauKy = new HashSet<>();
+        for (NguonKeToan.ChungTuMoKhoa m : nguon.chungTuMoKhoa()) {
+            if (ChungTuXuatKeToan.LOAI_TON_DAU_KY.equals(m.loai())) moTonDauKy.add(m.loId());
+            else moKhoa.computeIfAbsent(m.loId(), k -> new HashSet<>()).add(m.soChungTu());
+        }
+        List<KhopTon.Dong> dong = new ArrayList<>(KhopTon.dongTon(kq.tep()));
+        for (NguonKeToan.LoHieuLuc lo : nguon.loHieuLuc()) {
+            DongLo daDoc = dongTonCuaLo.get(lo.id());
+            if (daDoc == null || !daDoc.maBam().equals(lo.maBam())) {
+                daDoc = new DongLo(lo.maBam(), KhopTon.docLo(nguon.tepLo(lo.id())));
+                dongTonCuaLo.put(lo.id(), daDoc);
+            }
+            Set<String> bo = moKhoa.getOrDefault(lo.id(), Set.of());
+            boolean boTon = moTonDauKy.contains(lo.id());
+            for (KhopTon.Dong d : daDoc.dong()) {
+                if (boTon && HoSoAmis.TON_DAU_KY.equals(d.mau())) continue;
+                if (d.soChungTu() != null && bo.contains(d.soChungTu())) continue;
+                dong.add(d);
+            }
+        }
+        Map<KhopTon.Khoa, BigDecimal> fc = new HashMap<>();
+        for (NguonKeToan.TonMa t : nguon.tonTheoMaTai(den)) {
+            fc.merge(new KhopTon.Khoa(t.maKho(), t.maSku()), t.soLuong(), BigDecimal::add);
+        }
+        List<DungChungTuAmis.VanDe> ds = new ArrayList<>();
+        for (KhopTon.Lech l : KhopTon.soSanh(fc, KhopTon.cong(dong))) {
+            ds.add(new DungChungTuAmis.VanDe(LOAI_KHOP_TON, null, l.maSku(),
+                    "Kho " + l.maKho() + ", mã " + l.maSku() + ": tồn F Centric " + soLuong(l.fCentric())
+                            + ", tồn theo chứng từ giao AMIS " + soLuong(l.chungTu()) + ", lệch " + soCoDau(l.chenh()) + ".",
+                    ViecKeToan.LECH_TON, DungChungTuAmis.chiTiet("maKho", l.maKho(), "maSku", l.maSku(),
+                    "fCentric", l.fCentric(), "chungTu", l.chungTu(), "soLuong", l.chenh())));
+        }
+        for (NguonKeToan.SoKhoDut d : nguon.soKhoDut(tu)) {
+            String noiDung = d.ngay() == null
+                    ? "Kho " + d.maKho() + ", lô " + d.loHangId() + " (" + d.maSku() + "): dòng sổ cuối ghi còn "
+                            + soLuong(d.sauDongTruoc()) + " nhưng tồn hiện tại " + soLuong(d.soTruoc()) + "."
+                    : "Kho " + d.maKho() + ", lô " + d.loHangId() + " (" + d.maSku() + "): sổ kho ghi còn "
+                            + soLuong(d.sauDongTruoc()) + " lúc " + gio(d.ngayTruoc()) + " nhưng dòng sau lúc " + gio(d.ngay())
+                            + " ghi số trước " + soLuong(d.soTruoc()) + ": tồn đổi " + soCoDau(d.chenh()) + " không có dòng sổ.";
+            ds.add(new DungChungTuAmis.VanDe(LOAI_KHOP_TON, d.idThamChieu(), d.maSku(), noiDung, ViecKeToan.SO_KHO_DUT,
+                    DungChungTuAmis.chiTiet("maKho", d.maKho(), "maSku", d.maSku(), "loHangId", d.loHangId(),
+                            "ngayTruoc", gio(d.ngayTruoc()), "ngay", d.ngay() == null ? null : gio(d.ngay()), "soLuong", d.chenh(),
+                            "nguon", d.loaiThamChieu())));
+        }
+        return ds;
+    }
+
+    private static String soCoDau(BigDecimal so) {
+        return (so.signum() > 0 ? "+" : "") + soLuong(so);
+    }
+
+    private static String gio(Instant luc) {
+        return luc == null ? "?" : luc.atZone(MUI_GIO).format(GIO);
     }
 
     static DungChungTuAmis.VanDe bienDong(NguonKeToan.BienDongKho b) {
@@ -824,6 +896,7 @@ public class XuatKeToanService {
                                 .chiTiet(DungChungTuAmis.chiTiet("soLo", s.soLo()))
                                 .build())).toList())
                 .bienDongKho(lo.bienDongKho().stream().map(XuatKeToanService::vanDe).toList())
+                .khopTon(lo.khopTon().stream().map(XuatKeToanService::vanDe).toList())
                 .tepNhap(tepNhap(kq))
                 .doiChieu(lo.doiChieu())
                 .coTheTaoLo(lo.lyDoKhongTheTao() == null)
@@ -947,6 +1020,8 @@ public class XuatKeToanService {
         lo.sauXuat().forEach(s -> ds.add(new GhiDoiChieu.DongVanDe("Phát sinh sau khi xuất", tenLoai(ChungTuXuatKeToan.LOAI_BAN_HANG),
                 s.soDon(), "Đã giao ở lô " + s.soLo() + ", sau đó bị hoàn trả: lập Hàng bán trả lại trên AMIS.")));
         lo.bienDongKho().forEach(v -> ds.add(new GhiDoiChieu.DongVanDe("Biến động kho lập tay", tenLoai(v.loai()), v.soChungTu(), v.noiDung())));
+        lo.khopTon().forEach(v -> ds.add(new GhiDoiChieu.DongVanDe(ViecKeToan.SO_KHO_DUT.equals(v.viec()) ? "Sổ kho đứt chuỗi"
+                : "Lệch tồn với AMIS", tenLoai(v.loai()), v.soChungTu(), v.noiDung())));
         return ds;
     }
 
@@ -1001,6 +1076,7 @@ public class XuatKeToanService {
             case ChungTuXuatKeToan.LOAI_TRA_LAI_DON -> "Đơn hoàn trả";
             case "danh_muc" -> "Danh mục";
             case LOAI_BIEN_DONG_KHO -> "Biến động kho";
+            case LOAI_KHOP_TON -> "Khớp tồn";
             default -> loai.startsWith("nhap_khac_") ? "Nhập kho khác" : loai.startsWith("xuat_khac_") ? "Xuất kho khác" : loai;
         };
     }

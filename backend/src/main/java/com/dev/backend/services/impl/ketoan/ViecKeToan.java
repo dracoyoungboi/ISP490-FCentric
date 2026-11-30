@@ -10,6 +10,10 @@ public final class ViecKeToan {
     }
 
     // Biến động kho không có chứng từ (XuatKeToanService.bienDong)
+    /** Kho × mã hàng có tồn F Centric khác tồn theo chứng từ đã giao sang AMIS. */
+    public static final String LECH_TON = "lech_ton";
+    /** Sổ kho đứt chuỗi: tồn đổi mà không ghi sổ, lô xuất (tính theo sổ) không thấy phần chênh. */
+    public static final String SO_KHO_DUT = "so_kho_dut";
     public static final String XUAT_KHO_HAO_HUT = "xuat_kho_hao_hut";
     public static final String DIEU_CHINH_KIEM_KE = "dieu_chinh_kiem_ke";
     public static final String XUAT_KHO_KHAC = "xuat_kho_khac";
