@@ -20,6 +20,8 @@ import {
   O_TIEU_DE,
 } from "@/components/chung-tu/kieuBang";
 import { cn } from "@/lib/utils";
+import { cauKeKhiNhap, oKeKhiNhap, tieuDeCotKe } from "./tinhPhieuNhapChuyenKho";
+import { formatDateTime } from "@/utils/dateTime";
 import { t } from "@/i18n";
 
 const CHU_LO = {
@@ -49,13 +51,49 @@ function LoCuaDong({ dong }) {
   );
 }
 
+const KIEU_O_KE = {
+  ke: "font-mono font-medium text-bo-foreground",
+  cho: "font-medium text-bo-warning",
+  xong: "font-medium text-bo-foreground",
+  mo: "text-bo-muted",
+};
+
+/**
+ * Kệ hàng của dòng lúc nhập (phiếu khách trả đã nhập): hàng giữ chờ xếp kệ thì "Chờ xếp kệ" / "Đã xếp kệ" kèm lúc xếp;
+ * kho không dùng kệ; phiếu cũ và trả tại quầy theo mã kệ hoặc "Chưa có kệ". Câu phụ nói còn phải làm gì. Dòng nhiều lô
+ * thì ghi mã lô trước mỗi mục.
+ */
+function KeKhiNhap({ dong }) {
+  const ds = dong.keNhap;
+  if (!ds?.length) return <span className="text-xs text-bo-muted">—</span>;
+  const nhieuLo = ds.length > 1;
+  return (
+    <ul className="m-0 grid list-none gap-1 p-0">
+      {ds.map((m) => {
+        const o = oKeKhiNhap(m);
+        const phu = cauKeKhiNhap(m) || (o.kieu === "xong" && m.xepKeLuc ? formatDateTime(m.xepKeLuc) : "");
+        return (
+          <li key={m.maLo} className="text-[13px] leading-5">
+            {nhieuLo ? <span className="font-mono text-xs text-bo-muted">{m.maLo}: </span> : null}
+            <span className={KIEU_O_KE[o.kieu]}>{o.chu}</span>
+            {phu ? <div className="text-xs leading-4 text-bo-muted">{phu}</div> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 /**
  * Mục "Hàng nhận" của phiếu nhập chuyển kho / hoàn trả / khách trả: bảng gom theo sản phẩm (nhóm thu gọn được khi quá
  * ngưỡng), cột "Lô kế thừa" (thẻ lô, "+n lô") và Số lượng. Nhiều dòng: tìm theo tên, SKU, màu, kích cỡ, mã lô và phân
  * trang theo sản phẩm. Khối hẹp (điện thoại, 768px có thanh bên): cột lô ẩn, thẻ lô xuống dưới tên biến thể.
  * `bang`: kết quả useBangChungTu của trang (dùng chung tổng ở đầu khối và hộp xác nhận).
+ * `hienKe`: thêm cột kệ (phiếu khách trả đã nhập kho); khối hẹp thì kệ xuống dưới thẻ lô. `dongKe`: mọi dòng của phiếu
+ * (dongPhieuNhap) để đặt tên cột theo cả phiếu, không theo phần đang lọc: "Xếp kệ" / "Kệ khi nhập" (tieuDeCotKe).
  */
-export default function BangHangNhan({ bang }) {
+export default function BangHangNhan({ bang, hienKe = false, dongKe = [] }) {
+  const tieuDeKe = tieuDeCotKe(dongKe);
   const idBang = useId();
 
   return (
@@ -85,7 +123,8 @@ export default function BangHangNhan({ bang }) {
             <thead>
               <tr className={DONG_TIEU_DE}>
                 <th scope="col" className={cn(O_TIEU_DE, O_DAU)}>{t("Sản phẩm")}</th>
-                <th scope="col" className={cn(O_TIEU_DE, "w-[38%]", AN_DIEN_THOAI)}>{t("Lô kế thừa")}</th>
+                <th scope="col" className={cn(O_TIEU_DE, hienKe ? "w-[22%]" : "w-[38%]", AN_DIEN_THOAI)}>{t("Lô kế thừa")}</th>
+                {hienKe ? <th scope="col" className={cn(O_TIEU_DE, "w-[24%]", AN_DIEN_THOAI)}>{tieuDeKe}</th> : null}
                 <th scope="col" className={cn(O_TIEU_DE, O_CUOI, "w-24 text-right")}>{t("Số lượng")}</th>
               </tr>
             </thead>
@@ -104,6 +143,7 @@ export default function BangHangNhan({ bang }) {
                     tomTat={n.tomTat}
                   >
                     <td className={cn(O, "text-xs text-bo-muted", AN_DIEN_THOAI)}>{soLoCuaNhom(n.dong)}</td>
+                    {hienKe ? <td className={cn(O, AN_DIEN_THOAI)} /> : null}
                     <td className={cn(O, O_CUOI, "text-right font-semibold")}>{soVN(n.tong.soLuong)}</td>
                   </DongNhomSanPham>
                   {n.mo
@@ -114,11 +154,22 @@ export default function BangHangNhan({ bang }) {
                           <div className="mt-0.5 break-all font-mono text-xs text-bo-muted">{d.sku || "—"}</div>
                           <div className={cn("mt-1.5", CHI_DIEN_THOAI)}>
                             <LoCuaDong dong={d} />
+                            {hienKe && d.keNhap?.length ? (
+                              <div className="mt-1.5">
+                                <div className="text-xs text-bo-muted">{tieuDeKe}</div>
+                                <KeKhiNhap dong={d} />
+                              </div>
+                            ) : null}
                           </div>
                         </td>
                         <td className={cn(O, AN_DIEN_THOAI)}>
                           <LoCuaDong dong={d} />
                         </td>
+                        {hienKe ? (
+                          <td className={cn(O, AN_DIEN_THOAI)}>
+                            <KeKhiNhap dong={d} />
+                          </td>
+                        ) : null}
                         <td className={cn(O, O_CUOI, "text-right")}>{soVN(d.soLuong)}</td>
                       </tr>
                     ))
