@@ -1269,5 +1269,10 @@
   "Hàng về kho lần đầu giữa kỳ thì số ngày bán tính từ ngày hàng về. Số đổi theo kỳ đang chọn; mã không bán được cái nào ghi “không bán”.": "For stock that first arrived mid-period, selling days count from the arrival date. The figure changes with the selected period; products with no sales show “no sales”.",
   "mọi kênh, đã trừ hàng trả": "all channels, net of returns",
   "{{n}} việc_one": "{{n}} task",
-  "{{n}} việc_other": "{{n}} tasks"
+  "{{n}} việc_other": "{{n}} tasks",
+  "Đang chờ xuất": "Outgoing",
+  "Số hàng đang nằm trong kho, kể cả phần đã giữ cho đơn chưa xuất.": "Units physically in the warehouse, including units held for orders not yet shipped.",
+  "Hàng đã đặt hoặc đang chuyển tới kho, chưa nhập kho.": "Units ordered or in transit to this warehouse, not yet received.",
+  "Hàng đã giữ cho đơn bán hoặc phiếu xuất, chưa rời kho.": "Units reserved for sales orders or issue slips, not yet shipped.",
+  "Số còn bán được: Tồn thực tế + Đang về − Đang chờ xuất.": "Units you can still sell: on hand + incoming − outgoing."
 }
