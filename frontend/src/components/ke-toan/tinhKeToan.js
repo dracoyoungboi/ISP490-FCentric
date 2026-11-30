@@ -46,9 +46,9 @@ export const TEN_LOAI = {
   chuyen_kho_xuat: t("Chuyển kho (xuất đi)"),
   chuyen_kho_nhan: t("Chuyển kho (nhận về)"),
   nhap_kho_khac: t("Nhập kho khác"),
+  tra_lai: t("Hàng bán trả lại"),
   xuat_kho_khac: t("Xuất kho khác"),
   ban_hang: t("Bán hàng"),
-  tra_lai: t("Hàng bán trả lại"),
   danh_muc: t("Danh mục"),
   bien_dong_kho: t("Biến động kho"),
 };
