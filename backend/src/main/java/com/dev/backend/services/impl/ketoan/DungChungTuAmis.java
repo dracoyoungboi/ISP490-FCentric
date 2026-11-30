@@ -315,31 +315,68 @@ public final class DungChungTuAmis {
                     BigDecimal thueSuat, boolean dichVu) {
     }
 
-    /** Kết quả tách thuế cả đơn: loi != null thì không dựng được; canhBaoGiamGia: đơn Shopify cũ phải suy giảm giá. */
+    /** Kết quả tách thuế cả đơn: loi != null thì không dựng được; canhBaoGiamGia: phải suy chiết khấu / phí thêm từ tổng cộng. */
     record TinhDon(List<DongTien> dong, BigDecimal truocThue, BigDecimal thue, Set<BigDecimal> thueSuatDung, String loi,
                    String canhBaoGiamGia) {
     }
 
+    /**
+     * Chiết khấu / phí thêm để chứng từ bán ra đúng tổng cộng của đơn (số khách trả). chenh = tổng dòng sau giảm + phí vận
+     * chuyển − tổng cộng. Dương (khách trả ít hơn: voucher sàn, giảm giá chưa lưu từng dòng, mã giảm phí ship): phần tổng
+     * dòng vượt tiền hàng ghi chiết khấu dòng, phần còn lại chiết khấu dòng phí vận chuyển (tối đa bằng phí), dư nữa lại về
+     * dòng hàng. Âm (khách trả nhiều hơn: phí, thuế của sàn): ghi thêm vào dòng phí vận chuyển.
+     */
+    record DieuChinhTong(BigDecimal giamDong, BigDecimal giamPhi, BigDecimal phiThem) {
+    }
+
+    static DieuChinhTong dieuChinhTong(BigDecimal sauGiamDong, BigDecimal tienHang, BigDecimal phi, BigDecimal tongCong) {
+        BigDecimal chenh = sauGiamDong.add(phi).subtract(tongCong);
+        if (chenh.signum() < 0) {
+            return new DieuChinhTong(BigDecimal.ZERO, BigDecimal.ZERO, chenh.negate());
+        }
+        BigDecimal theoTienHang = sauGiamDong.subtract(tienHang).max(BigDecimal.ZERO).min(chenh);
+        BigDecimal conLai = chenh.subtract(theoTienHang);
+        BigDecimal giamPhi = conLai.min(phi);
+        return new DieuChinhTong(theoTienHang.add(conLai.subtract(giamPhi)), giamPhi, BigDecimal.ZERO);
+    }
+
     /** Tách thuế từng dòng của đơn theo thuế suất tại ngày (ngày giao hàng của đơn). */
     TinhDon tinhDon(NguonKeToan.DonBan don, List<NguonKeToan.DongBan> dong, LocalDate ngay) {
-        // Giảm giá từng dòng (gồm thuế): đơn Shopify mới có sẵn; đơn Shopify cũ suy ra từ tổng dòng − tiền hàng
+        // Giảm giá từng dòng (gồm thuế) đã lưu; phần thiếu để chứng từ ra đúng tổng cộng chia thêm theo tiền còn lại của dòng
         List<BigDecimal> giamGia = new ArrayList<>();
+        List<BigDecimal> conLaiDong = new ArrayList<>();
         BigDecimal tongDong = BigDecimal.ZERO;
         BigDecimal tongGiamLuu = BigDecimal.ZERO;
         for (NguonKeToan.DongBan d : dong) {
             tongDong = tongDong.add(TachThue.dong(d.thanhTien()));
             tongGiamLuu = tongGiamLuu.add(TachThue.dong(d.tienGiamGia()));
             giamGia.add(TachThue.dong(d.tienGiamGia()));
+            conLaiDong.add(TachThue.dong(d.thanhTien()).subtract(TachThue.dong(d.tienGiamGia())));
         }
         BigDecimal tienHang = TachThue.dong(don.tienHang());
+        BigDecimal phiGoc = TachThue.dong(don.phiVanChuyen());
+        BigDecimal tongCong = TachThue.dong(don.tongCong());
+        DieuChinhTong dc = dieuChinhTong(tongDong.subtract(tongGiamLuu), tienHang, phiGoc, tongCong);
+        if (dc.giamDong().signum() > 0) {
+            List<BigDecimal> them = TachThue.chiaTheoTyLe(dc.giamDong(), conLaiDong);
+            for (int i = 0; i < giamGia.size(); i++) giamGia.set(i, giamGia.get(i).add(them.get(i)));
+        }
         String canhBaoGiam = null;
-        if (tongGiamLuu.signum() == 0 && tongDong.compareTo(tienHang) > 0) {
-            // Chỉ đơn Shopify đi tới đây (kiemTraDonBan chặn đơn khác lệch tổng)
-            giamGia = TachThue.chiaTheoTyLe(tongDong.subtract(tienHang),
-                    dong.stream().map(NguonKeToan.DongBan::thanhTien).toList());
+        boolean shopifyCu = don.laShopify() && tongGiamLuu.signum() == 0 && tongDong.compareTo(tienHang) > 0
+                && dc.giamDong().compareTo(tongDong.subtract(tienHang)) == 0;
+        boolean giamPhiShopify = don.laShopify() && dc.giamPhi().signum() > 0;
+        if (shopifyCu) {
             canhBaoGiam = "Đơn Shopify không có giảm giá từng dòng (kéo về trước khi lưu, hoặc đơn bị sửa / hoàn tiền trên"
-                    + " Shopify): " + tien(tongDong.subtract(tienHang)) + " đ chênh giữa tổng dòng và tiền hàng ghi"
+                    + " Shopify): " + tien(dc.giamDong()) + " đ chênh giữa tổng dòng và tiền hàng ghi"
                     + " thành chiết khấu, chia theo tỷ lệ tiền dòng. Đơn có hoàn tiền thì kiểm lại trên Shopify.";
+        } else if (dc.giamDong().signum() > 0 || dc.phiThem().signum() > 0 || (dc.giamPhi().signum() > 0 && !giamPhiShopify)) {
+            canhBaoGiam = "Tổng cộng " + tien(tongCong) + " đ khác tổng dòng " + tien(tongDong.subtract(tongGiamLuu))
+                    + " đ (tiền hàng ghi trên đơn " + tien(tienHang) + " đ) cộng phí vận chuyển " + tien(phiGoc)
+                    + " đ: chứng từ lấy tổng cộng (số khách trả) làm chuẩn"
+                    + (dc.giamDong().signum() > 0 ? ", " + tien(dc.giamDong()) + " đ chiết khấu chia theo dòng hàng" : "")
+                    + (dc.giamPhi().signum() > 0 ? ", " + tien(dc.giamPhi()) + " đ chiết khấu trên phí vận chuyển" : "")
+                    + (dc.phiThem().signum() > 0 ? ", " + tien(dc.phiThem()) + " đ thu thêm ghi vào dòng phí vận chuyển" : "")
+                    + ". Đối chiếu với đơn trên kênh bán.";
         }
 
         List<DongTien> kqDong = new ArrayList<>();
@@ -360,17 +397,16 @@ public final class DungChungTuAmis {
             truocThue = truocThue.add(t.sauChietKhau());
             thue = thue.add(t.tienThue());
         }
-        BigDecimal phi = TachThue.dong(don.phiVanChuyen());
+        BigDecimal phi = phiGoc.add(dc.phiThem());
         if (phi.signum() > 0) {
             BigDecimal ts = thueSuat.mucChung(ngay);
             if (ts == null) {
                 return new TinhDon(List.of(), BigDecimal.ZERO, BigDecimal.ZERO, thueSuatDung, "Chưa có thuế suất chung áp dụng ngày "
                         + ngay.format(GhiTepAmis.NGAY) + " cho phí vận chuyển.", null);
             }
-            // Mã giảm phí ship Shopify: chiết khấu trên dòng phí (kiemTraDonBan đã giới hạn 0 < giảm ≤ phí)
-            BigDecimal giamPhi = giamPhiVanChuyen(don).max(BigDecimal.ZERO);
+            // Mã giảm phí ship Shopify, voucher sàn phần vượt tiền hàng: chiết khấu trên dòng phí (tối đa bằng phí)
             thueSuatDung.add(ts.stripTrailingZeros());
-            TachThue.Dong t = TachThue.tach(BigDecimal.ONE, phi, giamPhi, ts);
+            TachThue.Dong t = TachThue.tach(BigDecimal.ONE, phi, dc.giamPhi(), ts);
             kqDong.add(new DongTien(cauHinh.getMaDichVuVanChuyen(), cauHinh.getTenDichVuVanChuyen(), null, BigDecimal.ONE, t,
                     ts, true));
             truocThue = truocThue.add(t.sauChietKhau());
@@ -482,37 +518,15 @@ public final class DungChungTuAmis {
                 return "Dòng " + d.maSku() + " có số lượng hoặc tiền không hợp lệ.";
             }
         }
-        BigDecimal tongDong = dong.stream().map(d -> TachThue.dong(d.thanhTien())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal tongGiam = dong.stream().map(d -> TachThue.dong(d.tienGiamGia())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal tienHang = TachThue.dong(don.tienHang());
-        BigDecimal phi = TachThue.dong(don.phiVanChuyen());
-        if (phi.signum() < 0) {
+        if (TachThue.dong(don.phiVanChuyen()).signum() < 0) {
             return "Phí vận chuyển âm.";
         }
-        BigDecimal giamPhi = giamPhiVanChuyen(don);
-        boolean giamPhiShopify = don.laShopify() && giamPhi.signum() > 0 && giamPhi.compareTo(phi) <= 0;
-        if (giamPhi.signum() != 0 && !giamPhiShopify) {
-            return "Tổng cộng " + tien(don.tongCong()) + " đ khác tiền hàng " + tien(tienHang) + " đ cộng phí vận chuyển "
-                    + tien(phi) + " đ (đơn sàn có thuế hoặc phí khác, hoặc đơn cũ bị sửa phí). Xem tay.";
+        if (TachThue.dong(don.tongCong()).signum() < 0) {
+            return "Tổng cộng của đơn âm.";
         }
-        BigDecimal sauGiam = tongDong.subtract(tongGiam);
-        if (sauGiam.compareTo(tienHang) == 0) {
-            return null;
-        }
-        if (don.laShopify() && tongGiam.signum() == 0 && tongDong.compareTo(tienHang) > 0) {
-            return null;  // đơn Shopify cũ: suy giảm giá ở tinhDon
-        }
-        return "Tổng các dòng " + tien(sauGiam) + " đ khác tiền hàng " + tien(tienHang)
-                + " đ (đơn sàn có dòng bị bỏ qua khi kéo về, có voucher / giảm giá của sàn, hoặc đơn bị sửa). Xem tay.";
-    }
-
-    /**
-     * Tiền hàng + phí vận chuyển − tổng cộng. Khác 0 ở đơn Shopify dùng mã giảm phí ship: phí lưu là phí trước giảm
-     * (total_shipping_price_set), tổng cộng là số khách trả sau giảm (total_price). kiemTraDonBan chỉ cho đơn Shopify có
-     * phần giảm trong khoảng (0, phí]; tinhDon ghi phần này thành chiết khấu của dòng phí vận chuyển.
-     */
-    static BigDecimal giamPhiVanChuyen(NguonKeToan.DonBan don) {
-        return TachThue.dong(don.tienHang()).add(TachThue.dong(don.phiVanChuyen())).subtract(TachThue.dong(don.tongCong()));
+        // Tổng dòng, tiền hàng, phí, tổng cộng lệch nhau (voucher / phí của sàn, đơn bị sửa): không chặn, tinhDon lấy tổng
+        // cộng làm chuẩn để chứng từ bán đi cùng phiếu xuất kho đã trừ tồn
+        return null;
     }
 
     private Map<String, Object> dauChungTuBan(NguonKeToan.DonBan don, LocalDate ngay, KhachCt kh) {
