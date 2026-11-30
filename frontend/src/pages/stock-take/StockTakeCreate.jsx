@@ -16,6 +16,7 @@ import ChonDanhMucKiemKe from "@/components/kiem-ke/ChonDanhMucKiemKe";
 import ChonKhoKiemKe, { BieuTuongKho } from "@/components/kiem-ke/ChonKhoKiemKe";
 import ChonKhuVucKiemKe from "@/components/kiem-ke/ChonKhuVucKiemKe";
 import XemTruocPhamVi from "@/components/kiem-ke/XemTruocPhamVi";
+import NutGoVanDe from "@/components/kiem-ke/NutGoVanDe";
 import { coQuyenLapDot, lapNhoQuyen } from "@/components/kiem-ke/quyenLapDot";
 import EmptyState from "@/components/shared/EmptyState";
 import { Button } from "@/components/ui/button";
@@ -123,6 +124,14 @@ const veONgay = (iso) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 const tuONgay = (chu) => (chu ? new Date(chu).toISOString() : null);
+
+/** Phụ đề mục Phạm vi theo kiểu phạm vi: phần nào của kho tạm dừng nhập xuất trong suốt đợt. */
+const PHU_DE_PHAM_VI = {
+  toan_bo: t("Cả kho tạm dừng nhập xuất trong suốt đợt"),
+  theo_khu_vuc: t("Chỉ phần đã chọn bị tạm dừng; phần còn lại của kho vẫn nhập xuất bình thường"),
+  theo_ke: t("Chỉ phần đã chọn bị tạm dừng; phần còn lại của kho vẫn nhập xuất bình thường"),
+  theo_danh_muc: t("Chỉ hàng thuộc danh mục đã chọn bị tạm dừng; hàng khác vẫn nhập xuất bình thường"),
+};
 
 function TieuDeMuc({ so, children, phu }) {
   return (
@@ -687,7 +696,7 @@ function BieuMauDot({ dot }) {
           >
             {/* 1. Phạm vi: kho ngay trên các kiểu phạm vi (kho là một phần của phạm vi: "Khu A của Cửa hàng Hà Nội") */}
             <section className="grid gap-3">
-              <TieuDeMuc so={1} phu={t("Chỉ phần đã chọn bị tạm dừng; phần còn lại của kho vẫn nhập xuất bình thường")}>
+              <TieuDeMuc so={1} phu={PHU_DE_PHAM_VI[loai] ?? PHU_DE_PHAM_VI.theo_khu_vuc}>
                 {t("Phạm vi kiểm kê")}
               </TieuDeMuc>
               <div className="grid gap-2">
@@ -1126,12 +1135,8 @@ function BieuMauDot({ dot }) {
                       loi={loiXem}
                       onThuLai={tinhLaiXem}
                       cheDo={loai === "theo_danh_muc" ? "theo_lo" : "toan_ke"}
-                      nutCuaVanDe={(v) =>
-                        /hàng chưa có kệ/i.test(v.noiDungGoc ?? v.noiDung) ? (
-                          // Thẻ mới: biểu mẫu đang điền ở thẻ này không mất; quay lại thẻ này thì xem trước tự tính lại
-                          <NutChu onClick={() => window.open(`/warehouse/unshelved?khoId=${khoId}${laSua ? `&tuDot=${dot.id}` : ""}`, "_blank", "noopener")}>{t("Xếp kệ ở thẻ mới")}</NutChu>
-                        ) : null
-                      }
+                      // Thẻ mới: biểu mẫu đang điền ở thẻ này không mất; quay lại thẻ này thì xem trước tự tính lại
+                      nutCuaVanDe={(v) => <NutGoVanDe v={v} khoId={khoId} dotId={laSua ? dot.id : null} theMoi />}
                     />
                     {kqXem && xem.luc ? (
                       <p className="mt-2 flex items-center justify-between gap-3 text-xs leading-4 text-bo-muted">
