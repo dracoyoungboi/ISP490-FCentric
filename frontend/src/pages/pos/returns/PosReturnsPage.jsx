@@ -162,9 +162,9 @@ export default function PosReturnsPage() {
     requestRef.current = { id: null, khoa: null };
   }, []);
 
-  // tuXemPhieu: mở từ phiếu đã trả chỉ để xem lại hóa đơn, không tự bật hộp xin duyệt quá hạn (thu ngân bấm
-  // "Xin quản lý duyệt" khi thật sự cần trả tiếp)
-  const moDon = useCallback(async (donBanHangId, kho = khoId, { tuXemPhieu = false } = {}) => {
+  // Mở hóa đơn chỉ để xem: không tự bật hộp xin duyệt quá hạn. Hộp chỉ bật khi thu ngân bấm Trả món đầu tiên của đơn
+  // quá hạn (xem chonMon), vì tra cứu hay đơn đã trả hết không cần quản lý duyệt và không được gửi thư.
+  const moDon = useCallback(async (donBanHangId, kho = khoId) => {
     const seq = ++taiDonSeq.current;
     setLoadingDon(true);
     try {
@@ -173,8 +173,6 @@ export default function PosReturnsPage() {
       setDon(d);
       resetChon(d);
       setResults([]);
-      // MSG-RET-02: đơn quá hạn mà chưa có duyệt hiệu lực
-      if (d?.quaHan && !d?.duyet && !tuXemPhieu) setModal('duyet');
       return true;
     } catch (err) {
       if (seq === taiDonSeq.current) toast.error(getApiErrorMessage(err, t("Không tải được hóa đơn gốc.")));
@@ -265,12 +263,19 @@ export default function PosReturnsPage() {
   const loiCk = phuongThuc === HOAN_CHUYEN_KHOAN ? loiChuyenKhoan(ck) : [];
   const duyetConHan = Boolean(don?.duyet) && new Date(don.duyet.hetHieuLucLuc).getTime() > bayGio;
   const duyetDu = !don?.quaHan || duyetConHan || Boolean(tuDuyet);
+  const conMonTra = dongGoc.some((d) => conTra(d) > 0);
   const coTheXacNhan = Boolean(don) && tong.soSanPham > 0 && Object.keys(loiDong).length === 0
     && loiCk.length === 0 && duyetDu && !submitting;
 
   const capNhatDong = (chiTietId, patch) => {
     setChon((ds) => ds.map((c) => (c.chiTietId === chiTietId ? { ...c, ...patch } : c)));
     setSubmitError(null);
+  };
+
+  // MSG-RET-02: bấm Trả món đầu tiên của đơn quá hạn chưa có duyệt thì bật hộp xin quản lý duyệt
+  const chonMon = (chiTietId, gt) => {
+    capNhatDong(chiTietId, { chon: gt });
+    if (gt && don?.quaHan && !duyetDu && daChon.length === 0) setModal('duyet');
   };
 
   const chonTatCa = (gt) => {
@@ -474,7 +479,7 @@ export default function PosReturnsPage() {
                       d={d}
                       dangChon={Boolean(chon.find((c) => c.chiTietId === d.chiTietId)?.chon)}
                       key={d.chiTietId}
-                      onChon={(gt) => capNhatDong(d.chiTietId, { chon: gt })}
+                      onChon={(gt) => chonMon(d.chiTietId, gt)}
                     />
                   ))}
                 </ul>
@@ -515,7 +520,7 @@ export default function PosReturnsPage() {
                 key={phieuXem.id}
                 onDong={() => setPhieuXem(null)}
                 onIn={(id) => inBienBan(id)}
-                onMoHoaDon={(id) => moDon(id, khoId, { tuXemPhieu: true })}
+                onMoHoaDon={(id) => moDon(id, khoId)}
               />
             ) : (
             <>
@@ -529,7 +534,7 @@ export default function PosReturnsPage() {
               ) : null}
             </div>
 
-            {don?.quaHan && !duyetDu ? (
+            {don?.quaHan && !duyetDu && conMonTra ? (
               <div className="flex shrink-0 items-center gap-2 border-b border-bo-border bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
                 <AlertTriangle aria-hidden="true" className="shrink-0" size={15} />
                 <span>{t("Đơn đã quá hạn 03 ngày. Cần quản lý cửa hàng duyệt.")}</span>
