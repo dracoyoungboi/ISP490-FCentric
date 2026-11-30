@@ -63,9 +63,9 @@ export const VIEC = {
   },
   tra_lai_don: {
     tang: "lam",
-    tieuDe: t("Nhập kho và chi tiền cho đơn bị hoàn trả"),
-    amis: t("Kho › Nhập kho"),
-    huongDan: t("Chứng từ Hàng bán trả lại trong lô chỉ giảm trừ công nợ, không kèm phiếu nhập kho. Hàng về kho thì lập phiếu nhập kho loại \"Nhập kho hàng bán trả lại\"; đã thu tiền của khách thì lập phiếu chi khi hoàn tiền."),
+    tieuDe: t("Chi tiền cho đơn bị hoàn trả"),
+    amis: t("Ngân quỹ › Chi tiền"),
+    huongDan: t("Chứng từ Hàng bán trả lại trong lô giảm trừ công nợ; hàng về kho (phiếu PN-RET) đã thành phiếu nhập kho khác. Đã thu tiền của khách thì lập phiếu chi khi hoàn tiền."),
     bang: "tien",
     nhanTien: t("Giá trị đơn"),
   },
@@ -83,6 +83,14 @@ export const VIEC = {
     huongDan: t("Đơn tại quầy khách trả bằng nhiều cách, xuất sang AMIS dạng \"Chưa thu tiền\" (phải thu khách hàng). Lập phiếu thu theo từng cách trả để tất toán công nợ."),
     bang: "phieuThu",
   },
+  thu_tien_don_thuong: {
+    tang: "lam",
+    tieuDe: t("Lập phiếu thu cho đơn đã thu tiền"),
+    amis: t("Ngân quỹ › Thu tiền"),
+    huongDan: t("Đơn bán thường đã ghi đã thanh toán nhưng không lưu cách thu, xuất sang AMIS dạng \"Chưa thu tiền\" (phải thu khách hàng). Kiểm lại tiền đã thu rồi lập phiếu thu (tiền mặt hoặc tiền gửi) để tất toán công nợ."),
+    bang: "tien",
+    nhanTien: t("Giá trị đơn"),
+  },
   lap_phieu_chi: {
     tang: "lam",
     tieuDe: t("Lập phiếu chi hoàn tiền chuyển khoản"),
@@ -95,7 +103,7 @@ export const VIEC = {
     tang: "lam",
     tieuDe: t("Kiểm lại số dư tồn đầu kỳ trước khi nhập"),
     amis: t("Kho › Nhập số dư"),
-    huongDan: t("Giá trị tồn tính từ giá vốn lô (đơn giá đơn mua đã gồm thuế) trừ thuế theo mức chung. Đối chiếu với sổ sách trước khi nhập tệp tồn đầu kỳ; lệch thì sửa trong tệp."),
+    huongDan: t("Giá trị tồn tính từ giá vốn lô (đơn giá đơn mua đã gồm thuế) trừ thuế theo mức chung. Đối chiếu với sổ sách trước khi nhập tệp tồn đầu kỳ; lệch thì sửa trong tệp. Nhập xong, nhập thêm số dư Nợ TK hàng hóa cùng giá trị ở Số dư ban đầu › Số dư tài khoản: tệp tồn đầu kỳ chỉ vào sổ kho, không vào sổ cái."),
     bang: "tonDauKy",
   },
   dieu_chinh_kiem_ke: {
