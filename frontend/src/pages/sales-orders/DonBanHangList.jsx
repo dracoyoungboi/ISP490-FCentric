@@ -46,7 +46,7 @@ import { t } from "@/i18n";
 // Đơn POS không gắn kênh bán hàng nên lọc bằng trường ảo laDonTaiQuay (đơn có thanh toán tại quầy).
 const ORDER_CHANNEL_OPTIONS = [
   ...MARKETPLACE_FILTER_OPTIONS.map((o) => ({ ...o, label: t(o.label) })),
-  { value: "pos", label: "POS", taiQuay: true },
+  { value: "pos", label: t("Bán hàng tại quầy"), taiQuay: true },
 ];
 
 // Lọc theo trạng thái thanh toán lưu trên đơn (đơn sàn theo sàn, đơn tại quầy đã thu)
