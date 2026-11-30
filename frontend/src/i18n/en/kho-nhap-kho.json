@@ -1631,5 +1631,20 @@
   "Bỏ chọn sản phẩm chưa tiêu hủy lần này; ghi sau khi tiêu hủy nốt.": "Untick items not disposed of this time; record them once disposed of.",
   "còn {{con}}/{{count}} sản phẩm ở kho_one": "{{con}} of {{count}} unit still at the warehouse",
   "còn {{con}}/{{count}} sản phẩm ở kho_other": "{{con}} of {{count}} units still at the warehouse",
-  "Đơn mua {{ma}} đã nhận đủ hàng, không cần nhập thêm. Chọn một đơn khác đang chờ hàng.": "Purchase order {{ma}} has been fully received; there is nothing left to receive. Choose another order that is awaiting delivery."
+  "Đơn mua {{ma}} đã nhận đủ hàng, không cần nhập thêm. Chọn một đơn khác đang chờ hàng.": "Purchase order {{ma}} has been fully received; there is nothing left to receive. Choose another order that is awaiting delivery.",
+  "Kệ khi nhập": "Shelf on receipt",
+  "Đã lên kệ chọn lúc nhận hàng trả": "Put on the shelf chosen when the return was received",
+  "Không chọn kệ lúc nhận hàng trả nên cần xếp kệ": "No shelf was chosen when the return was received, so it needs shelving",
+  "Hàng chưa bán được cho tới khi xếp lên kệ (màn Hàng chưa có kệ).": "The goods can't be sold until they're shelved on the Unshelved goods page.",
+  "Kho không dùng kệ nên hàng bán được ngay.": "This warehouse doesn't use shelves, so the goods can be sold right away.",
+  "Kho không dùng kệ": "No shelves in this warehouse",
+  "Nhập là bán được ngay": "Sellable as soon as received",
+  "Đã xếp kệ": "Shelved",
+  "Xếp kệ_cot": "Shelving",
+  "Còn {{soLuong}} sản phẩm chưa bán được cho tới khi xếp_one": "{{soLuong}} item can't be sold until it's shelved",
+  "Còn {{soLuong}} sản phẩm chưa bán được cho tới khi xếp_other": "{{soLuong}} items can't be sold until they're shelved",
+  "({{soLo}} lô) của phiếu chưa lên kệ ở {{tenKho}}: hàng đang giữ, chưa bán được cho tới khi xếp._one": "({{soLo}} lot) from this note: not on a shelf at {{tenKho}} yet, on hold and can't be sold until shelved.",
+  "({{soLo}} lô) của phiếu chưa lên kệ ở {{tenKho}}: hàng đang giữ, chưa bán được cho tới khi xếp._other": "({{soLo}} lots) from this note: not on a shelf at {{tenKho}} yet, on hold and can't be sold until shelved.",
+  "Mở Hàng chưa có kệ": "Open Unshelved goods",
+  "của phiếu còn đang giữ nhưng sổ kệ hoặc tồn lô đã được sửa ở nơi khác. Kiểm hàng trên kệ rồi bấm Xác nhận đã cất để nhả phần giữ.": "from this note are still on hold, but the shelf records or lot stock were changed elsewhere. Check the goods on the shelf, then click Mark as put back to release the hold."
 }
