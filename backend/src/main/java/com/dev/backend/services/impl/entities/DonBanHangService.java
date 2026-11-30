@@ -267,15 +267,47 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         super(repository);
     }
 
-    /** Trường lọc ảo tuKhoa (ô tìm toàn hệ thống, ô tìm trang Đơn bán): tách ra, phần còn lại lọc như cũ. */
+    /**
+     * Trường lọc ảo "đơn bán tại quầy" (ô Kênh = POS ở trang Đơn bán). Đơn POS không gắn kênh bán hàng, nhận ra bằng
+     * việc có thanh toán tại quầy (pos_payment), cùng cách Tổng quan và Kế toán đang dùng.
+     */
+    static final String TRUONG_TAI_QUAY = "laDonTaiQuay";
+
+    /**
+     * Trường lọc ảo tuKhoa (ô tìm toàn hệ thống, ô tìm trang Đơn bán) và laDonTaiQuay: tách ra, phần còn lại lọc như cũ.
+     */
     @Override
     protected Specification<DonBanHang> createSpecification(List<FilterCriteria> filters) {
-        TuKhoaTimKiem.Tach tach = TuKhoaTimKiem.tach(filters);
-        if (!tach.coTruong()) {
-            return super.createSpecification(filters);
+        Boolean taiQuay = null;
+        if (filters != null && filters.stream().anyMatch(f -> f != null && TRUONG_TAI_QUAY.equals(f.getFieldName()))) {
+            List<FilterCriteria> khac = new ArrayList<>();
+            for (FilterCriteria f : filters) {
+                if (f != null && TRUONG_TAI_QUAY.equals(f.getFieldName())) {
+                    taiQuay = f.getValue() == null || Boolean.parseBoolean(String.valueOf(f.getValue()));
+                } else {
+                    khac.add(f);
+                }
+            }
+            filters = khac;
         }
-        Specification<DonBanHang> conLai = super.createSpecification(tach.conLai());
-        return tach.tuKhoa() == null ? conLai : conLai.and(theoTuKhoa(tach.tuKhoa(), tach.chinhXac()));
+        TuKhoaTimKiem.Tach tach = TuKhoaTimKiem.tach(filters);
+        Specification<DonBanHang> spec = !tach.coTruong()
+                ? super.createSpecification(filters)
+                : super.createSpecification(tach.conLai());
+        if (tach.coTruong() && tach.tuKhoa() != null) {
+            spec = spec.and(theoTuKhoa(tach.tuKhoa(), tach.chinhXac()));
+        }
+        return taiQuay == null ? spec : spec.and(theoTaiQuay(taiQuay));
+    }
+
+    /** Đơn có (hoặc không có) thanh toán tại quầy. Dùng EXISTS để một đơn nhiều lần thanh toán không bị nhân dòng. */
+    static Specification<DonBanHang> theoTaiQuay(boolean taiQuay) {
+        return (root, query, cb) -> {
+            jakarta.persistence.criteria.Subquery<Long> tt = query.subquery(Long.class);
+            Root<PosPayment> pp = tt.from(PosPayment.class);
+            tt.select(pp.get("id")).where(cb.equal(pp.get("donBanHangId"), root.get("id")));
+            return taiQuay ? cb.exists(tt) : cb.not(cb.exists(tt));
+        };
     }
 
     /**
