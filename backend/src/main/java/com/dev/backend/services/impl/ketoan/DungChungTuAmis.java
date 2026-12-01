@@ -86,6 +86,11 @@ public final class DungChungTuAmis {
             "SAN_SHOPIFY", "Kênh bán Shopify (website)");
     static final String MA_KHACH_LE = KhachHang.MA_KHACH_LE;
     static final String TEN_KHACH_LE = "Khách lẻ";
+    /**
+     * Khách gom ghi "Cá nhân": khách lẻ tại quầy và người mua trên website Shopify. Shopify không thu hộ (tiền về qua chuyển
+     * khoản, COD, cổng thanh toán), nên khác ba sàn TMĐT là công ty thu hộ rồi trả lại cho cửa hàng.
+     */
+    static final Set<String> KHACH_NHOM_CA_NHAN = Set.of(MA_KHACH_LE, "SAN_SHOPIFY");
 
     /**
      * Số điện thoại / email giả do đồng bộ sàn (bản cũ) tạo cho khách thiếu thông tin: không gửi sang kế toán.
@@ -1219,7 +1224,7 @@ public final class DungChungTuAmis {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("Mã khách hàng", ma);
             r.put("Tên khách hàng", MA_KHACH_LE.equals(ma) ? TEN_KHACH_LE : TEN_KHACH_NHOM.get(ma));
-            r.put("Là tổ chức/cá nhân", MA_KHACH_LE.equals(ma) ? CA_NHAN : TO_CHUC);
+            r.put("Là tổ chức/cá nhân", KHACH_NHOM_CA_NHAN.contains(ma) ? CA_NHAN : TO_CHUC);
             dongKh.add(r);
         }
         if (!dongKh.isEmpty()) {

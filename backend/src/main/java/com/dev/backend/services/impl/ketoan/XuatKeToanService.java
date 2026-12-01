@@ -739,7 +739,8 @@ public class XuatKeToanService {
                 .append("của AMIS có lúc báo số dòng thành công sai: kiểm tra lại danh sách chứng từ trên AMIS.").append(n);
         sb.append("Danh mục: chọn phương thức nhập \"Cập nhật\" (mã đã có thì sửa theo tệp, mã mới thì thêm).").append(n);
         sb.append("Khách hàng: đơn sàn ghi theo mã sàn (SAN_LAZADA, SAN_SHOPEE, SAN_TIKTOK, SAN_SHOPIFY), đơn tại quầy ghi").append(n)
-                .append("khách lẻ KHLE; đơn bán thường giữ mã khách riêng. Công nợ đơn sàn theo dõi theo sàn.").append(n);
+                .append("khách lẻ KHLE; đơn bán thường giữ mã khách riêng. Công nợ đơn sàn theo dõi theo kênh; SAN_SHOPIFY").append(n)
+                .append("là khách gom người mua lẻ trên website nên ghi Cá nhân, ba sàn TMĐT ghi Tổ chức.").append(n);
         sb.append("Tài khoản ").append(lo.cauHinh().getTkNganHang()).append(" (bán tại quầy trả QR payOS): AMIS bắt buộc tài khoản ngân hàng, số").append(n)
                 .append("tài khoản ở cột Nộp vào TK phải đã khai báo ở Danh mục › Tài khoản ngân hàng trên AMIS. Hoàn tiền chuyển").append(n)
                 .append("khoản cho khách trả hàng ghi giảm trừ công nợ; kế toán lập chứng từ chi tiền gửi riêng.").append(n);
