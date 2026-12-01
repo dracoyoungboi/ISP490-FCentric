@@ -65,6 +65,11 @@ class DonBanHangTaiChinhRbacTest {
                 mock(com.dev.backend.mapper.ChiTietDonBanHangMapper.class));
         ReflectionTestUtils.setField(service, "phieuXuatKhoMapper",
                 mock(com.dev.backend.mapper.PhieuXuatKhoMapper.class));
+        var ctTraMock = mock(com.dev.backend.repository.ChiTietPhieuTraHangRepository.class);
+        when(ctTraMock.daTraTheoDong(99)).thenReturn(List.of());
+        ReflectionTestUtils.setField(service, "chiTietPhieuTraHangRepository", ctTraMock);
+        ReflectionTestUtils.setField(service, "traHangTaiQuayService",
+                mock(com.dev.backend.services.impl.trahang.TraHangTaiQuayService.class));
 
         TaiChinhDonSanDto taiChinh = TaiChinhDonSanDto.builder()
                 .kenh("SHOPEE")
