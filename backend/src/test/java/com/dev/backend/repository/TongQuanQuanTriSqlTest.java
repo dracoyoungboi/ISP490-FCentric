@@ -16,6 +16,9 @@ class TongQuanQuanTriSqlTest {
         assertTrue(ty.contains("d.tien_thue_gtgt") && ty.contains("d.phi_van_chuyen"));
         String sql = new TongQuanQuanTriRepositoryProbe().cteSuKien();
         assertTrue(sql.contains("d.tong_cong - COALESCE(d.phi_van_chuyen, 0)"), "tiền hàng bỏ phí vận chuyển");
+        assertTrue(sql.contains("CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc")
+                && sql.contains("'SHOPEE'") && sql.contains("'TIKTOK'") && sql.contains("'LAZADA'"),
+                "đơn 3 sàn TMĐT giữ nguyên tong_cong thực nhận, không trừ trùng phi_van_chuyen");
         assertTrue(sql.contains("don.gross - don.vat AS dt"), "doanh thu bỏ thuế GTGT");
         assertTrue(sql.contains("d.trang_thai IN (3, 5, 6)"), "đơn bị hoàn vẫn là doanh thu ở ngày xuất");
         assertTrue(sql.contains("d.trang_thai = 6"), "phần hoàn trừ riêng");

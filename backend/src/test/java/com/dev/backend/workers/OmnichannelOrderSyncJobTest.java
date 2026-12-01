@@ -929,4 +929,142 @@ class OmnichannelOrderSyncJobTest {
         assertEquals(kho2, draftTt.getKhoXuat());
         assertTrue(draftTt.getGhiChu().contains("[KHO SÀN: TT_WH_2]"));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Shopee escrow: lưu tiền hàng niêm yết 120k, phí VC người mua 0, thực nhận 86.904, bảo toàn COD 100k và không bị ghi đè ngược")
+    void processSingleShopeeOrder_escrowChuanHoaTienHangVaThucNhan() throws Exception {
+        var kenh = KenhBanHang.builder().id(8).maKenh("SHOPEE_OFFICIAL").tenKenh("Shopee").build();
+        var order = com.dev.backend.dto.response.customize.ShopeeOrderDto.builder()
+                .orderSn("261120S3WBWNQG")
+                .orderStatus("COMPLETED")
+                .paymentMethod("CASH_ON_DELIVERY")
+                .totalAmount(100000.0)
+                .actualShippingFee(16500.0)
+                .itemList(List.of(
+                        com.dev.backend.dto.response.customize.ShopeeOrderDto.ShopeeOrderItemDto.builder()
+                                .itemId(111L)
+                                .modelSku("SKU-POLO")
+                                .modelOriginalPrice(120000.0)
+                                .modelDiscountedPrice(120000.0)
+                                .modelQuantityPurchased(1)
+                                .build()
+                ))
+                .build();
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var escrowResp = mapper.createObjectNode();
+        escrowResp.put("buyer_total_amount", 100000.0);
+        var income = escrowResp.putObject("order_income");
+        income.put("order_original_price", 120000.0)
+                .put("buyer_paid_shipping_fee", 0.0)
+                .put("actual_shipping_fee", 16500.0)
+                .put("shopee_shipping_rebate", 16500.0)
+                .put("commission_fee", 19800.0)
+                .put("service_fee", 3000.0)
+                .put("seller_transaction_fee", 7200.0)
+                .put("auto_topup_fee", 1296.0)
+                .put("withholding_vat_tax", 1200.0)
+                .put("withholding_pit_tax", 600.0)
+                .put("escrow_amount", 86904.0);
+
+        when(donBanHangRepository.findBySoDonHang("SHP-261120S3WBWNQG")).thenReturn(Optional.empty());
+        when(donBanHangRepository.save(any(DonBanHang.class))).thenAnswer(inv -> {
+            DonBanHang d = inv.getArgument(0);
+            if (d.getId() == null) d.setId(901);
+            return d;
+        });
+
+        assertTrue(job.processSingleShopeeOrder(order, kenh, escrowResp));
+
+        var captor = org.mockito.ArgumentCaptor.forClass(DonBanHang.class);
+        verify(donBanHangRepository).save(captor.capture());
+        DonBanHang saved = captor.getValue();
+        assertEquals(0, new BigDecimal("120000").compareTo(saved.getTienHang()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(saved.getPhiVanChuyen()));
+        assertEquals(0, new BigDecimal("86904").compareTo(saved.getTongCong()));
+        assertTrue(saved.getGhiChu().contains("[COD: 100000]"));
+
+        var taiChinh = com.dev.backend.utils.TaiChinhDonSanHelper.extract(saved.getGhiChu()).orElseThrow();
+        assertEquals(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN,
+                taiChinh.getTrangThaiQuyetToan());
+        assertEquals(0, new BigDecimal("86904").compareTo(taiChinh.getDoanhThuThucNhan()));
+
+        // Chạy lại với lượt không có escrow (tạm tính) -> không được ghi đè ngược DA_QUYET_TOAN
+        when(donBanHangRepository.findBySoDonHang("SHP-261120S3WBWNQG")).thenReturn(Optional.of(saved));
+        job.processSingleShopeeOrder(order, kenh, null);
+        assertEquals(0, new BigDecimal("86904").compareTo(saved.getTongCong()));
+        assertTrue(com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToan(saved.getGhiChu()));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TikTok & Lazada: tiền hàng lấy theo giá niêm yết, không trừ ngược tổng tiền trừ phí vận chuyển")
+    void tiktokVaLazada_tienHangNiemYetChuan() throws Exception {
+        var ttKenh = KenhBanHang.builder().id(9).maKenh("TIKTOK").tenKenh("TikTok Shop").build();
+        var ttOrder = new com.dev.backend.dto.response.customize.TikTokOrderDto();
+        ttOrder.setId("TT-555");
+        ttOrder.setStatus("AWAITING_SHIPMENT");
+        ttOrder.setPayment(com.dev.backend.dto.response.customize.TikTokPaymentDto.builder()
+                .originalTotalProductPrice("250000")
+                .sellerDiscount("20000")
+                .shippingFee("15000")
+                .totalAmount("245000")
+                .build());
+        when(donBanHangRepository.findBySoDonHang("TTS-TT-555")).thenReturn(Optional.empty());
+        when(donBanHangRepository.save(any(DonBanHang.class))).thenAnswer(inv -> {
+            DonBanHang d = inv.getArgument(0);
+            if (d.getId() == null) d.setId(902);
+            return d;
+        });
+
+        assertTrue(job.processSingleTikTokOrder(ttOrder, ttKenh));
+        var ttCaptor = org.mockito.ArgumentCaptor.forClass(DonBanHang.class);
+        verify(donBanHangRepository, org.mockito.Mockito.atLeastOnce()).save(ttCaptor.capture());
+        DonBanHang savedTt = ttCaptor.getValue();
+        assertEquals(0, new BigDecimal("250000").compareTo(savedTt.getTienHang()));
+        assertEquals(0, new BigDecimal("15000").compareTo(savedTt.getPhiVanChuyen()));
+        assertEquals(0, new BigDecimal("230000").compareTo(savedTt.getTongCong()));
+
+        // Lazada case
+        var lzdKenh = KenhBanHang.builder().id(10).maKenh("LAZADA").tenKenh("Lazada").build();
+        var lzdClientMock = mock(com.dev.backend.services.lazada.LazadaClient.class);
+        job.setLazadaClient(lzdClientMock);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var lzdOrder = mapper.createObjectNode();
+        lzdOrder.put("order_id", "777");
+        lzdOrder.put("order_number", "777");
+        lzdOrder.put("price", "180000");
+        lzdOrder.put("voucher_seller", "20000");
+        lzdOrder.put("shipping_fee", "15000");
+        lzdOrder.put("payment_method", "COD");
+        lzdOrder.putArray("statuses").add("pending");
+
+        var lzdItems = mapper.createObjectNode().put("code", "0");
+        lzdItems.putArray("data").addObject()
+                .put("seller_sku", "SKU-LZD")
+                .put("name", "Áo thun LZD")
+                .put("item_price", "200000")
+                .put("paid_price", "180000")
+                .put("quantity", "1");
+        when(lzdClientMock.getOrderItems(anyString(), anyString(), anyString(), eq("777"))).thenReturn(lzdItems);
+        var btLzd = com.dev.backend.entities.BienTheSanPham.builder().id(701).maSku("SKU-LZD").giaBan(new BigDecimal("200000")).build();
+        when(bienTheSanPhamRepository.findByMaSkuIgnoreCase("SKU-LZD")).thenReturn(Optional.of(btLzd));
+        when(donBanHangRepository.findBySoDonHang("LZD-777")).thenReturn(Optional.empty());
+
+        assertTrue(job.processSingleLazadaOrder(lzdOrder, lzdKenh, "ak", "as", "at"));
+        var lzdCaptor = org.mockito.ArgumentCaptor.forClass(DonBanHang.class);
+        verify(donBanHangRepository, org.mockito.Mockito.atLeastOnce()).save(lzdCaptor.capture());
+        DonBanHang savedLzd = lzdCaptor.getAllValues().stream()
+                .filter(d -> "LZD-777".equals(d.getSoDonHang()))
+                .reduce((a, b) -> b).orElseThrow();
+        assertEquals(0, new BigDecimal("200000").compareTo(savedLzd.getTienHang()));
+        assertEquals(0, new BigDecimal("15000").compareTo(savedLzd.getPhiVanChuyen()));
+        assertEquals(0, new BigDecimal("180000").compareTo(savedLzd.getTongCong()));
+        assertTrue(savedLzd.getGhiChu().contains("[COD: 195000]"));
+        assertTrue(savedLzd.getGhiChu().contains("[TAI_CHINH_SAN:"));
+
+        var ctCaptor = org.mockito.ArgumentCaptor.forClass(com.dev.backend.entities.ChiTietDonBanHang.class);
+        verify(chiTietDonBanHangRepository).save(ctCaptor.capture());
+        assertEquals(0, new BigDecimal("200000").compareTo(ctCaptor.getValue().getDonGia()));
+        assertEquals(0, new BigDecimal("20000").compareTo(ctCaptor.getValue().getTienGiamGia()));
+    }
 }
