@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Undo2 } from "lucide-react";
 import AnhBienThe from "@/components/chung-tu/AnhBienThe";
 import DongNhomSanPham from "@/components/chung-tu/DongNhomSanPham";
 import KhongKetQua from "@/components/chung-tu/KhongKetQua";
@@ -38,6 +38,19 @@ function NhanThieuTaiKho({ d }) {
     <span className="mt-1 flex items-center gap-1 text-xs font-semibold leading-4 text-amber-700 dark:text-amber-400">
       <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
       {t("Thiếu {{so}} tại kho", { so: soVN(d.thieuTaiKho) })}
+    </span>
+  );
+}
+
+/** Số khách đã trả lại của dòng (`d.daTra`, chi tiết đơn bán có phiếu trả): dòng nhỏ "↶ Đã trả n" dưới số lượng mua. */
+function NhanDaTra({ so }) {
+  if (!(so > 0)) return null;
+  return (
+    <span className="mt-0.5 flex items-center justify-end gap-1 whitespace-nowrap text-xs font-medium leading-4 text-bo-tt-dong-chu">
+      <Undo2 className="size-3 shrink-0" aria-hidden="true" />
+      {/* Khối hẹp: chỉ biểu tượng + số để cột SL không ép tên sản phẩm; chữ vẫn đọc được bằng trình đọc màn hình */}
+      <span className="@max-2xl/khoi:sr-only">{t("Đã trả")}</span>
+      {soVN(so)}
     </span>
   );
 }
@@ -133,7 +146,10 @@ export default function BangHangBan({ bang, tenChungTu = t("đơn bán hàng"), 
                         </span>
                       </td>
                       <td className={cn(O, "whitespace-nowrap text-right", AN_DIEN_THOAI)}>{formatCurrency(d.donGia)}</td>
-                      <td className={cn(O, "text-right")}>{soVN(d.soLuong)}</td>
+                      <td className={cn(O, "text-right")}>
+                        {soVN(d.soLuong)}
+                        <NhanDaTra so={d.daTra} />
+                      </td>
                       <td className={cn(O, O_CUOI, "whitespace-nowrap text-right font-semibold")}>{formatCurrency(d.thanhTien)}</td>
                     </tr>
                   </tbody>
@@ -152,7 +168,10 @@ export default function BangHangBan({ bang, tenChungTu = t("đơn bán hàng"), 
                     tomTat={n.tomTat}
                   >
                     <td className={cn(O, "whitespace-nowrap text-right text-bo-muted", AN_DIEN_THOAI)}>{donGiaNhom(n.dong)}</td>
-                    <td className={cn(O, "text-right font-semibold")}>{soVN(n.tong.soLuong)}</td>
+                    <td className={cn(O, "text-right font-semibold")}>
+                      {soVN(n.tong.soLuong)}
+                      <NhanDaTra so={n.dong.reduce((s, d) => s + (d.daTra || 0), 0)} />
+                    </td>
                     <td className={cn(O, O_CUOI, "whitespace-nowrap text-right font-semibold")}>{formatCurrency(n.tong.thanhTien)}</td>
                   </DongNhomSanPham>
                   {n.mo
@@ -168,7 +187,10 @@ export default function BangHangBan({ bang, tenChungTu = t("đơn bán hàng"), 
                           <NhanThieuTaiKho d={d} />
                         </td>
                         <td className={cn(O, "whitespace-nowrap text-right", AN_DIEN_THOAI)}>{formatCurrency(d.donGia)}</td>
-                        <td className={cn(O, "text-right")}>{soVN(d.soLuong)}</td>
+                        <td className={cn(O, "text-right")}>
+                        {soVN(d.soLuong)}
+                        <NhanDaTra so={d.daTra} />
+                      </td>
                         <td className={cn(O, O_CUOI, "whitespace-nowrap text-right")}>{formatCurrency(d.thanhTien)}</td>
                       </tr>
                     ))

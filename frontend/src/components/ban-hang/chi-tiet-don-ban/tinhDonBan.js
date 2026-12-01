@@ -208,10 +208,31 @@ export function dongHangBan(chiTiet, thieuTheoBienThe = null) {
       // Số còn thiếu của biến thể tại kho xuất (dải cảnh báo thiếu hàng); 0 khi đủ hoặc không có dữ liệu
       thieuTaiKho: (ct.bienTheSanPhamId != null && thieuTheoBienThe?.get(Number(ct.bienTheSanPhamId))) || 0,
       soLuong,
+      // Số khách đã trả lại qua các phiếu trả (máy chủ điền ở chi tiết đơn); 0 khi chưa trả
+      daTra: ct.soLuongDaTra != null ? docSo(ct.soLuongDaTra) : 0,
       donGia,
       thanhTien: ct.thanhTien != null ? docSo(ct.thanhTien) : soLuong * donGia,
     };
   });
+}
+
+/**
+ * Tóm tắt khách trả hàng của đơn (`ct`: DonBanHangDetailResponse): các phiếu trả (cũ trước), số đã trả trên tổng số
+ * mua, tiền đã hoàn. `null` khi đơn chưa có phiếu trả nào.
+ */
+export function traHangCuaDon(ct) {
+  const phieu = Array.isArray(ct?.phieuTraHangList) ? ct.phieuTraHangList.filter(Boolean) : [];
+  if (!phieu.length) return null;
+  const dong = Array.isArray(ct?.chiTiet) ? ct.chiTiet.filter(Boolean) : [];
+  const soLuongMua = dong.reduce((s, d) => s + docSo(d.soLuongDat), 0);
+  const soLuongTra = dong.reduce((s, d) => s + docSo(d.soLuongDaTra), 0);
+  return {
+    phieu,
+    soLuongMua,
+    soLuongTra,
+    traHet: soLuongMua > 0 && soLuongTra >= soLuongMua,
+    daHoan: phieu.reduce((s, p) => s + docSo(p.tongTienHoan), 0),
+  };
 }
 
 // Câu hệ thống tự ghi vào ghi chú phiếu xuất (NhatHangServiceImpl, PhieuXuatKhoService.taoLaiPhieuXuat), có thể nối

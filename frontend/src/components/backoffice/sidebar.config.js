@@ -205,6 +205,8 @@ export const SIDEBAR_MENU = [
     // Nhân viên bán hàng chỉ thấy mục Chuyển kệ nội bộ, nhân viên mua hàng chỉ thấy Phiếu nhập kho (chỉ xem): các mục
     // khác ghi rõ VAI_TRO_KHO
     roles: [...new Set([...VAI_TRO_CHUYEN_KE, ...VAI_TRO_XEM_PHIEU_NHAP])],
+    // Thứ tự theo luồng hàng: nhập → xuất (3 bước) → chuyển kho → hàng vào kho chưa có kệ → chuyển kệ → kiểm kê;
+    // dưới đường kẻ là thiết lập (kho rồi tới kệ trong kho)
     children: [
       { label: t("Phiếu nhập kho"), to: "/goods-receipts", nhom: CHUNG_TU, roles: VAI_TRO_XEM_PHIEU_NHAP },
       // Xuất kho theo Pick List (FO-045–047): Đơn chờ nhặt hàng → Pick List → Phiếu xuất kho
@@ -221,7 +223,9 @@ export const SIDEBAR_MENU = [
           !path.startsWith("/goods-issues/pick-lists"),
       },
       { label: t("Chuyển kho nội bộ"), to: "/transfer-tickets", nhom: CHUNG_TU, roles: VAI_TRO_KHO },
-      { label: t("Kiểm kê"), to: "/stock-take", nhom: CHUNG_TU, roles: VAI_TRO_KHO },
+      // Lô đã vào kho mà chưa ghi ở kệ nào (nhận chuyển kho, khách trả…); badge: số lô ở kho làm việc
+      // (BackofficeSidebar đọc từ components/kiem-ke/soHangChuaCoKe). Là việc cần làm nên đứng trên đường kẻ
+      { label: t("Hàng chưa có kệ"), to: "/warehouse/unshelved", nhom: CHUNG_TU, roles: VAI_TRO_KHO, badge: "hangChuaCoKe" },
       // UC-7.4 Scan-to-Move; /warehouse/bin-moves/history (Lịch sử chuyển kệ) thuộc mục này
       {
         label: t("Chuyển kệ nội bộ"),
@@ -230,6 +234,7 @@ export const SIDEBAR_MENU = [
         roles: VAI_TRO_CHUYEN_KE,
         match: (path) => path.startsWith("/warehouse/bin-moves"),
       },
+      { label: t("Kiểm kê"), to: "/stock-take", nhom: CHUNG_TU, roles: VAI_TRO_KHO },
       {
         label: t("Danh sách kho"),
         to: "/warehouse",
@@ -240,9 +245,6 @@ export const SIDEBAR_MENU = [
       },
       // FO-094: khu vực, vị trí kệ và mặt bằng kho
       { label: t("Vị trí kệ"), to: "/warehouse/locations", nhom: DU_LIEU, roles: VAI_TRO_KHO },
-      // Lô đã vào kho mà chưa ghi ở kệ nào (nhận chuyển kho, khách trả…); badge: số lô ở kho làm việc
-      // (BackofficeSidebar đọc từ components/kiem-ke/soHangChuaCoKe)
-      { label: t("Hàng chưa có kệ"), to: "/warehouse/unshelved", nhom: DU_LIEU, roles: VAI_TRO_KHO, badge: "hangChuaCoKe" },
     ],
   },
 

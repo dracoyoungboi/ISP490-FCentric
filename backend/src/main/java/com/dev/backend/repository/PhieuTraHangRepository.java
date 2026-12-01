@@ -17,6 +17,9 @@ public interface PhieuTraHangRepository extends JpaRepository<PhieuTraHang, Inte
 
     Optional<PhieuTraHang> findBySoPhieu(String soPhieu);
 
+    /** Phiếu trả tại quầy đã lập phiếu nhập kho này (phiếu nhập khách trả PN-RET của quầy). */
+    Optional<PhieuTraHang> findFirstByPhieuNhapKhoIdOrderByIdAsc(Integer phieuNhapKhoId);
+
     /** Số đuôi lớn nhất của tiền tố RET-YYYYMMDD- (null = chưa có phiếu nào trong ngày). */
     @Query(value = """
         SELECT MAX(CAST(SUBSTRING(so_phieu, CHAR_LENGTH(:tienTo) + 1) AS UNSIGNED))

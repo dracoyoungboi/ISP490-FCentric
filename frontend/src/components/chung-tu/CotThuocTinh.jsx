@@ -83,7 +83,8 @@ const THE_BAM =
   "transition-colors hover:border-slate-300 hover:bg-bo-surface-subtle focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-bo-primary";
 
 /**
- * Nhóm "Chứng từ liên quan": mỗi mục một thẻ `{ loai, ma, to | onClick, trangThai, quyTrinh, nhomTrangThai }`.
+ * Nhóm "Chứng từ liên quan": mỗi mục một thẻ `{ loai, ma, to | onClick, trangThai, quyTrinh, nhomTrangThai, phai }`.
+ * `phai`: chữ bên phải thay cho thẻ trạng thái (vd. số tiền đã hoàn của phiếu trả hàng).
  * `to` → liên kết trong ứng dụng (kèm `onClick` thì chạy trước khi chuyển trang, vd. đổi kho làm việc), chỉ `onClick` → nút,
  * không có cả hai → chỉ hiện. Có `trangThai` thì hiện thẻ trạng thái
  * (StatusBadge, truyền `quyTrinh` của loại chứng từ đó), không thì mũi tên. Danh sách rỗng: không vẽ gì.
@@ -103,7 +104,9 @@ export function ChungTuLienQuan({ ds, nhan = t("Chứng từ liên quan"), rong 
                 <span className="block text-xs leading-4 text-bo-muted">{m.loai}</span>
                 <span className="block truncate font-semibold tabular-nums text-bo-foreground">{coGiaTri(m.ma) ? m.ma : "—"}</span>
               </span>
-              {m.trangThai ? (
+              {m.phai ? (
+                <span className="shrink-0 whitespace-nowrap text-right font-semibold tabular-nums text-bo-foreground">{m.phai}</span>
+              ) : m.trangThai ? (
                 <StatusBadge label={m.trangThai} quyTrinh={m.quyTrinh} nhom={m.nhomTrangThai} />
               ) : m.to || m.onClick ? (
                 <ChevronRight className="size-4 shrink-0 text-bo-muted" aria-hidden="true" />

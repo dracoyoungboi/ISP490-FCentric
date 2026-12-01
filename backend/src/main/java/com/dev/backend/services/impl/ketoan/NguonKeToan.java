@@ -20,12 +20,14 @@ public final class NguonKeToan {
      * báo kế toán cách tách đơn trả kết hợp). thueSuatHoaDon: thuế suất in trên hóa đơn bán hàng (mức chung chụp lúc chốt
      * đơn khi bật in thuế, chụp lại theo ngày giao khi xuất đủ hàng), null = hóa đơn không in thuế. maKenh: mã kênh bán
      * (POS, SHOPIFY, LAZADA, SHOPEE…, null với đơn bán thường) — để gom khách sàn thành một mã khách khi xuất.
+     * daThanhToan: đơn ghi "đã thanh toán" trên F Centric — đơn bán thường không lưu cách thu nên vẫn xuất phải thu,
+     * kèm việc lập phiếu thu.
      */
     public record DonBan(int id, String soDon, Instant ngayGiaoHang, String maKhachHang, String tenKhachHang,
                          String diaChiKhachHang, String maKho, BigDecimal tienHang,
                          BigDecimal phiVanChuyen, BigDecimal tongCong, String phuongThucPos, boolean laShopify,
                          String maDonKenh, String tenKenh, String soPhieuXuat, BigDecimal tienMatDaThu,
-                         BigDecimal nganHangDaThu, BigDecimal thueSuatHoaDon, String maKenh) {
+                         BigDecimal nganHangDaThu, BigDecimal thueSuatHoaDon, String maKenh, boolean daThanhToan) {
 
         public DonBan(int id, String soDon, Instant ngayGiaoHang, String maKhachHang, String tenKhachHang,
                       String diaChiKhachHang, String maKho, BigDecimal tienHang,
@@ -33,7 +35,7 @@ public final class NguonKeToan {
                       String maDonKenh, String tenKenh, String soPhieuXuat) {
             this(id, soDon, ngayGiaoHang, maKhachHang, tenKhachHang, diaChiKhachHang, maKho, tienHang,
                     phiVanChuyen, tongCong, phuongThucPos, laShopify, maDonKenh, tenKenh, soPhieuXuat, null, null, null,
-                    null);
+                    null, false);
         }
     }
 
@@ -147,5 +149,29 @@ public final class NguonKeToan {
     public record BienDongKho(String nhom, String loaiThamChieu, Integer idThamChieu, String soChungTu, String maKho,
                               int soDong, BigDecimal tang, BigDecimal giam, Instant ngay, String ghiChu,
                               String phuongAn, String soBienBan, String soPhieuChuyen, Integer idDon) {
+    }
+
+    /** Tồn F Centric của một mã hàng ở một kho tại một thời điểm (cộng các lô). */
+    public record TonMa(String maKho, String maSku, BigDecimal soLuong) {
+    }
+
+    /**
+     * Chỗ sổ kho đứt chuỗi của một lô ở một kho: "số trước" của một dòng sổ khác "số sau" của dòng liền trước (ngay =
+     * lúc của dòng sau, ngayTruoc = lúc của dòng trước), hoặc "số sau" của dòng cuối khác tồn hiện tại (ngay null, soTruoc =
+     * tồn hiện tại). Tồn đã đổi mà không ghi sổ: lô xuất (tính theo sổ) lệch tồn F Centric đúng phần chênh.
+     */
+    public record SoKhoDut(String maKho, String maSku, int loHangId, Instant ngayTruoc, BigDecimal sauDongTruoc,
+                           Instant ngay, BigDecimal soTruoc, String loaiThamChieu, Integer idThamChieu) {
+        public BigDecimal chenh() {
+            return soTruoc.subtract(sauDongTruoc);
+        }
+    }
+
+    /** Lô xuất còn hiệu lực (không kéo cột tệp). */
+    public record LoHieuLuc(int id, String soLo, String maBam) {
+    }
+
+    /** Chứng từ đã mở khóa của một lô: số chứng từ đã giao nằm trong tệp lô nhưng kế toán đã xóa trên AMIS. */
+    public record ChungTuMoKhoa(int loId, String loai, String soChungTu) {
     }
 }

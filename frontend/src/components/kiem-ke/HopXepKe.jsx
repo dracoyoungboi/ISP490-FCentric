@@ -211,9 +211,11 @@ export default function HopXepKe({ mo, dsLo, khoId, dangChay, loi, lanTaiKe = 0,
       rong
       tieuDe={motLo ? t("Xếp lô {{maLo}} lên kệ", { maLo: motLo.maLo }) : t("Xếp {{soLo}} lô lên một kệ", { count: dsLo.length, soLo: soVN(dsLo.length) })}
       moTa={
-        motLo
+        (motLo
           ? t("{{tenSp}} · xếp được {{toiDaMotLo}}/{{chuaCoKe}} sản phẩm chưa có kệ{{dangGiu}}. Chỉ ghi sổ kệ, tồn kho không đổi.", { count: Number(motLo.chuaCoKe) || 0, tenSp: motLo.sanPham?.tenSanPham ?? "", toiDaMotLo: soVN(toiDaMotLo), chuaCoKe: soVN(motLo.chuaCoKe), dangGiu: Number(motLo.dangGiuNhat) > 0 ? t(" ({{dangGiuNhat}} đang chờ nhặt)", { dangGiuNhat: soVN(motLo.dangGiuNhat) }) : "" })
-          : t("{{tongNhieuLo}} sản phẩm, xếp hết phần chưa có kệ của từng lô. Chỉ ghi sổ kệ, tồn kho không đổi.", { count: tongNhieuLo, tongNhieuLo: soVN(tongNhieuLo) })
+          : t("{{tongNhieuLo}} sản phẩm, xếp hết phần chưa có kệ của từng lô. Chỉ ghi sổ kệ, tồn kho không đổi.", { count: tongNhieuLo, tongNhieuLo: soVN(tongNhieuLo) }))
+        // Hàng chờ hoàn kệ (khách trả, đơn hủy sau khi nhặt) đang bị giữ: xếp xong thì bán lại được
+        + (dsLo.some((h) => Number(h.choHoanKe) > 0) ? ` ${t("Hàng chờ hoàn kệ bán lại được sau khi xếp.")}` : "")
       }
       nhanXacNhan={t("Xếp lên kệ")}
       iconXacNhan={PackageCheck}

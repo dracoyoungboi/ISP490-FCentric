@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import CotThuocTinh, {
   BangThuocTinh,
@@ -12,9 +12,11 @@ import { SO_PHIEU_XUAT_HIEN } from "@/config/bangChungTu";
 import { PICK_LIST_STATUS } from "@/constants/outbound";
 import { getPhieuXuatKhoStatus } from "@/constants/phieuXuatKho";
 import { WALKIN_CUSTOMER_CODE } from "@/services/posService";
-import { dsPhieuXuat, ghiChuKhiXuat, laDonSan, laDonTaiQuay, laGiaTriAnPii, laMaVanDonGiaShopee, lamSachGhiChuDonSan, phieuDaXuatCuoi, tenKenhCua } from "./tinhDonBan";
+import { dsPhieuXuat, ghiChuKhiXuat, laDonSan, laDonTaiQuay, laGiaTriAnPii, laMaVanDonGiaShopee, gioNgay, lamSachGhiChuDonSan, phieuDaXuatCuoi, tenKenhCua, traHangCuaDon } from "./tinhDonBan";
 import { coKhoiBangChung } from "./bangChungDon";
 import KhoiBangChungDongGoi from "./KhoiBangChungDongGoi";
+import HopPhieuTraDon from "./HopPhieuTraDon";
+import { formatCurrency } from "@/utils/formatters";
 import { t } from "@/i18n";
 
 const MO = "text-bo-muted";
@@ -22,7 +24,8 @@ const MO = "text-bo-muted";
 /**
  * Cột phải của Chi tiết đơn bán hàng: Khách hàng · Giao hàng (kho xuất; vận chuyển, mã vận đơn, ghi chú khi xuất tách từ
  * ghi chú của phiếu đã xuất) · Bằng chứng đóng gói (chỉ xem, từ bước đóng gói trở đi) · kênh bán (ID đơn trên sàn) ·
- * Người tạo, Ghi chú · Chứng từ liên quan (phiếu nhặt, các phiếu xuất — quá SO_PHIEU_XUAT_HIEN thì gom "Xem thêm").
+ * Người tạo, Ghi chú · Chứng từ liên quan (phiếu nhặt, các phiếu xuất — quá SO_PHIEU_XUAT_HIEN thì gom "Xem thêm"; các
+ * phiếu khách trả hàng kèm tiền đã hoàn, bấm mở hộp xem biên bản).
  *
  * - `ct`: DonBanHangDetailResponse. `laBan`, `laKho`: vai trò (tên khách là liên kết với bán hàng; phiếu nhặt, phiếu xuất
  *   mở màn kho với vai trò kho).
@@ -30,6 +33,9 @@ const MO = "text-bo-muted";
  */
 export default function ThuocTinhDonBan({ ct, laBan = false, laKho = false }) {
   const [xemHetPx, setXemHetPx] = useState(false);
+  const [phieuTraMo, setPhieuTraMo] = useState(null);
+  // Thẻ phiếu trả vừa bấm: đóng hộp thì trả tiêu điểm về thẻ đó
+  const theTraRef = useRef(null);
   const don = ct.donBanHang;
   const khach = don.khachHang;
   const laSan = laDonSan(don);
@@ -85,6 +91,16 @@ export default function ThuocTinhDonBan({ ct, laBan = false, laKho = false }) {
       to: laKho ? `/goods-issues/${p.id}` : `/goods-issues/${p.id}/view`,
       trangThai: getPhieuXuatKhoStatus(p.trangThai).label,
       quyTrinh: "phieuXuat",
+    })),
+    ...(traHangCuaDon(ct)?.phieu ?? []).map((p) => ({
+      khoa: `tra-${p.id}`,
+      loai: t("Phiếu trả · {{luc}}", { luc: gioNgay(p.ngayTao) }),
+      ma: p.soPhieu,
+      phai: `−${formatCurrency(p.tongTienHoan)}`,
+      onClick: (suKien) => {
+        theTraRef.current = suKien.currentTarget;
+        setPhieuTraMo(p);
+      },
     })),
   ];
   const nutXemThem =
@@ -210,6 +226,7 @@ export default function ThuocTinhDonBan({ ct, laBan = false, laKho = false }) {
       </NhomThuocTinh>
 
       <ChungTuLienQuan ds={lienQuan} chan={nutXemThem} />
+      <HopPhieuTraDon phieu={phieuTraMo} onDong={() => setPhieuTraMo(null)} coIn={laBan} traTieuDiemVe={theTraRef} />
     </CotThuocTinh>
   );
 }

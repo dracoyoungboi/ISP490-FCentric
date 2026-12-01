@@ -62,10 +62,18 @@ public final class KiemKeDto {
                        Instant ngayKiemDem, long phienBan, boolean phatSinh, List<Anh> anh, List<LanDem> lanTruoc) {
     }
 
-    /** noiDung theo ngôn ngữ request; noiDungGoc là câu tiếng Việt (giao diện nhận diện vướng mắc theo câu gốc). */
-    public record VanDe(String ma, String noiDung, String noiDungGoc) {
+    /**
+     * noiDung theo ngôn ngữ request; noiDungGoc là câu tiếng Việt. {@code loai}: PHIEU_NHAT · PHIEU_XUAT · QR_POS ·
+     * HOAN_KE · DON_DA_NHAT · CHUA_CO_KE (null với vướng mắc khác) — giao diện gắn nút gỡ theo loại;
+     * {@code thamChieuId}: id chứng từ khi vướng đúng một chứng từ (phiếu nhặt / phiếu xuất / đơn bán), null khi nhiều.
+     */
+    public record VanDe(String ma, String noiDung, String noiDungGoc, String loai, Integer thamChieuId) {
         public VanDe(String ma, String noiDung) {
-            this(ma, noiDung, null);
+            this(ma, noiDung, null, null, null);
+        }
+
+        public VanDe(String ma, String noiDung, String noiDungGoc) {
+            this(ma, noiDung, noiDungGoc, null, null);
         }
     }
 
@@ -128,7 +136,18 @@ public final class KiemKeDto {
      */
     public record HangChuaCoKe(Integer loHangId, String maLo, SanPham sanPham, BigDecimal tonLo, int trenKe,
                                int chuaCoKe, int dangGiuNhat, boolean dangKiemKe, GoiYKe keGoiY,
-                               List<KeLienQuan> keLienQuan, NguonNhap nguon, List<PhanChungTu> phanTheoChungTu) {
+                               List<KeLienQuan> keLienQuan, NguonNhap nguon, List<PhanChungTu> phanTheoChungTu,
+                               int choHoanKe, List<HoanKe> hoanKe) {
+    }
+
+    /**
+     * Một lệnh hoàn kệ còn chờ của lô (hàng đã nhặt mà đơn / phiếu chuyển bị hủy, đang ở khu đóng gói; hoặc hàng khách
+     * trả vừa nhập kho), chưa bán được tới khi xếp lên kệ. {@code lyDo}: DON_HUY · CHUYEN_KHO_HUY · KHACH_TRA.
+     * {@code soChungTu}: số đơn bán bị hủy (đơn hủy gần nhất trong phiếu nhặt có mã này), số phiếu chuyển kho hoặc số phiếu
+     * nhập khách trả; {@code chungTuId}: id đơn bán / phiếu chuyển / phiếu nhập tương ứng. Lệnh khách trả không có phiếu nhặt.
+     */
+    public record HoanKe(Integer lenhId, int soLuong, String lyDo, String soChungTu, Integer chungTuId, Integer phieuNhatId,
+                         String maPhieuNhat, Instant luc) {
     }
 
     /**
@@ -140,7 +159,7 @@ public final class KiemKeDto {
     }
 
     /**
-     * Kệ gợi ý cho phần chưa có kệ của lô. {@code lyDo}: KE_CUA_LO · DANG_CHUA_LO · CUNG_SKU · CUNG_MAU (hằng ở
+     * Kệ gợi ý cho phần chưa có kệ của lô. {@code lyDo}: KE_VUA_LAY (hàng chờ hoàn kệ: kệ vừa lấy hàng ra) · KE_CUA_LO · DANG_CHUA_LO · CUNG_SKU · CUNG_MAU (hằng ở
      * {@code GoiYKe}). {@code conCho}: số sản phẩm kệ còn nhận được, null = kệ không giới hạn sức chứa.
      */
     public record GoiYKe(Integer id, String ma, String lyDo, Integer conCho) {
@@ -162,8 +181,11 @@ public final class KiemKeDto {
                             String soPhieuChuyen, Instant ngay, String nguoiNhap) {
     }
 
-    /** Số lô và tổng sản phẩm chưa có kệ ở một kho (số đếm trên menu). */
-    public record DemChuaCoKe(int soLo, long soLuong) {
+    /**
+     * Số lô và tổng sản phẩm chưa có kệ ở một kho (số đếm trên menu), hoặc của một chứng từ. {@code soGiu}: trong số đó,
+     * hàng khách trả của phiếu nhập đang lọc còn giữ chờ xếp kệ (chưa bán được); 0 khi không lọc theo phiếu nhập.
+     */
+    public record DemChuaCoKe(int soLo, long soLuong, long soGiu) {
     }
 
     /** Kết quả xếp kệ của một lô trong lượt xếp nhiều lô: {@code loi} null khi đã xếp. */

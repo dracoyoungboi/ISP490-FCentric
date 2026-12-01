@@ -213,6 +213,11 @@ function matchFilter(order, filter) {
       return Array.isArray(value) ? value.map(Number).includes(don.trangThai) : don.trangThai === Number(value);
     case "kenhBanHang.id":
       return soSanh(filter.operation, don.kenhBanHang?.id, moiGiaTri(Number));
+    case "laDonTaiQuay": {
+      // Mock không có thanh toán tại quầy: coi đơn không gắn kênh hoặc kênh POS là đơn tại quầy
+      const taiQuay = !don.kenhBanHang || String(don.kenhBanHang.maKenh).toUpperCase() === "POS";
+      return taiQuay === (value === true || value === "true");
+    }
     case "kenhBanHang.maKenh":
       return soSanh(filter.operation, String(don.kenhBanHang?.maKenh ?? "").toUpperCase(), moiGiaTri((v) => String(v).toUpperCase()));
     case "khoXuat.id":

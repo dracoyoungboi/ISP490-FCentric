@@ -31,4 +31,6 @@ public class ChiTietDonBanHangDto implements Serializable {
     String maMauHex;
     String kichCo;
     String anh;
+    /** Số khách đã trả lại của dòng qua mọi phiếu trả (chỉ điền ở chi tiết đơn; null khi chưa trả). */
+    BigDecimal soLuongDaTra;
 }

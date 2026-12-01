@@ -48,7 +48,7 @@ public class KeToanNguonRepository {
     /** Cột của đơn bán (dùng chung cho đơn chưa xuất và đơn hoàn trả); đi kèm {@link #NOI_DON_BAN}. */
     private static final String COT_DON_BAN = """
             SELECT d.id, d.so_don_hang, d.ngay_giao_hang, d.tien_hang, d.phi_van_chuyen, d.tong_cong, d.thue_suat_gtgt,
-                   d.ma_don_hang_kenh, kb.ma_kenh, kb.ten_kenh,
+                   d.ma_don_hang_kenh, kb.ma_kenh, kb.ten_kenh, d.trang_thai_thanh_toan,
                    kh.ma_khach_hang, kh.ten_khach_hang, kh.dia_chi,
                    -- Đơn bán tại quầy (có pos_payment, luôn thu đủ tổng cộng): tiền mặt -> CASH (111), QR payOS
                    -- -> PAYOS (112), tiền mặt trả trước + QR -> KET_HOP (tạm 131, kèm cảnh báo cách tách).
@@ -102,18 +102,20 @@ public class KeToanNguonRepository {
     }
 
     /**
-     * Đơn đã giao kế toán (chứng từ bán đang khóa) rồi bị hoàn trả (trạng thái 6), có nhật ký hoàn trả trong [tu, den),
-     * chưa có chứng từ trả lại. Đơn hoàn trả trước 14/11/2026 không có nhật ký: vẫn ở danh sách "Phát sinh sau khi xuất".
+     * Đơn đã giao kế toán (chứng từ bán đang khóa) rồi bị hoàn trả (trạng thái 6), hoàn trả trước {@code den}, chưa có
+     * chứng từ trả lại. Lúc hoàn trả lấy theo nhật ký (từ 14/11/2026); đơn cũ hơn không có nhật ký thì lấy lúc cập nhật
+     * cuối của đơn (đơn đã hoàn trả không đổi nữa).
      */
     public List<NguonKeToan.DonHoan> donHoanChuaXuat(Instant tu, Instant den) {
-        String sql = COT_DON_BAN + ", h.ngay_hoan, cb.ma_khach AS ma_khach_ban" + NOI_DON_BAN + """
-                  JOIN (%s) h ON h.id_tham_chieu = d.id
+        String sql = COT_DON_BAN + ", COALESCE(h.ngay_hoan, d.ngay_cap_nhat) AS ngay_hoan, cb.ma_khach AS ma_khach_ban"
+                + NOI_DON_BAN + """
+                  LEFT JOIN (%s) h ON h.id_tham_chieu = d.id
                   JOIN chung_tu_xuat_ke_toan cb ON cb.khoa_hieu_luc = CONCAT('ban_hang:', d.id)
                   LEFT JOIN chung_tu_xuat_ke_toan c ON c.khoa_hieu_luc = CONCAT('tra_lai_don:', d.id)
                  WHERE d.trang_thai = 6
-                   AND h.ngay_hoan >= :tu AND h.ngay_hoan < :den
+                   AND COALESCE(h.ngay_hoan, d.ngay_cap_nhat) < :den
                    AND c.id IS NULL
-                 ORDER BY h.ngay_hoan, d.id
+                 ORDER BY COALESCE(h.ngay_hoan, d.ngay_cap_nhat), d.id
                 """.formatted(NHAT_KY_HOAN_TRA);
         return jdbc.query(sql, khoang(tu, den), (rs, i) -> new NguonKeToan.DonHoan(donBan(rs), instant(rs, "ngay_hoan"),
                 rs.getString("ma_khach_ban")));
@@ -141,7 +143,8 @@ public class KeToanNguonRepository {
                 so(rs, "tien_mat_da_thu"),
                 so(rs, "ngan_hang_da_thu"),
                 rs.getBigDecimal("thue_suat_gtgt"),
-                rs.getString("ma_kenh"));
+                rs.getString("ma_kenh"),
+                "da_thanh_toan".equals(rs.getString("trang_thai_thanh_toan")));
     }
 
     public List<NguonKeToan.DongBan> dongDonBan(Collection<Integer> donIds) {
@@ -561,16 +564,6 @@ public class KeToanNguonRepository {
         return kq == null ? BigDecimal.ZERO : kq;
     }
 
-    /** Tiền hoàn của phiếu trả hàng tại quầy lập trong [tu, den) chưa có chứng từ trả lại đang khóa. */
-    public BigDecimal tienHoanTraQuayChuaXuat(Instant tu, Instant den) {
-        BigDecimal kq = jdbc.queryForObject("""
-                SELECT COALESCE(SUM(p.tong_tien_hoan), 0) FROM phieu_tra_hang p
-                  LEFT JOIN chung_tu_xuat_ke_toan c ON c.khoa_hieu_luc = CONCAT('tra_lai_quay:', p.id)
-                 WHERE p.ngay_tao >= :tu AND p.ngay_tao < :den AND c.id IS NULL
-                """, khoang(tu, den), BigDecimal.class);
-        return kq == null ? BigDecimal.ZERO : kq;
-    }
-
     /**
      * Doanh thu đã giao kế toán (chứng từ còn khóa) có ngày hạch toán trong [tuNgay, denNgay]: chứng từ bán trừ chứng từ
      * hàng bán trả lại.
@@ -619,8 +612,8 @@ public class KeToanNguonRepository {
     }
 
     /**
-     * Đơn đã giao kế toán (còn khóa) nhưng giờ ở trạng thái Bị hoàn trả (6), không có nhật ký hoàn trả (hoàn trả trước
-     * 14/11/2026): kế toán lập Hàng bán trả lại tay. Đơn có nhật ký thì đã thành chứng từ trả lại (donHoanChuaXuat).
+     * Đơn đã giao kế toán (còn khóa) nhưng giờ ở trạng thái Bị hoàn trả (6) mà không biết lúc hoàn trả (không nhật ký,
+     * không lúc cập nhật): kế toán lập Hàng bán trả lại tay. Đơn còn lại đã thành chứng từ trả lại (donHoanChuaXuat).
      */
     public List<NguonKeToan.SauXuat> donDaXuatBiHoanTra() {
         String sql = """
@@ -628,7 +621,7 @@ public class KeToanNguonRepository {
                   FROM chung_tu_xuat_ke_toan c
                   JOIN lo_xuat_ke_toan l ON l.id = c.lo_xuat_id
                   JOIN don_ban_hang d ON d.id = c.id_nguon
-                 WHERE c.loai = 'ban_hang' AND c.trang_thai = 'da_xuat' AND d.trang_thai = 6
+                 WHERE c.loai = 'ban_hang' AND c.trang_thai = 'da_xuat' AND d.trang_thai = 6 AND d.ngay_cap_nhat IS NULL
                    AND NOT EXISTS (SELECT 1 FROM lich_su_thay_doi h
                                     WHERE h.loai_tham_chieu = 'don_ban_hang' AND h.id_tham_chieu = d.id
                                       AND h.hanh_dong = 'hoan_tra_don_ban')
@@ -638,10 +631,14 @@ public class KeToanNguonRepository {
                 rs.getString("so_lo")));
     }
 
-    /** Nhóm biến động kho tự dựng thành phiếu nhập / xuất kho khác (bảng nguồn là phiếu điều chỉnh, phiếu xuất, phiếu nhập). */
+    /**
+     * Biến động kho tự dựng thành phiếu nhập / xuất kho khác: mọi nhóm, miễn chứng từ gốc là phiếu điều chỉnh, phiếu xuất,
+     * phiếu nhập hoặc đợt kiểm kê kiểu cũ (ghi sổ thẳng theo đợt). Phiếu nhập hàng đạt của trả hàng tại quầy đã nằm trong
+     * chứng từ Hàng bán trả lại (kiêm phiếu nhập kho) nên bỏ.
+     */
     private static final String NHOM_TU_DONG = """
-            nhom IN ('kiem_ke', 'xuat_khac', 'nhap_khac', 'ghi_giam_chuyen_kho')
-            AND loai_tham_chieu IN ('phieu_dieu_chinh_kho', 'phieu_xuat_kho', 'phieu_nhap_kho')
+            nhom IS NOT NULL AND NOT tra_quay
+            AND loai_tham_chieu IN ('phieu_dieu_chinh_kho', 'phieu_xuat_kho', 'phieu_nhap_kho', 'kiem_ke')
             AND id_tham_chieu IS NOT NULL
             """;
 
@@ -663,11 +660,12 @@ public class KeToanNguonRepository {
                         WHEN k.ma_kho = 'KHO_TRANSIT' THEN NULL
                         WHEN l.loai_giao_dich = 'dieu_chinh' THEN 'kiem_ke'
                         WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat NOT IN ('ban_hang', 'chuyen_kho') THEN 'xuat_khac'
-                        -- Xuất bán của đơn đã hủy / hoàn trả mà chưa từng sang kế toán: không có chứng từ bán hàng
-                        WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat = 'ban_hang' AND l.loai_giao_dich = 'xuat_kho'
-                             AND dx.trang_thai IN (4, 6) AND cb.id IS NULL THEN 'xuat_ban_khong_doanh_thu'
                         WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat = 'ban_hang' AND l.loai_giao_dich = 'nhap_kho'
                              AND px.ngay_xuat < :moc THEN 'nhap_lai_ban_truoc_moc'
+                        -- Xuất bán (và nhập lại khi hủy phiếu xuất) của đơn đã hủy / hoàn trả mà chưa từng sang kế toán:
+                        -- không có chứng từ bán hàng, cả hai chiều thành phiếu kho khác
+                        WHEN l.loai_tham_chieu = 'phieu_xuat_kho' AND px.loai_xuat = 'ban_hang'
+                             AND dx.trang_thai IN (4, 6) AND cb.id IS NULL THEN 'xuat_ban_khong_doanh_thu'
                         WHEN l.loai_tham_chieu = 'phieu_nhap_kho' AND pn.don_mua_hang_id IS NULL AND pn.phieu_chuyen_kho_id IS NULL
                              AND pn.so_phieu_nhap LIKE 'PN-RET-%' THEN 'nhap_hang_hoan'
                         WHEN l.loai_tham_chieu = 'phieu_nhap_kho' AND pn.don_mua_hang_id IS NULL AND pn.phieu_chuyen_kho_id IS NULL THEN 'nhap_khac'
@@ -690,14 +688,11 @@ public class KeToanNguonRepository {
             """;
 
     /**
-     * Biến động kho trong [tu, den) mà lô kế toán không có chứng từ tương ứng, để kế toán lập tay trên AMIS (không thì tồn
-     * AMIS lệch dần và phiếu xuất sau bị báo xuất quá tồn): hàng của phiếu xuất bán trước ngày mốc nhập lại kho; hàng hoàn
-     * của đơn bán (PN-RET); phiếu xuất bán của đơn đã hủy / hoàn trả chưa từng sang kế toán; giao dịch khác. Kiểm kê, hao
-     * hụt chuyển kho, xuất khác, nhập khác và phiếu nhập của trả hàng tại quầy phát sinh từ {@code tuDong} trở đi đã thành
-     * chứng từ (khoKhacChuaXuat, phieuTraQuayChuaXuat) nên bỏ; trước {@code tuDong} (lô tạo trước khi có chức năng tự dựng)
-     * vẫn liệt kê như cũ.
+     * Biến động kho trong [tu, den) mà lô kế toán không dựng được chứng từ (không có chứng từ gốc nhận ra được), để kế toán
+     * xem tay. Biến động có chứng từ gốc đã thành phiếu kho khác (khoKhacChuaXuat), phiếu nhập của trả hàng tại quầy nằm
+     * trong chứng từ Hàng bán trả lại (phieuTraQuayChuaXuat) nên bỏ.
      */
-    public List<NguonKeToan.BienDongKho> bienDongKhoKhongCoChungTu(Instant tu, Instant den, Instant moc, Instant tuDong) {
+    public List<NguonKeToan.BienDongKho> bienDongKhoKhongCoChungTu(Instant tu, Instant den, Instant moc) {
         String sql = """
                 SELECT nhom, loai_tham_chieu, id_tham_chieu, ma_kho,
                        MAX(so_chung_tu) AS so_chung_tu, MAX(ghi_chu) AS ghi_chu, COUNT(*) AS so_dong,
@@ -706,12 +701,11 @@ public class KeToanNguonRepository {
                        SUM(GREATEST(chenh, 0)) AS tang, SUM(GREATEST(-chenh, 0)) AS giam, MIN(ngay_giao_dich) AS ngay
                   FROM (%s) x
                  WHERE nhom IS NOT NULL
-                   AND NOT (ngay_giao_dich >= :tuDong AND (tra_quay OR (%s)))
+                   AND NOT (tra_quay OR (%s))
                  GROUP BY nhom, loai_tham_chieu, id_tham_chieu, ma_kho
                  ORDER BY MIN(ngay_giao_dich), id_tham_chieu
                 """.formatted(DONG_BIEN_DONG, NHOM_TU_DONG);
-        MapSqlParameterSource thamSo = khoang(tu, den).addValue("moc", Timestamp.from(moc))
-                .addValue("tuDong", Timestamp.from(tuDong));
+        MapSqlParameterSource thamSo = khoang(tu, den).addValue("moc", Timestamp.from(moc));
         return jdbc.query(sql, thamSo, (rs, i) -> new NguonKeToan.BienDongKho(
                 rs.getString("nhom"),
                 rs.getString("loai_tham_chieu"),
@@ -755,7 +749,8 @@ public class KeToanNguonRepository {
                   LEFT JOIN chat_lieu cl ON cl.id = bt.chat_lieu_id
                   LEFT JOIN chung_tu_xuat_ke_toan c ON c.khoa_hieu_luc = CONCAT(
                         IF(y.huong = 'tang', 'nhap_khac_', 'xuat_khac_'),
-                        CASE y.loai_tham_chieu WHEN 'phieu_dieu_chinh_kho' THEN 'dck' WHEN 'phieu_xuat_kho' THEN 'pxk' ELSE 'pnk' END,
+                        CASE y.loai_tham_chieu WHEN 'phieu_dieu_chinh_kho' THEN 'dck' WHEN 'phieu_xuat_kho' THEN 'pxk'
+                                               WHEN 'kiem_ke' THEN 'kk' ELSE 'pnk' END,
                         ':', y.id_tham_chieu)
                  WHERE c.id IS NULL
                  ORDER BY y.ngay, y.id_tham_chieu, y.huong, y.ma_kho, bt.ma_sku
@@ -775,6 +770,134 @@ public class KeToanNguonRepository {
                 so(rs, "so_luong"),
                 so(rs, "gia_tri"),
                 rs.getInt("thieu_gia")));
+    }
+
+    // ── Kiểm khớp tồn ──────────────────────────────────────────────────────
+
+    /** Chênh số lượng của một dòng sổ kho (cùng cách tính với DONG_BIEN_DONG). */
+    private static final String CHENH_SO_KHO = """
+            CASE WHEN l.so_luong_truoc IS NOT NULL AND l.so_luong_sau IS NOT NULL THEN l.so_luong_sau - l.so_luong_truoc
+                 WHEN l.loai_giao_dich = 'xuat_kho' THEN -l.so_luong
+                 ELSE l.so_luong END
+            """;
+
+    /**
+     * Tồn F Centric từng mã hàng ở từng kho tại thời điểm {@code den}. Kho thật: tồn hiện tại (bảng tồn theo lô, số màn
+     * F Centric hiện) trừ ngược biến động sổ kho từ {@code den} trở đi. Kho trung chuyển: tính từ chứng từ, cùng cách với
+     * tồn đầu kỳ (tonTaiMoc) — sổ của kho này trước 29/10/2026 không đủ.
+     */
+    public List<NguonKeToan.TonMa> tonTheoMaTai(Instant den) {
+        String sql = """
+                SELECT k.ma_kho, bt.ma_sku, SUM(x.so_luong) AS so_luong
+                  FROM (
+                        SELECT t.kho_id, t.lo_hang_id, t.so_luong_ton AS so_luong FROM ton_kho_theo_lo t
+                        UNION ALL
+                        SELECT l.kho_id, l.lo_hang_id, -(%s)
+                          FROM lich_su_giao_dich_kho l
+                         WHERE l.ngay_giao_dich >= :den AND l.loai_giao_dich <> 'chuyen_ke_noi_bo' AND l.lo_hang_id IS NOT NULL
+                  ) x
+                  JOIN kho k ON k.id = x.kho_id
+                  JOIN lo_hang lh ON lh.id = x.lo_hang_id
+                  JOIN bien_the_san_pham bt ON bt.id = lh.bien_the_san_pham_id
+                 WHERE k.ma_kho <> 'KHO_TRANSIT'
+                 GROUP BY k.ma_kho, bt.ma_sku
+                HAVING SUM(x.so_luong) <> 0
+                UNION ALL
+                SELECT 'KHO_TRANSIT', bt.ma_sku, SUM(y.so_luong)
+                  FROM (
+                        SELECT ct.lo_hang_id, ct.so_luong_xuat AS so_luong
+                          FROM chi_tiet_phieu_xuat_kho ct
+                          JOIN phieu_xuat_kho px ON px.id = ct.phieu_xuat_kho_id
+                         WHERE px.loai_xuat = 'chuyen_kho' AND px.trang_thai = 3
+                           AND px.ngay_xuat < :den AND ct.lo_hang_id IS NOT NULL
+                        UNION ALL
+                        SELECT ct.lo_hang_id, -ct.so_luong_nhap
+                          FROM chi_tiet_phieu_nhap_kho ct
+                          JOIN phieu_nhap_kho pn ON pn.id = ct.phieu_nhap_kho_id
+                         WHERE pn.phieu_chuyen_kho_id IS NOT NULL AND pn.trang_thai = 3
+                           AND pn.ngay_nhap < :den AND ct.lo_hang_id IS NOT NULL
+                        UNION ALL
+                        SELECT ct.lo_hang_id, ct.so_luong_dieu_chinh
+                          FROM chi_tiet_phieu_dieu_chinh ct
+                          JOIN phieu_dieu_chinh_kho d ON d.id = ct.phieu_dieu_chinh_kho_id
+                         WHERE d.nguon = 'chuyen_kho' AND d.trang_thai = 2
+                           AND d.ngay_dieu_chinh < :den AND ct.lo_hang_id IS NOT NULL
+                  ) y
+                  JOIN lo_hang lh ON lh.id = y.lo_hang_id
+                  JOIN bien_the_san_pham bt ON bt.id = lh.bien_the_san_pham_id
+                 GROUP BY bt.ma_sku
+                HAVING SUM(y.so_luong) <> 0
+                """.formatted(CHENH_SO_KHO);
+        return jdbc.query(sql, new MapSqlParameterSource("den", Timestamp.from(den)), (rs, i) -> new NguonKeToan.TonMa(
+                rs.getString(1), rs.getString(2), so(rs, "so_luong")));
+    }
+
+    /**
+     * Chỗ sổ kho đứt chuỗi (trừ kho trung chuyển): dòng có lúc từ {@code tu} trở đi mà "số trước" khác "số sau" của dòng
+     * liền trước cùng kho, cùng lô; và lô có "số sau" của dòng sổ cuối khác tồn hiện tại.
+     */
+    public List<NguonKeToan.SoKhoDut> soKhoDut(Instant tu) {
+        String sql = """
+                WITH s AS (
+                        SELECT l.id, l.kho_id, l.lo_hang_id, l.ngay_giao_dich, l.so_luong_truoc, l.so_luong_sau,
+                               l.loai_tham_chieu, l.id_tham_chieu,
+                               LAG(l.so_luong_sau) OVER w AS sau_dong_truoc,
+                               LAG(l.ngay_giao_dich) OVER w AS ngay_truoc,
+                               ROW_NUMBER() OVER (PARTITION BY l.kho_id, l.lo_hang_id ORDER BY l.ngay_giao_dich DESC, l.id DESC) AS tu_cuoi
+                          FROM lich_su_giao_dich_kho l
+                         WHERE l.loai_giao_dich <> 'chuyen_ke_noi_bo' AND l.lo_hang_id IS NOT NULL
+                        WINDOW w AS (PARTITION BY l.kho_id, l.lo_hang_id ORDER BY l.ngay_giao_dich, l.id)
+                )
+                SELECT k.ma_kho, bt.ma_sku, x.lo_hang_id, x.ngay_truoc, x.sau_dong_truoc, x.ngay, x.so_truoc,
+                       x.loai_tham_chieu, x.id_tham_chieu
+                  FROM (
+                        SELECT kho_id, lo_hang_id, ngay_truoc, sau_dong_truoc, ngay_giao_dich AS ngay,
+                               so_luong_truoc AS so_truoc, loai_tham_chieu, id_tham_chieu
+                          FROM s
+                         WHERE ngay_giao_dich >= :tu AND sau_dong_truoc IS NOT NULL AND so_luong_truoc IS NOT NULL
+                           AND so_luong_truoc <> sau_dong_truoc
+                        UNION ALL
+                        SELECT s.kho_id, s.lo_hang_id, s.ngay_giao_dich, s.so_luong_sau, NULL,
+                               COALESCE(t.so_luong_ton, 0), NULL, NULL
+                          FROM s
+                          LEFT JOIN ton_kho_theo_lo t ON t.kho_id = s.kho_id AND t.lo_hang_id = s.lo_hang_id
+                         WHERE s.tu_cuoi = 1 AND s.so_luong_sau IS NOT NULL
+                           AND s.so_luong_sau <> COALESCE(t.so_luong_ton, 0)
+                  ) x
+                  JOIN kho k ON k.id = x.kho_id
+                  JOIN lo_hang lh ON lh.id = x.lo_hang_id
+                  JOIN bien_the_san_pham bt ON bt.id = lh.bien_the_san_pham_id
+                 WHERE k.ma_kho <> 'KHO_TRANSIT'
+                 ORDER BY k.ma_kho, bt.ma_sku, x.lo_hang_id, x.ngay IS NULL, x.ngay
+                """;
+        return jdbc.query(sql, new MapSqlParameterSource("tu", Timestamp.from(tu)), (rs, i) -> new NguonKeToan.SoKhoDut(
+                rs.getString("ma_kho"),
+                rs.getString("ma_sku"),
+                rs.getInt("lo_hang_id"),
+                instant(rs, "ngay_truoc"),
+                so(rs, "sau_dong_truoc"),
+                instant(rs, "ngay"),
+                so(rs, "so_truoc"),
+                rs.getString("loai_tham_chieu"),
+                soNguyen(rs, "id_tham_chieu")));
+    }
+
+    public List<NguonKeToan.LoHieuLuc> loHieuLuc() {
+        return jdbc.query("SELECT id, so_lo, ma_bam FROM lo_xuat_ke_toan WHERE trang_thai = 'hieu_luc' ORDER BY id",
+                (rs, i) -> new NguonKeToan.LoHieuLuc(rs.getInt("id"), rs.getString("so_lo"), rs.getString("ma_bam")));
+    }
+
+    public byte[] tepLo(int id) {
+        return jdbc.queryForObject("SELECT tep FROM lo_xuat_ke_toan WHERE id = :id", new MapSqlParameterSource("id", id),
+                (rs, i) -> rs.getBytes(1));
+    }
+
+    public List<NguonKeToan.ChungTuMoKhoa> chungTuMoKhoa() {
+        return jdbc.query("""
+                SELECT c.lo_xuat_id, c.loai, c.so_chung_tu
+                  FROM chung_tu_xuat_ke_toan c JOIN lo_xuat_ke_toan l ON l.id = c.lo_xuat_id
+                 WHERE c.trang_thai = 'da_mo_khoa' AND l.trang_thai = 'hieu_luc'
+                """, (rs, i) -> new NguonKeToan.ChungTuMoKhoa(rs.getInt(1), rs.getString(2), rs.getString(3)));
     }
 
     // ── Tiện ích ───────────────────────────────────────────────────────────

@@ -14,6 +14,8 @@ import PosWarehousePicker from '../components/PosWarehousePicker';
 import PosModal from '../components/PosModal';
 import PosModeTabs from '../components/PosModeTabs';
 import BangPhimTat from '../components/BangPhimTat';
+import PosDaiKiemKe from '../components/PosDaiKiemKe';
+import { useKiemKeKho } from '../useKiemKeKho';
 import PrintTemplateDocument from '@/components/print/PrintTemplateDocument';
 import { getPaperSheetClasses, getPaperSheetWidthPx } from '@/components/print/paperStyles';
 import { toPosReturnPrintModel } from '@/components/print/adapters/posReturnPrintAdapter';
@@ -109,6 +111,8 @@ export default function PosReturnsPage() {
   const [khoChon, setKhoId] = useState(() => (kho.ds ? readStoredKho(kho.ds) : null));
   const khoMacDinh = useMemo(() => (warehouses ? readStoredKho(warehouses) : null), [warehouses]);
   const khoId = warehouses?.some((w) => w.id === khoChon) ? khoChon : khoMacDinh;
+  // Đợt kiểm kê của cửa hàng nhận (cùng nguồn với dải báo ở màn bán, hỏi lại mỗi 30 giây)
+  const kiemKe = useKiemKeKho(khoId, 0);
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -134,6 +138,8 @@ export default function PosReturnsPage() {
   const [daBamXacNhan, setDaBamXacNhan] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  // Máy chủ từ chối vì đợt kiểm kê (STK_LOCKED): gửi lại không qua được, hộp xác nhận chỉ còn nút Quay lại
+  const [loiKiemKe, setLoiKiemKe] = useState(false);
   const [ketQua, setKetQua] = useState(null);
   const requestRef = useRef({ id: null, khoa: null });
   // Lần gửi trước chưa rõ kết quả (mất mạng, 5xx): giữ requestId, không cho sửa nội dung cho tới khi tải lại đơn
@@ -157,14 +163,15 @@ export default function PosReturnsPage() {
     setChon(khoiTaoDong(d?.dong ?? []));
     setTuDuyet(null);
     setSubmitError(null);
+    setLoiKiemKe(false);
     setDaBamXacNhan(false);
     setChuaRo(false);
     requestRef.current = { id: null, khoa: null };
   }, []);
 
-  // tuXemPhieu: mở từ phiếu đã trả chỉ để xem lại hóa đơn, không tự bật hộp xin duyệt quá hạn (thu ngân bấm
-  // "Xin quản lý duyệt" khi thật sự cần trả tiếp)
-  const moDon = useCallback(async (donBanHangId, kho = khoId, { tuXemPhieu = false } = {}) => {
+  // Mở hóa đơn chỉ để xem: không tự bật hộp xin duyệt quá hạn. Hộp chỉ bật khi thu ngân bấm Trả món đầu tiên của đơn
+  // quá hạn (xem chonMon), vì tra cứu hay đơn đã trả hết không cần quản lý duyệt và không được gửi thư.
+  const moDon = useCallback(async (donBanHangId, kho = khoId) => {
     const seq = ++taiDonSeq.current;
     setLoadingDon(true);
     try {
@@ -173,8 +180,6 @@ export default function PosReturnsPage() {
       setDon(d);
       resetChon(d);
       setResults([]);
-      // MSG-RET-02: đơn quá hạn mà chưa có duyệt hiệu lực
-      if (d?.quaHan && !d?.duyet && !tuXemPhieu) setModal('duyet');
       return true;
     } catch (err) {
       if (seq === taiDonSeq.current) toast.error(getApiErrorMessage(err, t("Không tải được hóa đơn gốc.")));
@@ -261,16 +266,29 @@ export default function PosReturnsPage() {
 
   const dongGoc = useMemo(() => don?.dong ?? [], [don]);
   const tong = useMemo(() => tongKet(dongGoc, chon), [dongGoc, chon]);
-  const loiDong = useMemo(() => loiTheoDong(dongGoc, chon, don?.khoCoKe, don?.ke), [dongGoc, chon, don]);
+  const loiDong = useMemo(
+    () => loiTheoDong(dongGoc, chon, don?.khoCoKe, don?.ke, kiemKe.toanKho),
+    [dongGoc, chon, don, kiemKe.toanKho],
+  );
+  // Có món Đạt chưa nhập lại kho được vì kiểm kê: báo ngay ở chân phiếu, không đợi bấm Hoàn tiền
+  const coLoiKiemKe = Object.values(loiDong).some((e) => e.kiemKe || e.ke === 'dang-kiem');
   const loiCk = phuongThuc === HOAN_CHUYEN_KHOAN ? loiChuyenKhoan(ck) : [];
   const duyetConHan = Boolean(don?.duyet) && new Date(don.duyet.hetHieuLucLuc).getTime() > bayGio;
   const duyetDu = !don?.quaHan || duyetConHan || Boolean(tuDuyet);
+  const conMonTra = dongGoc.some((d) => conTra(d) > 0);
   const coTheXacNhan = Boolean(don) && tong.soSanPham > 0 && Object.keys(loiDong).length === 0
     && loiCk.length === 0 && duyetDu && !submitting;
 
   const capNhatDong = (chiTietId, patch) => {
     setChon((ds) => ds.map((c) => (c.chiTietId === chiTietId ? { ...c, ...patch } : c)));
     setSubmitError(null);
+    setLoiKiemKe(false);
+  };
+
+  // MSG-RET-02: bấm Trả món đầu tiên của đơn quá hạn chưa có duyệt thì bật hộp xin quản lý duyệt
+  const chonMon = (chiTietId, gt) => {
+    capNhatDong(chiTietId, { chon: gt });
+    if (gt && don?.quaHan && !duyetDu && daChon.length === 0) setModal('duyet');
   };
 
   const chonTatCa = (gt) => {
@@ -307,6 +325,7 @@ export default function PosReturnsPage() {
     payload.requestId = requestRef.current.id;
     setSubmitting(true);
     setSubmitError(null);
+    setLoiKiemKe(false);
     try {
       const { data, message } = await traHangService.xacNhan(payload);
       // Tồn và trạng thái trả của hóa đơn vừa đổi: bỏ bản nhớ tạm để màn bán và danh sách hóa đơn tải lại có vòng chờ
@@ -329,6 +348,12 @@ export default function PosReturnsPage() {
         ? t("Chưa rõ kết quả do mất kết nối. Bấm Thử lại: hệ thống nhận ra lần gửi này, không trả hàng hai lần.")
         : getApiErrorMessage(err, t("Không hoàn tất được trả hàng.")));
       if (!khongRo) requestRef.current = { id: null, khoa: null };
+      // Đợt kiểm kê vừa bắt đầu sau khi mở hóa đơn: hỏi lại trạng thái để dải báo, kệ và món bị chặn hiện đúng
+      if (err?.response?.data?.error === 'STK_LOCKED') {
+        setLoiKiemKe(true);
+        kiemKe.lamMoi();
+        capNhatKiemKe();
+      }
       // 409: duyệt quá hạn có thể đã hết hiệu lực -> lấy lại trạng thái duyệt từ máy chủ
       if (status === 409) capNhatDuyet();
     } finally {
@@ -343,6 +368,32 @@ export default function PosReturnsPage() {
       setDon((cu) => (cu && cu.donBanHangId === d.donBanHangId ? { ...cu, duyet: d.duyet, quaHan: d.quaHan } : cu));
     } catch { /* giữ nguyên, thu ngân thử lại */ }
   };
+
+  // Cờ kiểm kê của kệ và từng món tính lúc mở hóa đơn: đợt bắt đầu / kết thúc khi đang mở thì lấy lại, giữ lựa chọn
+  const capNhatKiemKe = async () => {
+    if (!don) return;
+    try {
+      const d = await traHangService.donGoc(don.donBanHangId, khoId);
+      setDon((cu) => {
+        if (!cu || cu.donBanHangId !== d.donBanHangId || cu.khoNhanId !== d.khoNhanId) return cu;
+        const monTheoId = new Map(d.dong.map((x) => [x.chiTietId, x.dangKiemKe]));
+        const keTheoId = new Map(d.ke.map((x) => [x.id, x.dangKiemKe]));
+        return {
+          ...cu,
+          ke: cu.ke.map((k) => ({ ...k, dangKiemKe: Boolean(keTheoId.get(k.id)) })),
+          dong: cu.dong.map((x) => ({ ...x, dangKiemKe: Boolean(monTheoId.get(x.chiTietId)) })),
+        };
+      });
+    } catch { /* giữ nguyên: máy chủ vẫn chặn đúng lúc hoàn tiền */ }
+  };
+  const dauKiemKe = `${kiemKe.toanKho}|${kiemKe.dots.map((x) => x.maDot).join(',')}`;
+  const dauKiemKeTruoc = useRef(dauKiemKe);
+  useEffect(() => {
+    if (dauKiemKeTruoc.current === dauKiemKe) return;
+    dauKiemKeTruoc.current = dauKiemKe;
+    capNhatKiemKe();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- chỉ chạy khi đợt kiểm kê đổi
+  }, [dauKiemKe]);
 
   // Đóng hộp xác nhận khi lần gửi chưa rõ kết quả: tải lại đơn từ máy chủ (thấy phiếu đã lập nếu lần trước đã ghi)
   const dongXacNhan = () => {
@@ -430,6 +481,10 @@ export default function PosReturnsPage() {
     <div className="relative flex min-h-0 flex-1 flex-col bg-bo-canvas text-bo-foreground">
       {renderTopBar()}
 
+      {kiemKe.dangKiemKe && !ketQua ? (
+        <div className="shrink-0 px-3 pt-3 sm:px-4"><PosDaiKiemKe cheDo="tra" kiemKe={kiemKe} /></div>
+      ) : null}
+
       {ketQua ? (
         <HoanTat dangIn={dangInBienBan} ketQua={ketQua} onIn={() => inBienBan(ketQua.phieuTraHangId)} onLamMoi={lamMoi} onVeBanHang={() => navigate('/pos')} />
       ) : (
@@ -474,7 +529,7 @@ export default function PosReturnsPage() {
                       d={d}
                       dangChon={Boolean(chon.find((c) => c.chiTietId === d.chiTietId)?.chon)}
                       key={d.chiTietId}
-                      onChon={(gt) => capNhatDong(d.chiTietId, { chon: gt })}
+                      onChon={(gt) => chonMon(d.chiTietId, gt)}
                     />
                   ))}
                 </ul>
@@ -515,7 +570,7 @@ export default function PosReturnsPage() {
                 key={phieuXem.id}
                 onDong={() => setPhieuXem(null)}
                 onIn={(id) => inBienBan(id)}
-                onMoHoaDon={(id) => moDon(id, khoId, { tuXemPhieu: true })}
+                onMoHoaDon={(id) => moDon(id, khoId)}
               />
             ) : (
             <>
@@ -529,7 +584,7 @@ export default function PosReturnsPage() {
               ) : null}
             </div>
 
-            {don?.quaHan && !duyetDu ? (
+            {don?.quaHan && !duyetDu && conMonTra ? (
               <div className="flex shrink-0 items-center gap-2 border-b border-bo-border bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
                 <AlertTriangle aria-hidden="true" className="shrink-0" size={15} />
                 <span>{t("Đơn đã quá hạn 03 ngày. Cần quản lý cửa hàng duyệt.")}</span>
@@ -556,6 +611,7 @@ export default function PosReturnsPage() {
                     ke={don.ke}
                     khoCoKe={don.khoCoKe}
                     key={d.chiTietId}
+                    dangKiemKe={kiemKe.dangKiemKe}
                     loi={loiDong[d.chiTietId]}
                     onCapNhat={(patch) => capNhatDong(d.chiTietId, patch)}
                   />
@@ -599,10 +655,12 @@ export default function PosReturnsPage() {
                 {phuongThuc === HOAN_CHUYEN_KHOAN ? (
                   <ThongTinChuyenKhoan ck={ck} hienLoi={daBamXacNhan} loi={loiCk} onChange={(patch) => { setCk((x) => ({ ...x, ...patch })); setSubmitError(null); }} />
                 ) : null}
-                {daBamXacNhan && duyetDu && (Object.keys(loiDong).length || loiCk.length) ? (
+                {coLoiKiemKe ? (
+                  <p className="text-xs text-bo-muted">{t("Bỏ món đang kiểm kê khỏi phiếu để hoàn tiền các món còn lại.")}</p>
+                ) :daBamXacNhan && duyetDu && (Object.keys(loiDong).length || loiCk.length) ? (
                   <p className="text-xs text-bo-danger" role="alert">{t("Chọn hoặc ghi đủ ở ô viền đỏ.")}</p>
                 ) : null}
-                {submitError && modal !== 'xacNhan' ? (
+                {submitError && modal !== 'xacNhan' && !loiKiemKe ? (
                   <p className="rounded-md bg-bo-danger-soft px-3 py-2 text-xs text-bo-danger" role="alert">{submitError}</p>
                 ) : null}
                 {!duyetDu ? (
@@ -647,14 +705,14 @@ export default function PosReturnsPage() {
           footer={(
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <button className={secondaryButton} disabled={submitting} onClick={dongXacNhan} type="button">{chuaRo ? t("Tải lại hóa đơn") : t("Quay lại")}</button>
-              <button
+              {loiKiemKe ? null : <button
                 className="inline-flex min-h-9 items-center justify-center rounded-lg bg-bo-primary px-4 text-sm font-semibold text-white transition hover:bg-bo-primary-hover disabled:opacity-60"
                 disabled={submitting}
                 onClick={guiXacNhan}
                 type="button"
               >
                 {submitting ? t("Đang ghi…") : submitError ? t("Thử lại") : t("Hoàn tiền")}
-              </button>
+              </button>}
             </div>
           )}
           onClose={dongXacNhan}
@@ -672,7 +730,9 @@ export default function PosReturnsPage() {
               <div className="flex justify-between gap-3"><dt className="text-bo-muted">{t("Doanh thu giảm ở")}</dt><dd className="font-medium">{tDuLieu(don.khoBan)}</dd></div>
             ) : null}
           </dl>
-          {submitError ? <p className="mt-3 rounded-md bg-bo-danger-soft px-3 py-2 text-sm text-bo-danger" role="alert">{submitError}</p> : null}
+          {submitError ? (
+            <p className={`mt-3 rounded-md px-3 py-2 text-sm ${loiKiemKe ? 'bg-amber-50 text-amber-900' : 'bg-bo-danger-soft text-bo-danger'}`} role="alert">{submitError}</p>
+          ) : null}
         </PosModal>
       ) : null}
 
@@ -880,26 +940,31 @@ function DongHoaDon({ d, dangChon, onChon }) {
 }
 
 /** Một món trên phiếu trả: số lượng, hiện trạng QC, kệ cất / nhóm lỗi, lý do (đặc tả BA V.2). */
-function MonTra({ d, c, ke = [], khoCoKe, loi, daBamXacNhan, onCapNhat }) {
+function MonTra({ d, c, ke = [], khoCoKe, loi, daBamXacNhan, onCapNhat, dangKiemKe = false }) {
   if (!c) return null;
   const toiDa = conTra(d);
   const sl = Number(c.soLuong) || 0;
   const laLoi = c.tinhTrang === QC_LOI;
+  const chanDat = Boolean(loi?.kiemKe);
   // Vượt số mua và kệ hết chỗ báo ngay; thiếu ô chỉ báo sau khi bấm Xác nhận
-  const hien = (k) => loi?.[k] && (loi[k] === 'vuot' || loi[k] === 'het-cho' || daBamXacNhan);
+  const hien = (k) => loi?.[k] && (loi[k] === 'vuot' || loi[k] === 'het-cho' || loi[k] === 'dang-kiem' || daBamXacNhan);
+  // Kệ đang kiểm kê là việc chờ, không phải nhập sai: viền vàng như dải báo, không viền đỏ
+  const vien = (k) => (!hien(k) ? 'border-bo-input-border' : loi[k] === 'dang-kiem' ? 'border-amber-400' : 'border-red-400');
   const id = `mon-tra-${d.chiTietId}`;
   const keDangChon = ke.find((k) => k.id === c.viTriKhoId);
-  // Kệ đặt sức chứa: hiện số còn chứa được, làm mờ kệ không đủ chỗ cho số đang trả của món này
+  // Kệ đặt sức chứa: hiện số còn chứa được, làm mờ kệ không đủ chỗ cho số đang trả của món này.
+  // Kệ đang kiểm kê cũng làm mờ (máy chủ không cho cất lên), trừ kệ đang chọn để còn thấy lỗi ngay dưới ô.
   const dsKe = ke.map((k) => [
     k.id,
     // Số đứng trước chữ "chỗ": ô hẹp trên điện thoại cắt đuôi nhãn vẫn còn thấy số
-    k.conCho == null ? k.ma : `${k.ma} · ${t("còn {{con}} chỗ", { con: k.conCho })}`,
-    k.conCho != null && k.conCho < Math.max(1, sl) && k.id !== c.viTriKhoId,
+    k.dangKiemKe ? `${k.ma} · ${t("đang kiểm kê")}`
+      : k.conCho == null ? k.ma : `${k.ma} · ${t("còn {{con}} chỗ", { con: k.conCho })}`,
+    k.id !== c.viTriKhoId && (k.dangKiemKe || (k.conCho != null && k.conCho < Math.max(1, sl))),
   ]);
   const chonO = (ma, gt, ds, ph, dich = true) => (
     <select
       aria-label={ph}
-      className={`h-8 w-full min-w-0 rounded-md border bg-bo-surface px-2 text-xs outline-none focus:border-bo-primary focus:ring-2 focus:ring-bo-primary/15 ${hien(ma) ? 'border-red-400' : 'border-bo-input-border'}`}
+      className={`h-8 w-full min-w-0 rounded-md border bg-bo-surface px-2 text-xs outline-none focus:border-bo-primary focus:ring-2 focus:ring-bo-primary/15 ${vien(ma)}`}
       id={`${id}-${ma}`}
       onChange={(e) => onCapNhat({ [ma === 'ke' ? 'viTriKhoId' : ma]: ma === 'ke' ? (e.target.value ? Number(e.target.value) : null) : e.target.value })}
       value={gt ?? ''}
@@ -956,16 +1021,28 @@ function MonTra({ d, c, ke = [], khoCoKe, loi, daBamXacNhan, onCapNhat }) {
             : t("Nhập số lượng từ 1 đến {{n}}.", { n: toiDa })}
         </p>
       ) : null}
-      <GoiYKiemHang laLoi={laLoi} />
+      {/* Hàng Đạt của mã đang kiểm kê không trả được: một dòng chữ vàng thay cho gợi ý và các ô kệ / lý do (dải báo đầu
+          màn đã nói lý do). Hàng Lỗi vẫn trả được, chỉ nhắc để riêng — lẫn vào khu đang đếm thì đợt báo thừa hàng ảo. */}
+      {chanDat ? (
+        <p className="text-xs text-bo-warning">{t("Đang kiểm kê nên chưa nhận lại hàng Đạt.")}</p>
+      ) : <GoiYKiemHang laLoi={laLoi} />}
+      {laLoi && dangKiemKe ? (
+        <p className="text-[11px] leading-4 text-bo-muted">{t("Để riêng hàng lỗi, không đặt vào khu đang kiểm kê.")}</p>
+      ) : null}
       {/* Hàng Lỗi chỉ chọn lỗi gì (lý do máy chủ tự ghi là lỗi sản xuất); hàng Đạt chọn kệ cất và lý do khách trả. */}
-      <div className={`grid gap-2 ${!laLoi && khoCoKe ? 'grid-cols-2' : 'grid-cols-1'}`}>
-        {laLoi ? chonO('nhomLoi', c.nhomLoi, NHOM_LOI, t("Chọn lỗi")) : (
-          <>
-            {khoCoKe ? chonO('ke', c.viTriKhoId, dsKe, t("Chọn kệ cất"), false) : null}
-            {chonO('lyDo', c.lyDo, LY_DO_TRA_DAT, t("Chọn lý do"))}
-          </>
-        )}
-      </div>
+      {chanDat ? null : (
+        <div className={`grid gap-2 ${!laLoi && khoCoKe ? 'grid-cols-2' : 'grid-cols-1'}`}>
+          {laLoi ? chonO('nhomLoi', c.nhomLoi, NHOM_LOI, t("Chọn lỗi")) : (
+            <>
+              {khoCoKe ? chonO('ke', c.viTriKhoId, dsKe, t("Chọn kệ cất"), false) : null}
+              {chonO('lyDo', c.lyDo, LY_DO_TRA_DAT, t("Chọn lý do"))}
+            </>
+          )}
+        </div>
+      )}
+      {!laLoi && loi?.ke === 'dang-kiem' && keDangChon ? (
+        <p className="text-xs text-bo-warning">{t("Kệ {{ma}} đang kiểm kê, chọn kệ khác.", { ma: keDangChon.ma })}</p>
+      ) : null}
       {!laLoi && loi?.ke === 'het-cho' && keDangChon ? (
         <p className="text-xs text-bo-danger" role="alert">
           {t("Kệ {{ma}} chỉ còn chỗ cho {{con}} sản phẩm. Chọn kệ khác.", { ma: keDangChon.ma, con: keDangChon.conCho })}

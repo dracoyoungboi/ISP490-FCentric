@@ -232,6 +232,34 @@ function cotCua(nhom) {
         ],
         phu: (v) => [ct(v).chungTuAmis],
       };
+    case "lechTon":
+      return {
+        cot: [
+          [t("Mã hàng"), "w-56", (v) => <span className="whitespace-nowrap font-medium text-bo-foreground">{ct(v).maSku ?? v.soChungTu}</span>],
+          [t("Kho"), "w-36", (v) => ct(v).maKho ?? GACH, { an: true }],
+          [t("Tồn F Centric"), "w-28", (v) => SO.format(Number(ct(v).fCentric ?? 0)), { phai: true, an: true }],
+          [t("Theo chứng từ"), "w-28", (v) => SO.format(Number(ct(v).chungTu ?? 0)), { phai: true, an: true }],
+          [t("Lệch"), "w-24", (v) => soCoDau(ct(v).soLuong), { phai: true }],
+        ],
+        phu: (v) => [ct(v).maKho, t("Tồn F Centric {{so}}", { so: SO.format(Number(ct(v).fCentric ?? 0)) }),
+          t("Theo chứng từ {{so}}", { so: SO.format(Number(ct(v).chungTu ?? 0)) })],
+      };
+    case "soKhoDut":
+      return {
+        cot: [
+          [t("Mã hàng"), "w-56", (v) => (
+            <>
+              <span className="whitespace-nowrap font-medium text-bo-foreground">{ct(v).maSku ?? v.soChungTu}</span>
+              <span className="block text-xs leading-4 text-bo-muted">{t("Lô {{id}}", { id: ct(v).loHangId })}</span>
+            </>
+          )],
+          [t("Kho"), "w-36", (v) => ct(v).maKho ?? GACH, { an: true }],
+          [t("Lệch"), "w-24", (v) => soCoDau(ct(v).soLuong), { phai: true }],
+          [t("Nội dung"), "", (v) => <GhiChu noiDung={v.noiDung} />, { an: true }],
+        ],
+        phu: (v) => [ct(v).maKho],
+        dongPhuDayDu: (v) => <div className={cn("mt-1", CHI_DIEN_THOAI)}><GhiChu noiDung={v.noiDung} /></div>,
+      };
     case "lo":
       return {
         cot: [

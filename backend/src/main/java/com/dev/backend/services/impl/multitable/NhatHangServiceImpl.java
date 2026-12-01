@@ -32,6 +32,7 @@ import com.dev.backend.services.impl.entities.LichSuThayDoiService;
 import com.dev.backend.services.impl.entities.PhieuXuatKhoService;
 import com.dev.backend.services.impl.entities.ThongBaoXuatKhoService;
 import com.dev.backend.services.impl.entities.ThongBaoXuatKhoService.GiaiDoanHuy;
+import com.dev.backend.services.impl.kiemke.HoanKeService;
 import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import com.dev.backend.services.impl.kiemke.PhanBoKeService;
 import com.dev.backend.utils.PhanBoLoFifo;
@@ -175,6 +176,21 @@ public class NhatHangServiceImpl implements NhatHangService {
     /** Chia phân bổ lô ra kệ (kiểm kê khoanh vùng 8.2); null khi unit test dựng tay. */
     @Autowired(required = false)
     private PhanBoKeService phanBoKeService;
+
+    /**
+     * Lệnh hoàn kệ theo lô (bớt sổ kệ nơi đã nhặt, giữ hàng tới khi cất lại); null khi unit test dựng tay — khi đó lệnh
+     * ghi kiểu cũ, chỉ theo mã hàng.
+     */
+    @Autowired(required = false)
+    private HoanKeService hoanKeService;
+
+    /** Kệ đang chứa hàng của lệnh hoàn kệ (chỗ cất về); null khi unit test dựng tay — khi đó không kèm kệ. */
+    @Autowired(required = false)
+    private TonKhoViTriRepository tonKhoViTriRepository;
+
+    /** Số phiếu nhập khách trả của lệnh giữ hàng khách trả (khối nhắc lệnh cũ); null khi unit test dựng tay. */
+    @Autowired(required = false)
+    private PhieuNhapKhoRepository phieuNhapKhoRepository;
 
     @Autowired
     private GiuChoChuyenKhoService giuChoChuyenKhoService;
@@ -2200,21 +2216,26 @@ public class NhatHangServiceImpl implements NhatHangService {
         }
         boolean dangMo = "cho_nhat".equals(truoc) || "dang_nhat".equals(truoc);
 
-        // Hàng đã nhặt cần trả về kệ: đang nhặt = số đã quét (về 0 như luồng mọi đơn bị hủy); đã nhặt xong = toàn bộ (lô
-        // đã ghi trên PX-CK, bên gọi nhả khi hủy PX-CK)
+        // Đã nhặt xong: hàng cần trả về kệ = các dòng lô trên PX-CK (bên gọi nhả phần PX-CK đang giữ khi hủy PX-CK). Ghi
+        // TRƯỚC khi phiếu nhặt sang Đã hủy: kệ đã nhặt đọc từ phân bổ của phiếu nhặt còn Đã nhặt (PhanBoKeService.layKeDaNhat)
+        if (dangMo) khoaLoPhanBo(pickList, chiTiets);
+        Map<Integer, Integer> daGhiTheoMa = dangMo ? new HashMap<>() : hoanKeTheoPhieuXuat(pickList, List.of(phieuXuat));
+        // Đang nhặt: phiếu nhặt sang Đã hủy trước khi ghi lệnh — phân bổ của nó thôi giữ kệ, sổ kệ bớt đúng phần đã quét
+        pickList.setTrangThai("da_huy");
+        danhSachNhatHangRepository.save(pickList);
         BigDecimal tongTraKe = BigDecimal.ZERO;
         for (ChiTietNhatHang ctn : chiTiets) {
             BigDecimal daQuet = ctn.getSoLuongDaQuet() != null ? ctn.getSoLuongDaQuet() : BigDecimal.ZERO;
             if (daQuet.signum() <= 0) continue;
-            taoLenhHoanKe(pickList, ctn.getBienTheSanPham(), daQuet);
             tongTraKe = tongTraKe.add(daQuet);
             if (dangMo) {
+                hoanKeTheoThuTu(pickList, ctn.getBienTheSanPham(), phanTheoThuTuLay(pickList, ctn), 0, soNguyen(daQuet));
                 ctn.setSoLuongDaQuet(BigDecimal.ZERO);
                 chiTietNhatHangRepository.save(ctn);
+            } else {
+                hoanKePhanConLai(pickList, ctn.getBienTheSanPham(), soNguyen(daQuet), daGhiTheoMa);
             }
         }
-        pickList.setTrangThai("da_huy");
-        danhSachNhatHangRepository.save(pickList);
         // Phiếu nhặt chuyển kho đã hủy: thông báo "thiếu tồn theo lô" của phiếu không còn việc gì để làm
         thongBaoXuatKhoService.phieuNhatDaHoanTat(pickList.getId());
 
@@ -2278,8 +2299,9 @@ public class NhatHangServiceImpl implements NhatHangService {
     }
 
     /**
-     * Lệnh trả hàng về kệ (cảnh báo HOAN_KE_CHO_CAT, nguong_canh_bao = id phiếu nhặt, 0 = chờ cất kệ). Lý do ở màn Hàng cần
-     * hoàn kệ đọc theo loại phiếu nhặt (lyDoHoanKe).
+     * Lệnh trả hàng về kệ KHÔNG có lô (cảnh báo HOAN_KE_CHO_CAT, nguong_canh_bao = id phiếu nhặt, 0 = chờ cất kệ): phần
+     * không biết lấy ở lô nào, hoặc chạy không có HoanKeService (unit test dựng tay). Sổ kệ không đổi, hàng không bị giữ,
+     * cất xong bấm Đã cất để đóng lệnh. Lý do ở màn Hàng cần hoàn kệ đọc theo loại phiếu nhặt (lyDoHoanKe).
      */
     private void taoLenhHoanKe(DanhSachNhatHang pickList, BienTheSanPham bt, BigDecimal soLuong) {
         canhBaoRepository.save(CanhBao.builder()
@@ -2290,6 +2312,165 @@ public class NhatHangServiceImpl implements NhatHangService {
                 .nguongCanhBao(BigDecimal.valueOf(pickList.getId()))
                 .trangThai(0) // 0: Chờ cất kệ
                 .build());
+    }
+
+    private static int soNguyen(BigDecimal v) {
+        return v == null ? 0 : v.setScale(0, java.math.RoundingMode.HALF_UP).intValue();
+    }
+
+    /** Một phần của dòng nhặt theo thứ tự lấy: lô, kệ (null = hàng chưa có kệ), số; {@code bietKe} false = phân bổ chưa chia kệ. */
+    private record PhanTheoThuTu(LoHang lo, Integer viTriId, int soLuong, boolean bietKe) {
+    }
+
+    /**
+     * Phân bổ hiện có của dòng nhặt theo thứ tự người nhặt lấy: lô theo FIFO, trong lô các kệ theo thứ tự chia rồi phần chưa
+     * có kệ (PhanBoKeService.thuTuLay). catPhanBoTheoSoCanNhat cắt từ cuối thứ tự này (lô mới nhất; trong lô phần chưa có
+     * kệ rồi kệ cuối), nên khi đơn bị hủy lúc đang nhặt, phần đã quét vượt số còn cần là phần nằm sau số còn cần.
+     */
+    private List<PhanTheoThuTu> phanTheoThuTuLay(DanhSachNhatHang pickList, ChiTietNhatHang dong) {
+        if (pickList.getKhoXuat() == null || dong == null || dong.getId() == null) return List.of();
+        List<PhanBoLoNhatHang> daLuu = phanBoLoNhatHangRepository.findByChiTietId(dong.getId());
+        if (daLuu == null || daLuu.isEmpty()) return List.of();
+        Map<Integer, TonKhoTheoLo> ton = tonTheoLo(pickList.getKhoXuat().getId(),
+                daLuu.stream().map(pb -> pb.getLoHang().getId()).collect(Collectors.toSet()));
+        List<PhanTheoThuTu> kq = new ArrayList<>();
+        for (PhanBoLoNhatHang pb : sapPhanBoFifo(daLuu, ton)) {
+            List<PhanBoKeService.PhanLay> theoKe = phanBoKeService != null ? phanBoKeService.thuTuLay(pb) : null;
+            if (theoKe == null) {
+                int sl = soNguyen(pb.getSoLuong());
+                if (sl > 0) kq.add(new PhanTheoThuTu(pb.getLoHang(), null, sl, false));
+            } else {
+                for (PhanBoKeService.PhanLay p : theoKe) kq.add(new PhanTheoThuTu(pb.getLoHang(), p.viTriId(), p.soLuong(), true));
+            }
+        }
+        return kq;
+    }
+
+    /**
+     * Lệnh hoàn kệ cho phần [tu, den) của dòng nhặt theo thứ tự lấy ({@link #phanTheoThuTuLay}, đọc TRƯỚC khi cắt phân
+     * bổ, ghi SAU khi cắt): phần nằm trong phân bổ đi qua HoanKeService (bớt sổ kệ nơi đã nhặt, giữ hàng, lệnh có lô);
+     * phần vượt phân bổ (quét thêm ngoài phân bổ) không biết lô nên ghi lệnh không có lô. Giả định người nhặt lấy theo
+     * đúng thứ tự lô, kệ màn nhặt đã chỉ: số đã quét chỉ lưu theo dòng, không theo lô, kệ.
+     */
+    private void hoanKeTheoThuTu(DanhSachNhatHang pickList, BienTheSanPham bt, List<PhanTheoThuTu> thuTu, int tu, int den) {
+        if (bt == null || den <= tu) return;
+        if (hoanKeService == null) {
+            taoLenhHoanKe(pickList, bt, BigDecimal.valueOf(den - tu));
+            return;
+        }
+        // [lô, biết kệ] → (số, [kệ → số])
+        Map<List<Object>, Object[]> gom = new LinkedHashMap<>();
+        int viTri = 0;
+        int trongPhanBo = 0;
+        for (PhanTheoThuTu p : thuTu == null ? List.<PhanTheoThuTu>of() : thuTu) {
+            int dau = Math.max(viTri, tu);
+            int cuoi = Math.min(viTri + p.soLuong(), den);
+            viTri += p.soLuong();
+            if (cuoi <= dau) continue;
+            int sl = cuoi - dau;
+            trongPhanBo += sl;
+            Object[] g = gom.computeIfAbsent(List.of(p.lo().getId(), p.bietKe()),
+                    k -> new Object[]{p.lo(), new int[]{0}, p.bietKe() ? new LinkedHashMap<Integer, Integer>() : null});
+            ((int[]) g[1])[0] += sl;
+            if (p.viTriId() != null && g[2] != null) {
+                @SuppressWarnings("unchecked")
+                Map<Integer, Integer> ke = (Map<Integer, Integer>) g[2];
+                ke.merge(p.viTriId(), sl, Integer::sum);
+            }
+        }
+        List<HoanKeService.PhanHoan> phan = new ArrayList<>();
+        for (Object[] g : gom.values()) {
+            @SuppressWarnings("unchecked")
+            Map<Integer, Integer> ke = (Map<Integer, Integer>) g[2];
+            phan.add(new HoanKeService.PhanHoan((LoHang) g[0], ke, ((int[]) g[1])[0]));
+        }
+        hoanKeService.taoLenh(pickList, bt, phan, (den - tu) - trongPhanBo);
+    }
+
+    /**
+     * Lệnh hoàn kệ theo các dòng lô của phiếu xuất (đơn đã nhặt xong bị hủy; phiếu chuyển kho đã nhặt xong bị hủy): mỗi
+     * dòng lấy ra phần đã nhặt ở từng kệ của phiếu nhặt như lúc xuất kho (PhanBoKeService.layKeDaNhat) rồi ghi qua
+     * HoanKeService. Trả [biến thể → số đã ghi theo lô]; không có HoanKeService thì không làm gì (bên gọi ghi kiểu cũ).
+     */
+    private Map<Integer, Integer> hoanKeTheoPhieuXuat(DanhSachNhatHang pickList, List<PhieuXuatKho> phieu) {
+        Map<Integer, Integer> kq = new HashMap<>();
+        if (hoanKeService == null || phieu == null || phieu.isEmpty()) return kq;
+        // Đọc hết dòng lô, khóa trước mutex + tồn mọi lô (PK tăng dần) rồi mới lấy dòng kệ phiếu nhặt: cùng thứ tự với xuất kho
+        Map<PhieuXuatKho, List<ChiTietPhieuXuatKho>> dongTheoPhieu = new LinkedHashMap<>();
+        Set<Integer> loIds = new TreeSet<>();
+        for (PhieuXuatKho px : phieu) {
+            List<ChiTietPhieuXuatKho> dong = chiTietPhieuXuatKhoRepository.findByPhieuXuatKhoIdAndLoHangIsNotNull(px.getId());
+            dongTheoPhieu.put(px, dong);
+            dong.forEach(ct -> {
+                if (ct.getLoHang() != null && ct.getLoHang().getId() != null) loIds.add(ct.getLoHang().getId());
+            });
+        }
+        if (pickList.getKhoXuat() != null) hoanKeService.khoaTruoc(pickList.getKhoXuat().getId(), loIds);
+        Map<Integer, BienTheSanPham> bienThe = new LinkedHashMap<>();
+        Map<Integer, List<HoanKeService.PhanHoan>> theoMa = new LinkedHashMap<>();
+        for (Map.Entry<PhieuXuatKho, List<ChiTietPhieuXuatKho>> e : dongTheoPhieu.entrySet()) {
+            PhieuXuatKho px = e.getKey();
+            for (ChiTietPhieuXuatKho ct : e.getValue()) {
+                int sl = soNguyen(ct.getSoLuongXuat());
+                if (sl <= 0 || ct.getLoHang() == null) continue;
+                BienTheSanPham bt = ct.getBienTheSanPham() != null ? ct.getBienTheSanPham() : ct.getLoHang().getBienTheSanPham();
+                if (bt == null) continue;
+                Map<Integer, Integer> ke = phanBoKeService != null
+                        ? phanBoKeService.layKeDaNhat(px, ct.getLoHang(), ct.getSoLuongXuat()) : null;
+                bienThe.putIfAbsent(bt.getId(), bt);
+                theoMa.computeIfAbsent(bt.getId(), k -> new ArrayList<>()).add(new HoanKeService.PhanHoan(ct.getLoHang(), ke, sl));
+            }
+        }
+        theoMa.forEach((btId, phan) -> kq.merge(btId, hoanKeService.taoLenh(pickList, bienThe.get(btId), phan, 0), Integer::sum));
+        return kq;
+    }
+
+    /**
+     * Khóa trước mutex kho + tồn các lô trong phân bổ của các dòng nhặt (HoanKeService.khoaTruoc) khi có dòng đã quét: lệnh
+     * hoàn kệ của lần hủy sẽ ghi các lô này theo từng mã, khóa trước một lượt theo PK để không lệch thứ tự với quầy / xuất kho.
+     */
+    private void khoaLoPhanBo(DanhSachNhatHang pickList, List<ChiTietNhatHang> dong) {
+        if (hoanKeService == null || pickList.getKhoXuat() == null || dong == null) return;
+        boolean coQuet = dong.stream().anyMatch(ct -> ct.getSoLuongDaQuet() != null && ct.getSoLuongDaQuet().signum() > 0);
+        if (!coQuet) return;
+        Set<Integer> loIds = new TreeSet<>();
+        for (ChiTietNhatHang ct : dong) {
+            if (ct.getId() == null) continue;
+            for (PhanBoLoNhatHang pb : phanBoLoNhatHangRepository.findByChiTietId(ct.getId())) {
+                if (pb.getLoHang() != null && pb.getLoHang().getId() != null) loIds.add(pb.getLoHang().getId());
+            }
+        }
+        hoanKeService.khoaTruoc(pickList.getKhoXuat().getId(), loIds);
+    }
+
+    /**
+     * Phần {@code tong} của một mã phải cất lại mà {@code daGhiTheoMa} (số đã ghi theo lô từ phiếu xuất) chưa phủ: trừ dần
+     * vào số đã ghi của mã (nhiều dòng cùng mã), phần còn lại ghi lệnh không có lô.
+     */
+    private void hoanKePhanConLai(DanhSachNhatHang pickList, BienTheSanPham bt, int tong, Map<Integer, Integer> daGhiTheoMa) {
+        if (bt == null || tong <= 0) return;
+        int daGhi = Math.min(tong, daGhiTheoMa.getOrDefault(bt.getId(), 0));
+        if (daGhi > 0) daGhiTheoMa.merge(bt.getId(), -daGhi, Integer::sum);
+        if (tong > daGhi) taoLenhHoanKe(pickList, bt, BigDecimal.valueOf(tong - daGhi));
+    }
+
+    /**
+     * Phiếu xuất của đơn còn giữ hàng đã nhặt (Nháp / Chờ xuất), lấy TRƯỚC khi thu hồi. Không còn phiếu nào (phiếu đã bị hủy
+     * tay, đơn quay về chờ xử lý, hàng nằm ở khu đóng gói) thì lấy phiếu bán hàng đã hủy gần nhất của đơn: các dòng lô của
+     * nó là phần đã nhặt cho đơn.
+     */
+    private static List<PhieuXuatKho> phieuChoHoanKe(List<PhieuXuatKho> phieuCuaDon) {
+        if (phieuCuaDon == null || phieuCuaDon.isEmpty()) return List.of();
+        List<PhieuXuatKho> mo = phieuCuaDon.stream()
+                .filter(p -> p.getTrangThai() != null && (p.getTrangThai() == ITrangThaiPhieuXuat.NHAP
+                        || p.getTrangThai() == ITrangThaiPhieuXuat.CHO_XUAT))
+                .toList();
+        if (!mo.isEmpty()) return mo;
+        return phieuCuaDon.stream()
+                .filter(p -> Integer.valueOf(ITrangThaiPhieuXuat.DA_HUY).equals(p.getTrangThai())
+                        && (p.getLoaiXuat() == null || "ban_hang".equals(p.getLoaiXuat())))
+                .max(Comparator.comparing(PhieuXuatKho::getId))
+                .map(List::of).orElse(List.of());
     }
 
     /** Cộng số phải cất về kệ theo mã SKU (không có mã thì ghi theo id biến thể) cho thông báo đơn bị hủy. */
@@ -2322,13 +2503,15 @@ public class NhatHangServiceImpl implements NhatHangService {
         }
 
         Integer pickListId = pickList.getId();
-        String currentTrangThai = pickList.getTrangThai();
-        log.info("[OUTBOUND-CANCEL] Xử lý đơn hàng {} bị hủy trong Pick List {} (Trạng thái: {})",
-                don.getSoDonHang(), pickList.getMaPickList(), currentTrangThai);
-
         List<ChiTietDonBanHang> chiTietDons = chiTietDonBanHangRepository.findByDonBanHangId(don.getId());
         // Áp dụng Ordered Pessimistic Locking (ORDER BY id ASC) theo Rule 8.1 chống Deadlock khi hủy đơn
         List<ChiTietNhatHang> chiTietNhats = chiTietNhatHangRepository.findByDanhSachNhatHangIdWithLockOrderByIdAsc(pickListId);
+        // Rồi khóa và đọc lại phiếu nhặt (như khoaDongVaPhieuNhat): hoàn tất nhặt vừa ghi xong trong lúc chờ khóa dòng thì
+        // phải đi nhánh "đã nhặt xong" (lệnh hoàn kệ theo dòng lô phiếu xuất), không theo trạng thái đọc lúc trước
+        if (entityManager != null) entityManager.refresh(pickList, LockModeType.PESSIMISTIC_WRITE);
+        String currentTrangThai = pickList.getTrangThai();
+        log.info("[OUTBOUND-CANCEL] Xử lý đơn hàng {} bị hủy trong Pick List {} (Trạng thái: {})",
+                don.getSoDonHang(), pickList.getMaPickList(), currentTrangThai);
 
         // Mã SKU → số sản phẩm phải cất lại kệ (đúng các lệnh hoàn kệ vừa tạo), để báo người nhặt / quản lý kho
         Map<String, BigDecimal> catKeTheoMa = new LinkedHashMap<>();
@@ -2336,6 +2519,7 @@ public class NhatHangServiceImpl implements NhatHangService {
         // Trường hợp 1: Đang gom nhặt (cho_nhat hoặc dang_nhat)
         if ("cho_nhat".equals(currentTrangThai) || "dang_nhat".equals(currentTrangThai)) {
             List<Map<String, Object>> danhSachHangTraKe = new ArrayList<>();
+            khoaLoPhanBo(pickList, chiTietNhats);
 
             for (ChiTietDonBanHang ctd : chiTietDons) {
                 BienTheSanPham bt = ctd.getBienTheSanPham();
@@ -2351,15 +2535,14 @@ public class NhatHangServiceImpl implements NhatHangService {
                         if (canMoi.compareTo(BigDecimal.ZERO) < 0) {
                             canMoi = BigDecimal.ZERO;
                         }
+                        BigDecimal daQuet = ctn.getSoLuongDaQuet() != null ? ctn.getSoLuongDaQuet() : BigDecimal.ZERO;
+                        // Phần quét thừa nằm ở đâu: đọc phân bổ theo thứ tự lấy TRƯỚC khi cắt
+                        List<PhanTheoThuTu> thuTu = daQuet.compareTo(canMoi) > 0 ? phanTheoThuTuLay(pickList, ctn) : null;
                         ctn.setSoLuongCanNhat(canMoi);
 
-                        BigDecimal daQuet = ctn.getSoLuongDaQuet() != null ? ctn.getSoLuongDaQuet() : BigDecimal.ZERO;
                         if (daQuet.compareTo(canMoi) > 0) {
                             BigDecimal slThua = daQuet.subtract(canMoi);
                             ctn.setSoLuongDaQuet(canMoi);
-
-                            // Tạo cảnh báo hoàn kệ Put-back
-                            taoLenhHoanKe(pickList, bt, slThua);
                             congCatKe(catKeTheoMa, bt, slThua);
 
                             Map<String, Object> itemTraKe = new HashMap<>();
@@ -2372,6 +2555,10 @@ public class NhatHangServiceImpl implements NhatHangService {
                         chiTietNhatHangRepository.save(ctn);
                         // Số cần nhặt giảm → cắt phân bổ lô từ lô mới nhất, trả phần lô thừa cho nơi khác
                         catPhanBoTheoSoCanNhat(pickList, ctn);
+                        // Lệnh hoàn kệ cho phần quét thừa (sau khi cắt: phân bổ còn lại không còn giữ phần này trên kệ)
+                        if (thuTu != null) {
+                            hoanKeTheoThuTu(pickList, bt, thuTu, soNguyen(canMoi), soNguyen(daQuet));
+                        }
 
                         // Phát sự kiện giải phóng Outgoing, hoàn lại Free to Use để đẩy tồn tức thời lên kênh TMĐT (SRS 12.3 JOB-03)
                         try {
@@ -2393,11 +2580,12 @@ public class NhatHangServiceImpl implements NhatHangService {
                 pickList.setTrangThai("da_huy");
                 danhSachNhatHangRepository.save(pickList);
 
-                // Tạo nhiệm vụ hoàn kệ cho toàn bộ hàng đã quét (nếu còn)
+                // Tạo nhiệm vụ hoàn kệ cho toàn bộ hàng đã quét (nếu còn): phần đầu của phân bổ còn lại theo thứ tự lấy
+                // (phiếu đã Đã hủy nên phân bổ thôi giữ kệ)
                 for (ChiTietNhatHang ctn : chiTietNhats) {
                     BigDecimal daQuet = ctn.getSoLuongDaQuet() != null ? ctn.getSoLuongDaQuet() : BigDecimal.ZERO;
                     if (daQuet.compareTo(BigDecimal.ZERO) > 0) {
-                        taoLenhHoanKe(pickList, ctn.getBienTheSanPham(), daQuet);
+                        hoanKeTheoThuTu(pickList, ctn.getBienTheSanPham(), phanTheoThuTuLay(pickList, ctn), 0, soNguyen(daQuet));
                         congCatKe(catKeTheoMa, ctn.getBienTheSanPham(), daQuet);
                         ctn.setSoLuongDaQuet(BigDecimal.ZERO);
                         chiTietNhatHangRepository.save(ctn);
@@ -2424,13 +2612,18 @@ public class NhatHangServiceImpl implements NhatHangService {
         }
         // Trường hợp 2: Đã hoàn tất nhặt (da_nhat), đã có PXK nháp tại bàn đóng gói
         else if ("da_nhat".equals(currentTrangThai)) {
+            // Phiếu xuất còn giữ hàng đã nhặt của đơn (lô nào, từ phiếu nhặt nào): đọc trước khi thu hồi
+            List<PhieuXuatKho> phieuCoHang = phieuChoHoanKe(phieuXuatKhoRepository.findByDonBanHangId(don.getId()));
             // Thu hồi phiếu xuất kho nháp của đơn hàng này → 4 (Đã hủy)
             phieuXuatKhoService.huyPhieuXuatNhapTheoDon(don.getId(), "Tự động hủy do đơn " + don.getSoDonHang() + " bị hủy");
+            // Hàng đã nhặt về bàn đóng gói rời sổ kệ nơi đã nhặt, được giữ tới khi cất lại (lệnh có lô theo dòng lô của phiếu)
+            Map<Integer, Integer> daGhiTheoMa = hoanKeTheoPhieuXuat(pickList, phieuCoHang);
 
             // Sinh lệnh cất hàng về kệ (Put-away Task) cho toàn bộ sản phẩm của đơn đã nhặt về bàn đóng gói
             for (ChiTietDonBanHang ctd : chiTietDons) {
                 if (ctd.getBienTheSanPham() != null && ctd.getSoLuongDat() != null && ctd.getSoLuongDat().compareTo(BigDecimal.ZERO) > 0) {
-                    taoLenhHoanKe(pickList, ctd.getBienTheSanPham(), ctd.getSoLuongDat());
+                    // Phần phiếu xuất không có dòng lô: lệnh không có lô như cũ
+                    hoanKePhanConLai(pickList, ctd.getBienTheSanPham(), soNguyen(ctd.getSoLuongDat()), daGhiTheoMa);
                     congCatKe(catKeTheoMa, ctd.getBienTheSanPham(), ctd.getSoLuongDat());
 
                     // Phát sự kiện giải phóng Outgoing, hoàn lại Free to Use để đẩy tồn tức thời lên kênh TMĐT (SRS 12.3 JOB-03)
@@ -2499,40 +2692,118 @@ public class NhatHangServiceImpl implements NhatHangService {
         }
 
         List<CanhBao> list = canhBaoRepository.findByKhoIdAndLoaiCanhBaoAndTrangThai(contextKhoId, "HOAN_KE_CHO_CAT", 0);
+        Map<String, List<String>> keDangChua = keDangChuaCuaLenh(contextKhoId, list);
+        // Lệnh có lô: phần lệch "Xác nhận đã cất" nhả được (cùng cách xacNhanHoanKe tính), để màn chỉ hiện lệnh có phần lệch
+        // và ghi đúng số đó mà không phải ghép với bảng hàng chưa có kệ tải riêng
+        Map<Integer, Integer> phanLech = hoanKeService == null ? Map.of() : hoanKeService.phanLech(contextKhoId,
+                list.stream().filter(cb -> cb.getLoHang() != null).map(cb -> cb.getLoHang().getId()).collect(Collectors.toSet()));
+        Map<Integer, String> soPhieuNhap = soPhieuNhapCuaLenh(list);
         return list.stream().map(cb -> {
             BienTheSanPham bt = cb.getBienTheSanPham();
             String tenSp = bt != null && bt.getSanPham() != null ? bt.getSanPham().getTenSanPham() : (bt != null ? bt.getMaSku() : "N/A");
             String tenMau = bt != null && bt.getMauSac() != null ? bt.getMauSac().getTenMau() : "";
             String tenSize = bt != null && bt.getSize() != null ? bt.getSize().getTenSize() : "";
 
+            // nguong_canh_bao dương: id phiếu nhặt; âm: lệnh giữ hàng khách trả (−id phiếu nhập), không có phiếu nhặt
             Integer refPickListId = cb.getNguongCanhBao() != null ? cb.getNguongCanhBao().intValue() : null;
-            DanhSachNhatHang phieuNhat = refPickListId != null
+            boolean khachTra = refPickListId != null && refPickListId < 0;
+            DanhSachNhatHang phieuNhat = refPickListId != null && refPickListId > 0
                     ? danhSachNhatHangRepository.findById(refPickListId).orElse(null) : null;
             String maPickList = phieuNhat != null ? phieuNhat.getMaPickList() : null;
 
             String phanLoai = (tenMau + " " + tenSize).trim();
             String maNhiemVu = "PA-" + cb.getId();
+            // Kệ gợi ý cất về: kệ chính của lô khi kệ đó thuộc kho của lệnh (lệnh không có lô thì không biết)
+            LoHang lo = cb.getLoHang();
+            ViTriKho keCuaLo = lo != null ? lo.getViTriKho() : null;
+            boolean keCungKho = keCuaLo != null && keCuaLo.getKho() != null && cb.getKho() != null
+                    && cb.getKho().getId().equals(keCuaLo.getKho().getId());
 
             return HangCanHoanKeDto.builder()
                     .id(cb.getId())
                     .maNhiemVu(maNhiemVu)
                     .maPickList(maPickList)
+                    .phieuNhatId(phieuNhat != null ? phieuNhat.getId() : null)
                     .bienTheSanPhamId(bt != null ? bt.getId() : null)
                     .maSku(bt != null ? bt.getMaSku() : null)
                     .tenSanPham(tenSp)
                     .phanLoai(phanLoai)
-                    .viTriKe("A-01-02")
+                    .viTriKe(keCungKho ? keCuaLo.getMaViTri() : null)
+                    .loHangId(lo != null ? lo.getId() : null)
+                    .maLo(lo != null ? lo.getMaLo() : null)
+                    .keDangChua(keDangChua.getOrDefault(khoaKeDangChua(cb), List.of()))
                     .soLuong(cb.getSoLuongHienTai() != null ? cb.getSoLuongHienTai() : BigDecimal.ZERO)
+                    .soLuongLech(lo != null ? phanLech.getOrDefault(cb.getId(), 0) : null)
+                    .phieuNhapId(khachTra ? -refPickListId : null)
+                    .soPhieuNhap(khachTra ? soPhieuNhap.get(-refPickListId) : null)
                     .loaiNguon("HOAN_KE_KHO")
                     .thoiGianHuy(cb.getNgayCanhBao())
                     .trangThai("CHO_CAT_KE")
-                    .lyDo(lyDoHoanKe(phieuNhat))
+                    .lyDo(khachTra ? ThongDiep.dich("khoVanHanh.lyDoHoanKeKhachTra") : lyDoHoanKe(phieuNhat))
                     .build();
         }).collect(Collectors.toList());
     }
 
+    /** Số phiếu nhập khách trả của các lệnh giữ hàng khách trả (nguong_canh_bao = −id phiếu nhập), theo id phiếu nhập. */
+    private Map<Integer, String> soPhieuNhapCuaLenh(List<CanhBao> lenh) {
+        if (phieuNhapKhoRepository == null) return Map.of();
+        List<Integer> ids = lenh.stream()
+                .filter(cb -> cb.getNguongCanhBao() != null && cb.getNguongCanhBao().signum() < 0)
+                .map(cb -> -cb.getNguongCanhBao().intValue()).distinct().toList();
+        if (ids.isEmpty()) return Map.of();
+        Map<Integer, String> kq = new HashMap<>();
+        phieuNhapKhoRepository.findAllById(ids).forEach(pn -> kq.put(pn.getId(), pn.getSoPhieuNhap()));
+        return kq;
+    }
+
+    /** Khóa tra kệ đang chứa của một lệnh hoàn kệ: lệnh có lô theo lô ("L"+id), lệnh cũ theo mã hàng ("B"+id). */
+    private static String khoaKeDangChua(CanhBao cb) {
+        if (cb.getLoHang() != null) return "L" + cb.getLoHang().getId();
+        return cb.getBienTheSanPham() != null ? "B" + cb.getBienTheSanPham().getId() : "";
+    }
+
+    /**
+     * Kệ ở kho đang chứa hàng của các lệnh hoàn kệ, kệ chứa nhiều trước (hai truy vấn cho cả danh sách): lệnh có lô theo
+     * lô, lệnh cũ chỉ ghi mã hàng theo mã hàng — sổ kệ cũ chưa bớt hàng đã nhặt, nên hàng vẫn ghi ở các kệ này và người
+     * kho cất về đó. Khóa như {@link #khoaKeDangChua}.
+     */
+    private Map<String, List<String>> keDangChuaCuaLenh(Integer khoId, List<CanhBao> lenh) {
+        if (tonKhoViTriRepository == null || lenh.isEmpty()) return Map.of();
+        Set<Integer> loIds = new HashSet<>();
+        Set<Integer> bienTheIds = new HashSet<>();
+        for (CanhBao cb : lenh) {
+            if (cb.getLoHang() != null) loIds.add(cb.getLoHang().getId());
+            else if (cb.getBienTheSanPham() != null) bienTheIds.add(cb.getBienTheSanPham().getId());
+        }
+        // Khóa lệnh → (mã kệ → số đang chứa), giữ thứ tự mã kệ của truy vấn để kệ bằng số đứng theo mã
+        Map<String, Map<String, Integer>> gom = new HashMap<>();
+        if (!loIds.isEmpty()) {
+            for (Object[] r : tonKhoViTriRepository.keCuaLoTheoKho(khoId, loIds)) {
+                gom.computeIfAbsent("L" + r[0], k -> new LinkedHashMap<>())
+                        .merge((String) r[2], ((Number) r[3]).intValue(), Integer::sum);
+            }
+        }
+        if (!bienTheIds.isEmpty()) {
+            for (Object[] r : tonKhoViTriRepository.keCuaBienTheTheoKho(khoId, bienTheIds)) {
+                gom.computeIfAbsent("B" + r[0], k -> new LinkedHashMap<>())
+                        .merge((String) r[1], ((Number) r[2]).intValue(), Integer::sum);
+            }
+        }
+        Map<String, List<String>> kq = new HashMap<>();
+        gom.forEach((khoa, ke) -> kq.put(khoa, ke.entrySet().stream()
+                .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                .map(Map.Entry::getKey)
+                .toList()));
+        return kq;
+    }
+
+    /**
+     * READ COMMITTED như nhập kho, Xếp kệ: phần lệch tính trên sổ kệ mới nhất sau khi khóa dòng tồn lô (REPEATABLE READ
+     * đọc ảnh chụp lúc mở giao dịch, lần hủy đơn cùng lô vừa ghi xong thì thành lệch giả, nhả nhầm hàng đang giữ), và khóa
+     * dòng lệnh không kèm khóa khoảng chỉ mục.
+     */
     @Override
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public void xacNhanHoanKe(Integer canhBaoId) {
         if (canhBaoId == null) {
             throw new CommonException(ThongDiep.of("khoVanHanh.maNhiemVuHoanKeTrong"));
@@ -2545,16 +2816,23 @@ public class NhatHangServiceImpl implements NhatHangService {
         }
         // Chỉ người đang làm việc ở kho của lệnh (quản trị viên mọi kho)
         KhoDangChon.kiemTra(cb.getKho(), "Nhiệm vụ hoàn kệ");
-        // Kệ đích đang kiểm kê: giữ nhiệm vụ ở Chờ cất kệ tới khi kệ mở khóa (đặc tả kiểm kê khoanh vùng 8.2)
-        if (khoaKiemKeGuard != null && cb.getKho() != null && cb.getLoHang() != null) {
-            khoaKiemKeGuard.giuKho(cb.getKho().getId());
-            ViTriKho keCuaLo = cb.getLoHang().getViTriKho();
-            if (keCuaLo != null && keCuaLo.getKho() != null && cb.getKho().getId().equals(keCuaLo.getKho().getId())) {
-                khoaKiemKeGuard.kiemTraNhapKe(cb.getKho().getId(), keCuaLo.getId(), List.of(cb.getLoHang().getId()), "hoàn kệ");
-            } else {
-                khoaKiemKeGuard.kiemTraNhapKho(cb.getKho().getId(), List.of(cb.getLoHang().getId()), "hoàn kệ");
+        // Lệnh có lô: hàng đã ra khỏi sổ kệ và đang được giữ, cất về kệ = Xếp kệ ở màn Hàng chưa có kệ (cộng đúng kệ chọn,
+        // nhả phần giữ, đóng lệnh). Đóng tay ở đây chỉ được phần lệch — lô không còn đủ hàng chưa có kệ cho các lệnh chờ —
+        // còn lại từ chối, không thì hàng mất khỏi sổ kệ
+        if (cb.getLoHang() != null) {
+            if (hoanKeService == null) {
+                throw new CommonException(ThongDiep.of("khoVanHanh.lenhHoanKeCatBangXepKe",
+                        cb.getLoHang().getMaLo()), HttpStatus.CONFLICT, null);
             }
-        } else if (khoaKiemKeGuard != null && cb.getKho() != null && cb.getBienTheSanPham() != null) {
+            NguoiDungAuthInfo nguoi = SecurityContextHolder.getUser();
+            int nha = hoanKeService.dongPhanLech(cb, nguoi != null ? nguoi.getId() : null);
+            if (nha > 0 && cb.getBienTheSanPham() != null) {
+                eventPublisher.publishEvent(new InventoryRestockedEvent(this, cb.getBienTheSanPham().getId(),
+                        BigDecimal.valueOf(nha), cb.getKho().getId()));
+            }
+            return;
+        }
+        if (khoaKiemKeGuard != null && cb.getKho() != null && cb.getBienTheSanPham() != null) {
             // Lệnh chỉ ghi mã hàng (không biết lô / kệ sẽ cất): giữ ở Chờ cất kệ khi kiểm toàn kho, hoặc mã có phần đang kiểm
             // (lô ở kệ đang khóa / danh mục đang kiểm) — cùng cách xét với lúc Bắt đầu đợt, không cất nhầm vào kệ đang đếm
             khoaKiemKeGuard.giuKho(cb.getKho().getId());

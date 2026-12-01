@@ -27,6 +27,7 @@ import {
   thieuTonDonBan,
   thongBaoDonBan,
   tienDonBan,
+  traHangCuaDon,
 } from "./tinhDonBan.js";
 
 const don = (extra = {}) => ({
@@ -454,4 +455,46 @@ test("xoaTheNoiBoDonSan: lọc sạch thẻ [TAI_CHINH_SAN: ...] khỏi ghi chú
   const ghiChuHien = ds.map((x) => x.chu).join("\n");
   assert.doesNotMatch(ghiChuHien, /TAI_CHINH_SAN/);
   assert.doesNotMatch(ghiChuHien, /eyJrZW5o/);
+});
+
+test("traHangCuaDon: chưa có phiếu trả thì null", () => {
+  assert.equal(traHangCuaDon({ chiTiet: [{ soLuongDat: 1 }] }), null);
+  assert.equal(traHangCuaDon({ chiTiet: [{ soLuongDat: 1 }], phieuTraHangList: [] }), null);
+  assert.equal(traHangCuaDon(null), null);
+});
+
+test("traHangCuaDon: trả hết một món, cộng tiền đã hoàn", () => {
+  const kq = traHangCuaDon({
+    chiTiet: [{ id: 1, soLuongDat: "1.000", soLuongDaTra: "1.000" }],
+    phieuTraHangList: [{ id: 4, soPhieu: "RET-20261130-0004", tongTienHoan: "80000.00" }],
+  });
+  assert.equal(kq.traHet, true);
+  assert.equal(kq.soLuongMua, 1);
+  assert.equal(kq.soLuongTra, 1);
+  assert.equal(kq.daHoan, 80000);
+  assert.equal(kq.phieu.length, 1);
+});
+
+test("traHangCuaDon: trả một phần qua hai phiếu", () => {
+  const kq = traHangCuaDon({
+    chiTiet: [
+      { id: 1, soLuongDat: 1 },
+      { id: 2, soLuongDat: 2, soLuongDaTra: 1 },
+      { id: 3, soLuongDat: 1, soLuongDaTra: 1 },
+    ],
+    phieuTraHangList: [{ tongTienHoan: 350000 }, { tongTienHoan: 120000 }],
+  });
+  assert.equal(kq.traHet, false);
+  assert.equal(kq.soLuongMua, 4);
+  assert.equal(kq.soLuongTra, 2);
+  assert.equal(kq.daHoan, 470000);
+});
+
+test("dongHangBan: số đã trả của dòng, 0 khi máy chủ không gửi", () => {
+  const [a, b] = dongHangBan([
+    { id: 1, tenSanPham: "Áo / Trắng / M", soLuongDat: 2, donGia: 10, soLuongDaTra: "1.000" },
+    { id: 2, tenSanPham: "Quần / Đen / 32", soLuongDat: 1, donGia: 20 },
+  ]);
+  assert.equal(a.daTra, 1);
+  assert.equal(b.daTra, 0);
 });

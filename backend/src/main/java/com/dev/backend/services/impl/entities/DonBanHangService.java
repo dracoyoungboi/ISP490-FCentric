@@ -37,6 +37,7 @@ import com.dev.backend.services.impl.BaseServiceImpl;
 import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import com.dev.backend.utils.ShopeeWaybillMetadataHelper;
 import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import jakarta.persistence.Tuple;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -52,6 +53,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.dev.backend.dto.response.customize.LazadaOrderTrackingDto;
@@ -173,6 +175,13 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
     private PosPaymentRepository posPaymentRepository;
 
     @Autowired
+    private com.dev.backend.repository.ChiTietPhieuTraHangRepository chiTietPhieuTraHangRepository;
+
+    @Autowired
+    @Lazy
+    private com.dev.backend.services.impl.trahang.TraHangTaiQuayService traHangTaiQuayService;
+
+    @Autowired
     private BangChungDongGoiService bangChungDongGoiService;
 
     @Autowired
@@ -271,15 +280,47 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         super(repository);
     }
 
-    /** Trường lọc ảo tuKhoa (ô tìm toàn hệ thống, ô tìm trang Đơn bán): tách ra, phần còn lại lọc như cũ. */
+    /**
+     * Trường lọc ảo "đơn bán tại quầy" (ô Kênh = POS ở trang Đơn bán). Đơn POS không gắn kênh bán hàng, nhận ra bằng
+     * việc có thanh toán tại quầy (pos_payment), cùng cách Tổng quan và Kế toán đang dùng.
+     */
+    static final String TRUONG_TAI_QUAY = "laDonTaiQuay";
+
+    /**
+     * Trường lọc ảo tuKhoa (ô tìm toàn hệ thống, ô tìm trang Đơn bán) và laDonTaiQuay: tách ra, phần còn lại lọc như cũ.
+     */
     @Override
     protected Specification<DonBanHang> createSpecification(List<FilterCriteria> filters) {
-        TuKhoaTimKiem.Tach tach = TuKhoaTimKiem.tach(filters);
-        if (!tach.coTruong()) {
-            return super.createSpecification(filters);
+        Boolean taiQuay = null;
+        if (filters != null && filters.stream().anyMatch(f -> f != null && TRUONG_TAI_QUAY.equals(f.getFieldName()))) {
+            List<FilterCriteria> khac = new ArrayList<>();
+            for (FilterCriteria f : filters) {
+                if (f != null && TRUONG_TAI_QUAY.equals(f.getFieldName())) {
+                    taiQuay = f.getValue() == null || Boolean.parseBoolean(String.valueOf(f.getValue()));
+                } else {
+                    khac.add(f);
+                }
+            }
+            filters = khac;
         }
-        Specification<DonBanHang> conLai = super.createSpecification(tach.conLai());
-        return tach.tuKhoa() == null ? conLai : conLai.and(theoTuKhoa(tach.tuKhoa(), tach.chinhXac()));
+        TuKhoaTimKiem.Tach tach = TuKhoaTimKiem.tach(filters);
+        Specification<DonBanHang> spec = !tach.coTruong()
+                ? super.createSpecification(filters)
+                : super.createSpecification(tach.conLai());
+        if (tach.coTruong() && tach.tuKhoa() != null) {
+            spec = spec.and(theoTuKhoa(tach.tuKhoa(), tach.chinhXac()));
+        }
+        return taiQuay == null ? spec : spec.and(theoTaiQuay(taiQuay));
+    }
+
+    /** Đơn có (hoặc không có) thanh toán tại quầy. Dùng EXISTS để một đơn nhiều lần thanh toán không bị nhân dòng. */
+    static Specification<DonBanHang> theoTaiQuay(boolean taiQuay) {
+        return (root, query, cb) -> {
+            jakarta.persistence.criteria.Subquery<Long> tt = query.subquery(Long.class);
+            Root<PosPayment> pp = tt.from(PosPayment.class);
+            tt.select(pp.get("id")).where(cb.equal(pp.get("donBanHangId"), root.get("id")));
+            return taiQuay ? cb.exists(tt) : cb.not(cb.exists(tt));
+        };
     }
 
     /**
@@ -619,11 +660,19 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         // Map đơn bán
         DonBanHangDto donDto = donBanHangMapper.toDto(don);
 
-        // Map chi tiết đơn
+        // Map chi tiết đơn, kèm số khách đã trả lại của từng dòng (cột SL ghi "Đã trả n")
+        Map<Integer, BigDecimal> daTraTheoDong = new HashMap<>();
+        for (Object[] r : chiTietPhieuTraHangRepository.daTraTheoDong(id)) {
+            daTraTheoDong.put(((Number) r[0]).intValue(), (BigDecimal) r[1]);
+        }
         List<ChiTietDonBanHangDto> chiTietDtos =
                 don.getChiTietDonBanHangs()
                         .stream()
-                        .map(chiTietDonBanHangMapper::toDto)
+                        .map(ct -> {
+                            ChiTietDonBanHangDto dto = chiTietDonBanHangMapper.toDto(ct);
+                            dto.setSoLuongDaTra(daTraTheoDong.get(ct.getId()));
+                            return dto;
+                        })
                         .toList();
 
         // Lấy danh sách phiếu xuất kho liên quan
@@ -695,6 +744,11 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
                         ? tinhThieuTonTaiKho(don, don.getKhoXuat())
                         : null)
                 .taiChinhSan(taiChinhSan)
+                // Biên bản trả ở POS chỉ mở cho quản trị viên và bán hàng: vai trò kho không nhận phần tài khoản hoàn tiền
+                .phieuTraHangList(daTraTheoDong.isEmpty() ? List.of() : traHangTaiQuayService.phieuCuaDon(id,
+                        currentUser != null && currentUser.getVaiTro() != null
+                                && (currentUser.getVaiTro().contains(IRoleType.quan_tri_vien)
+                                || currentUser.getVaiTro().contains(IRoleType.nhan_vien_ban_hang))))
                 .build();
     }
 
@@ -1279,13 +1333,28 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
      * sinh lệnh hoàn kệ (phiếu nhặt), thu hồi phiếu xuất chưa xuất. Đơn đã xuất kho (hoặc hoàn thành / hoàn trả)
      * thì KHÔNG chuyển sang hủy — chỉ ghi nhật ký để xử lý hoàn trả. Đơn được nạp trong giao dịch này nên quan hệ
      * lazy (phiếu nhặt) đọc được — job đồng bộ gọi qua proxy, không truyền entity tách rời.
+     * READ COMMITTED như các luồng ghi sổ kệ khác: lệnh hoàn kệ đọc có khóa các lệnh chờ của lô, ở REPEATABLE READ thì
+     * khóa cả khoảng chỉ mục nên hai lần hủy cùng kho chạy song song có thể khóa chéo nhau (một lần bị bỏ ngang). Mức cô
+     * lập chỉ có hiệu lực ở nơi mở giao dịch: job đồng bộ chạy theo lịch gọi tới đây ngoài giao dịch nên giao dịch mở ở
+     * đây. Webhook Shopify (OmnichannelOrderSyncJob.processShopifyWebhookOrder), nút Lấy đơn và Đồng bộ tất cả
+     * (KenhBanHangDongBoServiceImpl) mở giao dịch ở chỗ của chúng với mức mặc định: ở các đường đó mức này không có tác dụng.
      *
      * @return true nếu đơn đã được chuyển sang Đã hủy
      */
-    @Transactional(rollbackFor = Exception.class)
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.READ_COMMITTED)
     public boolean huyDonTuSan(Integer donId, String lyDo) {
         DonBanHang don = repository.findById(donId).orElse(null);
-        if (don == null || Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
+        if (don == null) {
+            return false;
+        }
+        // Khóa dòng đơn rồi đọc lại trước khi xét trạng thái: job đồng bộ, webhook hay nút Lấy đơn cùng báo hủy một đơn thì
+        // lần sau chờ lần trước xong và thấy đơn đã hủy, không cắt phiếu nhặt / ghi lệnh hoàn kệ, giữ hàng lần nữa. Ghi trước
+        // các thay đổi bên gọi đã làm trên đơn (refresh bỏ thay đổi chưa ghi)
+        if (entityManager != null) {
+            entityManager.flush();
+            entityManager.refresh(don, LockModeType.PESSIMISTIC_WRITE);
+        }
+        if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
             return false;
         }
         Integer trangThai = don.getTrangThai();
@@ -1351,7 +1420,8 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         ghiNhatKyDon(don, "tien_trinh_tu_shopify", "Shopify xác nhận đang xử lý; đơn chuyển sang chờ nhặt");
     }
 
-    @Transactional
+    /** READ COMMITTED: có thể gọi thẳng huyDonTuSan (gọi trong lớp, không qua proxy) nên dùng cùng mức cô lập. */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public boolean capNhatTrangThaiGiaoHangTuSan(Integer donId, String trangThaiSan) {
         DonBanHang don = repository.findById(donId).orElse(null);
         if (don == null) {

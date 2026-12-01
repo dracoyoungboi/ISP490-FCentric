@@ -72,11 +72,28 @@ public class KiemKePhamViService {
         }
     }
 
-    /** Một vướng mắc: mã lỗi STK_* và câu cho người dùng (theo khóa; {@link #noiDung()} là câu tiếng Việt). */
-    public record VanDe(String ma, ThongDiep cau) {
+    /**
+     * Một vướng mắc: mã lỗi STK_* và câu cho người dùng (theo khóa; {@link #noiDung()} là câu tiếng Việt). {@code loai}
+     * (hằng {@code LOAI_*}, có thể null) cho giao diện gắn nút gỡ; {@code thamChieuId}: id chứng từ khi vướng đúng một
+     * chứng từ (mở thẳng chứng từ đó), null khi nhiều.
+     */
+    public record VanDe(String ma, ThongDiep cau, String loai, Integer thamChieuId) {
+        public VanDe(String ma, ThongDiep cau) {
+            this(ma, cau, null, null);
+        }
+
         public String noiDung() {
             return cau.tiengViet();
         }
+    }
+
+    /** Loại vướng mắc (KiemKeDto.VanDe.loai): nút gỡ ở khung Xem trước. */
+    public static final String LOAI_PHIEU_NHAT = "PHIEU_NHAT", LOAI_PHIEU_XUAT = "PHIEU_XUAT", LOAI_QR_POS = "QR_POS",
+            LOAI_HOAN_KE = "HOAN_KE", LOAI_DON_DA_NHAT = "DON_DA_NHAT", LOAI_CHUA_CO_KE = "CHUA_CO_KE";
+
+    /** Id chứng từ khi tập có đúng một phần tử (mở thẳng chứng từ đó), không thì null. */
+    private static Integer motId(Set<Integer> ids) {
+        return ids.size() == 1 ? ids.iterator().next() : null;
     }
 
     /**
@@ -336,7 +353,7 @@ public class KiemKePhamViService {
                        (SELECT GROUP_CONCAT(pv.vi_tri_kho_id) FROM phan_bo_lo_nhat_hang_vi_tri pv
                          WHERE pv.phan_bo_lo_nhat_hang_id = pb.id) AS ke_ids,
                 """ + (coChiaKe ? "pb.chia_ke" : "0") + """
-                 AS chia_ke
+                 AS chia_ke, ds.id
                   FROM phan_bo_lo_nhat_hang pb
                   JOIN chi_tiet_nhat_hang ct ON ct.id = pb.chi_tiet_nhat_hang_id
                   JOIN danh_sach_nhat_hang ds ON ds.id = ct.danh_sach_nhat_hang_id
@@ -345,6 +362,7 @@ public class KiemKePhamViService {
                  ORDER BY ds.id, pb.id
                 """).setParameter("kho", kho.getId()).getResultList();
         List<ThongDiep> vuongNhat = new ArrayList<>();
+        Set<Integer> phieuNhatVuong = new HashSet<>();
         for (Object[] r : nhat) {
             Integer lo = ((Number) r[3]).intValue();
             boolean vuong;
@@ -352,10 +370,14 @@ public class KiemKePhamViService {
             else if (theoDanhMuc) vuong = loDanhMuc.contains(lo);
             else if ((r[4] != null && !((String) r[4]).isBlank()) || daChia(r[5])) vuong = keTrongPhamVi((String) r[4], keIds);
             else vuong = loTrongPhamVi.contains(lo);
-            if (vuong) vuongNhat.add(ThongDiep.of("khoVanHanh.mucPhieuLoSp", r[0], r[1], so((BigDecimal) r[2])));
+            if (vuong) {
+                vuongNhat.add(ThongDiep.of("khoVanHanh.mucPhieuLoSp", r[0], r[1], so((BigDecimal) r[2])));
+                phieuNhatVuong.add(((Number) r[6]).intValue());
+            }
         }
         if (!vuongNhat.isEmpty()) {
-            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongPhieuNhat", gonTheoKhoa(vuongNhat))));
+            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongPhieuNhat", gonTheoKhoa(vuongNhat)),
+                    LOAI_PHIEU_NHAT, motId(phieuNhatVuong)));
         }
 
         // Phiếu xuất chưa xuất: hàng đã rời kệ nhưng sổ kệ còn tính. Phiếu tạo từ phiếu nhặt đã chia kệ thì xét các kệ còn
@@ -367,7 +389,7 @@ public class KiemKePhamViService {
                          WHERE ds.trang_thai = 'da_nhat' AND ds.kho_xuat_id = p.kho_id
                            AND (ds.phieu_xuat_kho_id = p.id
                                 OR ds.id = (SELECT d.danh_sach_nhat_hang_id FROM don_ban_hang d WHERE d.id = p.don_ban_hang_id))
-                         ORDER BY ds.id DESC LIMIT 1) AS phieu_nhat
+                         ORDER BY ds.id DESC LIMIT 1) AS phieu_nhat, p.id
                   FROM chi_tiet_phieu_xuat_kho ct
                   JOIN phieu_xuat_kho p ON p.id = ct.phieu_xuat_kho_id
                   JOIN lo_hang l ON l.id = ct.lo_hang_id
@@ -396,6 +418,7 @@ public class KiemKePhamViService {
             }
         }
         List<ThongDiep> vuongXuat = new ArrayList<>();
+        Set<Integer> phieuXuatVuong = new HashSet<>();
         for (Object[] r : xuat) {
             Integer lo = ((Number) r[3]).intValue();
             Map<Integer, String> cuaPhieu = r[4] == null ? null : keChoXuat.get(((Number) r[4]).intValue());
@@ -403,10 +426,14 @@ public class KiemKePhamViService {
             if (toanKho || theoDanhMuc) vuong = toanKho || loTrongPhamVi.contains(lo) || loDanhMuc.contains(lo);
             else if (cuaPhieu != null && cuaPhieu.containsKey(lo)) vuong = keTrongPhamVi(cuaPhieu.get(lo), keIds);
             else vuong = loTrongPhamVi.contains(lo);
-            if (vuong) vuongXuat.add(ThongDiep.of("khoVanHanh.mucPhieuLoSp", r[0], r[1], so((BigDecimal) r[2])));
+            if (vuong) {
+                vuongXuat.add(ThongDiep.of("khoVanHanh.mucPhieuLoSp", r[0], r[1], so((BigDecimal) r[2])));
+                phieuXuatVuong.add(((Number) r[5]).intValue());
+            }
         }
         if (!vuongXuat.isEmpty()) {
-            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongPhieuXuat", gonTheoKhoa(vuongXuat))));
+            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongPhieuXuat", gonTheoKhoa(vuongXuat)),
+                    LOAI_PHIEU_XUAT, motId(phieuXuatVuong)));
         }
 
         // Chỉ giao dịch còn có thể giữ hàng: chờ khách trả (PENDING) hoặc tiền về lỗi chờ quản lý xử lý (PAID_ERROR).
@@ -453,7 +480,8 @@ public class KiemKePhamViService {
                 if (vuong) vuongQr.add(moTaQr.get(ma));
             });
             if (!vuongQr.isEmpty()) {
-                kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongQrPos", gonTheoKhoa(vuongQr))));
+                kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongQrPos", gonTheoKhoa(vuongQr)),
+                        LOAI_QR_POS, null));
             }
         }
         return kq;
@@ -462,8 +490,10 @@ public class KiemKePhamViService {
     /**
      * Hàng đã rời kệ nhưng sổ kệ vẫn tính (đếm lúc này ra thiếu giả, duyệt ghi giảm tồn sai):
      * <ol>
-     *   <li>Lệnh hoàn kệ chờ cất (đơn / phiếu chuyển hủy sau khi đã nhặt). Lệnh chỉ ghi mã hàng (lô thường trống) nên xét
-     *   theo mã: kiểm toàn kho, mã thuộc danh mục đang kiểm, hoặc mã có lô trên kệ trong phạm vi (chặn bảo thủ).</li>
+     *   <li>Lệnh hoàn kệ cũ, không có lô (tạo trước khi lệnh ghi lô, hoặc phần quét vượt phân bổ): sổ kệ chưa bớt phần này
+     *   nên xét theo mã — kiểm toàn kho, mã thuộc danh mục đang kiểm, hoặc mã có lô trên kệ trong phạm vi (chặn bảo thủ).
+     *   Lệnh có lô thì hàng đã ra khỏi sổ kệ (là hàng chưa có kệ, xem {@link #tonChuaCoKe}): đếm kệ không thiếu giả nên
+     *   không chặn ở đây.</li>
      *   <li>Đơn bán đã nhặt xong mà phiếu xuất bị hủy tay, chưa tạo lại: hàng nằm ở khu đóng gói, tạo lại phiếu rồi xuất
      *   kho sẽ trừ tồn thêm lần nữa sau khi duyệt đã ghi giảm.</li>
      * </ol>
@@ -477,27 +507,28 @@ public class KiemKePhamViService {
 
         @SuppressWarnings("unchecked")
         List<Object[]> hoanKe = em.createNativeQuery("""
-                SELECT l.ma_lo, cb.so_luong_hien_tai, cb.lo_hang_id, bt.ma_sku, bt.id, sp.danh_muc_id
+                SELECT cb.so_luong_hien_tai, bt.ma_sku, bt.id, sp.danh_muc_id
                   FROM canh_bao cb
                   JOIN bien_the_san_pham bt ON bt.id = cb.bien_the_san_pham_id
                   JOIN san_pham_quan_ao sp ON sp.id = bt.san_pham_id
-                  LEFT JOIN lo_hang l ON l.id = cb.lo_hang_id
                  WHERE cb.kho_id = :kho AND cb.loai_canh_bao = 'HOAN_KE_CHO_CAT' AND cb.trang_thai = 0
+                   AND cb.lo_hang_id IS NULL
                  ORDER BY cb.id
                 """).setParameter("kho", kho.getId()).getResultList();
-        List<ThongDiep> vuongHoanKe = new ArrayList<>();
+        // Gộp theo mã: nhiều lệnh cùng mã hiện một mục với tổng số
+        Map<String, BigDecimal> theoMa = new LinkedHashMap<>();
         for (Object[] r : hoanKe) {
-            Integer lo = r[2] == null ? null : ((Number) r[2]).intValue();
-            Integer bienThe = ((Number) r[4]).intValue();
-            Integer dm = r[5] == null ? null : ((Number) r[5]).intValue();
-            boolean vuong = toanKho || (theoDanhMuc && dm != null && danhMuc.contains(dm))
-                    || (lo != null ? loTrongPhamVi.contains(lo) : bienTheTrongPhamVi.contains(bienThe));
+            Integer bienThe = ((Number) r[2]).intValue();
+            Integer dm = r[3] == null ? null : ((Number) r[3]).intValue();
+            boolean vuong = toanKho || (theoDanhMuc && dm != null && danhMuc.contains(dm)) || bienTheTrongPhamVi.contains(bienThe);
             if (!vuong) continue;
-            vuongHoanKe.add(lo != null ? ThongDiep.of("khoVanHanh.mucLoSp", r[0], so((BigDecimal) r[1]))
-                    : ThongDiep.of("khoVanHanh.mucMaSp", r[3], so((BigDecimal) r[1])));
+            theoMa.merge(String.valueOf(r[1]), r[0] == null ? BigDecimal.ZERO : (BigDecimal) r[0], BigDecimal::add);
         }
-        if (!vuongHoanKe.isEmpty()) {
-            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongHoanKe", gonTheoKhoa(vuongHoanKe))));
+        if (!theoMa.isEmpty()) {
+            List<ThongDiep> vuongHoanKe = new ArrayList<>();
+            theoMa.forEach((ma, sl) -> vuongHoanKe.add(ThongDiep.of("khoVanHanh.mucMaSp", ma, so(sl))));
+            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongHoanKe", gonTheoKhoa(vuongHoanKe)),
+                    LOAI_HOAN_KE, null));
         }
 
         // Đơn đã nhặt xong (phiếu nhặt da_nhat), không còn phiếu xuất mở, còn hàng chưa xuất: phần còn lại đang ở khu đóng gói
@@ -507,7 +538,8 @@ public class KiemKePhamViService {
                        SUM(ct.so_luong_dat) - COALESCE((SELECT SUM(cx.so_luong_xuat) FROM chi_tiet_phieu_xuat_kho cx
                                                          JOIN phieu_xuat_kho px ON px.id = cx.phieu_xuat_kho_id
                                                         WHERE px.don_ban_hang_id = d.id AND px.trang_thai = 3
-                                                          AND cx.bien_the_san_pham_id = bt.id AND cx.lo_hang_id IS NOT NULL), 0) AS con
+                                                          AND cx.bien_the_san_pham_id = bt.id AND cx.lo_hang_id IS NOT NULL), 0) AS con,
+                       d.id
                   FROM don_ban_hang d
                   JOIN danh_sach_nhat_hang ds ON ds.id = d.danh_sach_nhat_hang_id AND ds.trang_thai = 'da_nhat'
                   JOIN chi_tiet_don_ban_hang ct ON ct.don_ban_hang_id = d.id
@@ -520,15 +552,18 @@ public class KiemKePhamViService {
                  ORDER BY d.id, bt.id
                 """).setParameter("kho", kho.getId()).getResultList();
         List<ThongDiep> vuongDon = new ArrayList<>();
+        Set<Integer> donVuong = new HashSet<>();
         for (Object[] r : donNhat) {
             Integer bienThe = ((Number) r[2]).intValue();
             Integer dm = r[3] == null ? null : ((Number) r[3]).intValue();
             if (toanKho || (theoDanhMuc && dm != null && danhMuc.contains(dm)) || bienTheTrongPhamVi.contains(bienThe)) {
                 vuongDon.add(ThongDiep.of("khoVanHanh.mucDonMaSp", r[0], r[1], so(new BigDecimal(r[4].toString()))));
+                donVuong.add(((Number) r[5]).intValue());
             }
         }
         if (!vuongDon.isEmpty()) {
-            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongDonDaNhatChuaCoPhieuXuat", gonTheoKhoa(vuongDon))));
+            kq.add(new VanDe(MaLoi.STK_PENDING_PICK, ThongDiep.of("khoVanHanh.vuongDonDaNhatChuaCoPhieuXuat", gonTheoKhoa(vuongDon)),
+                    LOAI_DON_DA_NHAT, motId(donVuong)));
         }
         return kq;
     }
@@ -588,6 +623,26 @@ public class KiemKePhamViService {
                         ThongDiep.of("khoVanHanh.canhBaoPhieuNhapDaGanKe", gonTheoKhoa(new ArrayList<>(phieu)))));
             }
         }
+        // Kiểm theo khu / kệ: hàng chờ hoàn kệ (lệnh có lô) đã ra khỏi sổ kệ nên không chặn; nhưng nếu người kho đã cất tay
+        // lên kệ mà chưa bấm Xếp kệ thì lúc đếm ra thừa, duyệt cộng vào, rồi Xếp kệ cộng thêm lần nữa. Nhắc các lô có dòng
+        // sổ kệ (kể cả 0) ở kệ trong phạm vi — kệ hàng vừa được lấy ra
+        if (!keIds.isEmpty() && !IKiemKe.TOAN_BO.equals(loai)) {
+            @SuppressWarnings("unchecked")
+            List<Object[]> cho = em.createNativeQuery("""
+                    SELECT l.ma_lo, SUM(cb.so_luong_hien_tai)
+                      FROM canh_bao cb JOIN lo_hang l ON l.id = cb.lo_hang_id
+                     WHERE cb.kho_id = :kho AND cb.loai_canh_bao = 'HOAN_KE_CHO_CAT' AND cb.trang_thai = 0
+                       AND cb.lo_hang_id IN (SELECT t.lo_hang_id FROM ton_kho_vi_tri t WHERE t.vi_tri_kho_id IN (:ke))
+                     GROUP BY l.ma_lo
+                     ORDER BY l.ma_lo
+                    """).setParameter("kho", kho.getId()).setParameter("ke", keIds).getResultList();
+            if (!cho.isEmpty()) {
+                List<ThongDiep> lo = new ArrayList<>();
+                for (Object[] r : cho) lo.add(ThongDiep.of("khoVanHanh.mucLoSp", r[0], so(new BigDecimal(r[1].toString()))));
+                kq.add(new VanDe(MaLoi.STK_SCOPE_WARNING, ThongDiep.of("khoVanHanh.canhBaoHoanKeTrongPhamVi", gonTheoKhoa(lo)),
+                        LOAI_HOAN_KE, null));
+            }
+        }
         return kq;
     }
 
@@ -617,7 +672,8 @@ public class KiemKePhamViService {
                 if (ton > trenKe) chua.add(ThongDiep.of("khoVanHanh.mucMaSp", r[1], ton - trenKe));
             }
             if (!chua.isEmpty()) {
-                kq.add(new VanDe(MaLoi.STK_INVALID_SCOPE, ThongDiep.of("khoVanHanh.conHangChuaCoKe", gonTheoKhoa(chua))));
+                kq.add(new VanDe(MaLoi.STK_INVALID_SCOPE, ThongDiep.of("khoVanHanh.conHangChuaCoKe", gonTheoKhoa(chua)),
+                        LOAI_CHUA_CO_KE, null));
             }
         }
         if (!loTrongPhamVi.isEmpty()) {

@@ -7,6 +7,7 @@ import { t } from "../../i18n/t.js";
 
 /** Lý do của kệ gợi ý / kệ liên quan (ChonKeGoiY ở máy chủ). */
 export const LY_DO_KE = {
+  KE_VUA_LAY: t("Kệ đã lấy hàng ra"),
   KE_CUA_LO: t("Kệ của lô"),
   DANG_CHUA_LO: t("Lô đang ở kệ này"),
   CUNG_SKU: t("Kệ đang có cùng SKU"),
@@ -23,6 +24,13 @@ export const CHAN_KE = {
 
 /** Khóa nhóm của hàng không rõ chứng từ (luôn ở cuối). */
 export const KHONG_RO_NGUON = "khong-ro";
+/**
+ * Khóa nhóm của lô có hàng chờ hoàn kệ (luôn ở đầu): hàng đang giữ chưa bán được tới khi xếp kệ — hàng đã nhặt mà đơn /
+ * phiếu chuyển bị hủy, hàng khách trả vừa nhập kho.
+ */
+export const KHOA_HOAN_KE = "hoan-ke";
+/** Lý do lệnh hoàn kệ của hàng khách trả (KiemKeDto.HoanKe.lyDo); chứng từ là phiếu nhập khách trả. */
+export const LY_DO_KHACH_TRA = "KHACH_TRA";
 
 const so = (v) => {
   const n = Number(v);
@@ -56,24 +64,66 @@ export function cauKhongGoiY(h) {
   return t("Chưa kệ nào trong kho có sản phẩm này");
 }
 
-/** Khóa nhóm của một lô: phiếu nhập gần nhất, không có thì nhóm "không rõ chứng từ". */
-export const khoaNhom = (h) => (h?.nguon?.phieuNhapId != null ? String(h.nguon.phieuNhapId) : KHONG_RO_NGUON);
+/**
+ * Khóa nhóm của một lô: lô có hàng chờ hoàn kệ vào nhóm "Chờ hoàn kệ"; còn lại theo phiếu nhập gần nhất, không có thì
+ * nhóm "không rõ chứng từ".
+ */
+export const khoaNhom = (h) =>
+  so(h?.choHoanKe) > 0 ? KHOA_HOAN_KE : h?.nguon?.phieuNhapId != null ? String(h.nguon.phieuNhapId) : KHONG_RO_NGUON;
 
 /**
- * Gom lô theo chứng từ nhập, giữ thứ tự xuất hiện (máy chủ trả chứng từ mới nhất trước); nhóm không rõ chứng từ ở cuối.
- * Trả `[{ khoa, nguon, ds }]`.
+ * Gom lô theo chứng từ nhập, giữ thứ tự xuất hiện (máy chủ trả chứng từ mới nhất trước); nhóm chờ hoàn kệ ở đầu, nhóm
+ * không rõ chứng từ ở cuối. Trả `[{ khoa, nguon, hoanKe, ds }]` (`hoanKe` true: nhóm chờ hoàn kệ, `nguon` null).
  */
 export function nhomTheoNguon(ds) {
   const nhom = new Map();
   for (const h of ds ?? []) {
     const k = khoaNhom(h);
-    if (!nhom.has(k)) nhom.set(k, { khoa: k, nguon: h.nguon ?? null, ds: [] });
+    const laHoanKe = k === KHOA_HOAN_KE;
+    if (!nhom.has(k)) nhom.set(k, { khoa: k, nguon: laHoanKe ? null : (h.nguon ?? null), hoanKe: laHoanKe, ds: [] });
     nhom.get(k).ds.push(h);
   }
   const kq = [...nhom.values()];
   const cuoi = kq.findIndex((n) => n.khoa === KHONG_RO_NGUON);
   if (cuoi >= 0) kq.push(...kq.splice(cuoi, 1));
+  const dau = kq.findIndex((n) => n.khoa === KHOA_HOAN_KE);
+  if (dau > 0) kq.unshift(...kq.splice(dau, 1));
   return kq;
+}
+
+/** Lệnh hoàn kệ mới nhất của lô (máy chủ trả mới trước) và số lệnh còn lại; null khi lô không có hàng chờ hoàn kệ. */
+export function lenhHoanKe(h) {
+  const ds = Array.isArray(h?.hoanKe) ? h.hoanKe : [];
+  if (!ds.length || so(h?.choHoanKe) <= 0) return null;
+  return { lenh: ds[0], them: ds.length - 1 };
+}
+
+/**
+ * "Đơn SHP-1 bị hủy" / "Phiếu chuyển PCK-1 bị hủy": chứng từ bị hủy sau khi đã nhặt của một lệnh hoàn kệ; "Khách trả
+ * PN-RET-1": phiếu nhập của hàng khách trả đang giữ.
+ */
+export function cauHoanKe(lenh) {
+  if (!lenh) return "";
+  if (lenh.lyDo === LY_DO_KHACH_TRA) {
+    return lenh.soChungTu ? t("Khách trả {{soPhieu}}", { soPhieu: lenh.soChungTu }) : t("Hàng khách trả");
+  }
+  if (lenh.lyDo === "CHUYEN_KHO_HUY") {
+    return lenh.soChungTu ? t("Phiếu chuyển {{soPhieu}} bị hủy", { soPhieu: lenh.soChungTu }) : t("Phiếu chuyển kho bị hủy");
+  }
+  return lenh.soChungTu ? t("Đơn {{soDon}} bị hủy", { soDon: lenh.soChungTu }) : t("Đơn bán bị hủy");
+}
+
+/** Trang chứng từ của lệnh hoàn kệ (đơn bán / phiếu chuyển kho bị hủy, phiếu nhập khách trả); null khi không rõ chứng từ. */
+export function duongDanHoanKe(lenh) {
+  if (lenh?.chungTuId == null) return null;
+  if (lenh.lyDo === LY_DO_KHACH_TRA) return `/goods-receipts/${lenh.chungTuId}`;
+  return lenh.lyDo === "CHUYEN_KHO_HUY" ? `/transfer-tickets/${lenh.chungTuId}` : `/sales-orders/${lenh.chungTuId}`;
+}
+
+/** Tổng hàng chờ hoàn kệ: số lô và số sản phẩm. */
+export function tongChoHoanKe(ds) {
+  const co = (ds ?? []).filter((h) => so(h?.choHoanKe) > 0);
+  return { soLo: co.length, soLuong: co.reduce((s, h) => s + so(h.choHoanKe), 0) };
 }
 
 /** Tên nhóm theo loại chứng từ. */
@@ -108,17 +158,32 @@ export function phanCuaChungTu(h, { phieuChuyen = null, phieuNhap = null } = {})
  * Lô thu về phần của một chứng từ: `chuaCoKe` = phần của chứng từ; phần phiếu nhặt đang giữ tính vào phần ngoài chứng từ
  * trước, nên số xếp được = min(phần của chứng từ, số xếp được của cả lô). `nguon` đổi sang phiếu nhập của chứng từ đang
  * lọc (`chungTu` của phần khớp mới nhất) khi phiếu nhập gần nhất của lô là phiếu khác (vd. phiếu giao bù cùng lô).
+ * Hàng khách trả đang giữ của chính phiếu nhập đang lọc vẫn là hàng chờ hoàn kệ (xếp thì đóng lệnh của phiếu, nhả phần
+ * giữ); phần chờ hoàn kệ khác (đơn, phiếu chuyển bị hủy, phiếu khách trả khác) không thuộc chứng từ này.
  */
 function thuVePhan(h, phan, loc) {
   const khop = (p) => (loc.phieuChuyen == null || p?.phieuChuyenId === loc.phieuChuyen) && (loc.phieuNhap == null || p?.phieuNhapId === loc.phieuNhap);
   const chungTu = Array.isArray(h.phanTheoChungTu) ? h.phanTheoChungTu.find((p) => khop(p) && p.chungTu)?.chungTu : null;
   const nguon = chungTu && chungTu.phieuNhapId !== h.nguon?.phieuNhapId ? chungTu : h.nguon;
-  if (phan >= so(h.chuaCoKe) && nguon === h.nguon) return h;
+  const lenhCuaPhieu = loc.phieuNhap == null
+    ? []
+    : (Array.isArray(h.hoanKe) ? h.hoanKe : []).filter((l) => l?.lyDo === LY_DO_KHACH_TRA && l.chungTuId === loc.phieuNhap);
+  // Giữ nguyên lô chỉ khi phần của chứng từ phủ cả lô và lô không có lệnh hoàn kệ nào khác (dòng không được nêu đơn hủy
+  // hay phiếu khác trong màn lọc theo phiếu)
+  const conLenhKhac = (Array.isArray(h.hoanKe) ? h.hoanKe : []).length !== lenhCuaPhieu.length;
+  if (phan >= so(h.chuaCoKe) && nguon === h.nguon && !conLenhKhac) return h;
+  const chuaCoKe = Math.min(phan, so(h.chuaCoKe));
+  const choHoanKe = Math.min(chuaCoKe, so(h.choHoanKe), lenhCuaPhieu.reduce((s, l) => s + so(l.soLuong), 0));
+  // Phiếu nhặt chỉ giữ hàng chưa có kệ thường (máy chủ trừ hàng chờ hoàn kệ ra): phần giữ đổ vào hàng thường ngoài chứng
+  // từ trước, còn thừa mới vào hàng thường của chứng từ; hàng chờ hoàn kệ không gánh phần nào
+  const thuongNgoai = Math.max(0, (so(h.chuaCoKe) - so(h.choHoanKe)) - (chuaCoKe - choHoanKe));
   return {
     ...h,
     nguon,
-    chuaCoKe: Math.min(phan, so(h.chuaCoKe)),
-    dangGiuNhat: Math.max(0, so(h.dangGiuNhat) - (so(h.chuaCoKe) - Math.min(phan, so(h.chuaCoKe)))),
+    chuaCoKe,
+    dangGiuNhat: Math.max(0, so(h.dangGiuNhat) - thuongNgoai),
+    choHoanKe,
+    hoanKe: choHoanKe > 0 ? lenhCuaPhieu : [],
   };
 }
 

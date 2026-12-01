@@ -48,6 +48,9 @@ public class ChungTuXuatKeToan {
     public static final String LOAI_XUAT_KHAC_PXK = "xuat_khac_pxk";
     public static final String LOAI_NHAP_KHAC_PNK = "nhap_khac_pnk";
     public static final String LOAI_XUAT_KHAC_PNK = "xuat_khac_pnk";
+    /** Đợt kiểm kê kiểu cũ ghi sổ thẳng theo đợt (lich_su_giao_dich_kho.loai_tham_chieu = kiem_ke, không có phiếu điều chỉnh). */
+    public static final String LOAI_NHAP_KHAC_KK = "nhap_khac_kk";
+    public static final String LOAI_XUAT_KHAC_KK = "xuat_khac_kk";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

@@ -345,12 +345,19 @@ export function conTrongKe(viTri) {
 }
 
 /** Lý do kệ không chọn được (mã để so trong code; `lyDo` là chữ hiển thị). */
-export const KE_KHONG_DUOC = { KHONG_CO: "KHONG_CO", BAO_TRI: "BAO_TRI", DAY: "DAY", CHI_CON: "CHI_CON" };
+export const KE_KHONG_DUOC = { KHONG_CO: "KHONG_CO", BAO_TRI: "BAO_TRI", KIEM_KE: "KIEM_KE", DAY: "DAY", CHI_CON: "CHI_CON" };
+
+/**
+ * Kệ nhận hàng được về mặt trạng thái (khớp máy chủ khaiBaoLo): HOAT_DONG và DAY_HANG. DAY_HANG là cờ "đầy" máy chủ
+ * tự đặt khi kệ chạm sức chứa, không phải bảo trì: còn chỗ hay không vẫn tính theo sức chứa − đang chứa − chờ nhập.
+ */
+export const keNhanHang = (viTri) => !viTri?.trangThai || viTri.trangThai === "HOAT_DONG" || viTri.trangThai === "DAY_HANG";
 
 /** Kệ có chọn được cho `datLo` cái đạt không. { duoc, ma, lyDo } — lyDo dùng để ghi cạnh tên kệ bị khóa. */
 export function keDungDuoc(viTri, datLo = 0) {
   if (!viTri) return { duoc: false, ma: KE_KHONG_DUOC.KHONG_CO, lyDo: t("Không có kệ") };
-  if (viTri.trangThai && viTri.trangThai !== "HOAT_DONG") return { duoc: false, ma: KE_KHONG_DUOC.BAO_TRI, lyDo: t("Bảo trì") };
+  if (viTri.trangThai === "KHOA_KIEM_KE") return { duoc: false, ma: KE_KHONG_DUOC.KIEM_KE, lyDo: t("Đang kiểm kê") };
+  if (!keNhanHang(viTri)) return { duoc: false, ma: KE_KHONG_DUOC.BAO_TRI, lyDo: t("Bảo trì") };
   const con = conTrongKe(viTri);
   if (con === null) return { duoc: true, ma: "", lyDo: "" };
   if (con <= 0) return { duoc: false, ma: KE_KHONG_DUOC.DAY, lyDo: t("Đầy") };
@@ -362,11 +369,13 @@ export function keDungDuoc(viTri, datLo = 0) {
  * Kho có kệ đang hoạt động: chỉ khi đó lô có hàng đạt mới bắt chọn kệ (khớp backend khaiBaoLo). Kho có kệ nhưng
  * kệ nào cũng bảo trì thì hàng đạt nhập kho chưa gắn kệ.
  */
-export const coKeHoatDong = (viTris) => (viTris ?? []).some((v) => v.trangThai === "HOAT_DONG");
+export const coKeHoatDong = (viTris) => (viTris ?? []).some((v) => v.trangThai === "HOAT_DONG" || v.trangThai === "DAY_HANG");
 
 /** Câu báo khi quét / chọn phải kệ không dùng được. */
 export function cauKeKhongDuoc(ke, kt) {
-  return kt.ma === KE_KHONG_DUOC.BAO_TRI ? t("Kệ {{maViTri}} đang bảo trì, hãy chọn kệ khác.", { maViTri: ke.maViTri }) : t("Kệ {{maViTri}} đã đầy, hãy chọn kệ khác.", { maViTri: ke.maViTri });
+  if (kt.ma === KE_KHONG_DUOC.BAO_TRI) return t("Kệ {{maViTri}} đang bảo trì, hãy chọn kệ khác.", { maViTri: ke.maViTri });
+  if (kt.ma === KE_KHONG_DUOC.KIEM_KE) return t("Kệ {{maViTri}} đang kiểm kê, hãy chọn kệ khác.", { maViTri: ke.maViTri });
+  return t("Kệ {{maViTri}} đã đầy, hãy chọn kệ khác.", { maViTri: ke.maViTri });
 }
 
 /**
@@ -464,8 +473,8 @@ export function dieuKienKhoaLo(phien, { t: tg, viTris = [], coKe, keDangTai = fa
   }
   if (phan.length && tg.datLo > 0) {
     for (const x of phan) {
-      if (x.ke.trangThai && x.ke.trangThai !== "HOAT_DONG") {
-        loi.push(t("Kệ {{maViTri}} đang bảo trì, hãy chọn kệ khác.", { maViTri: x.ke.maViTri }));
+      if (!keNhanHang(x.ke)) {
+        loi.push(cauKeKhongDuoc(x.ke, keDungDuoc(x.ke, 0)));
         continue;
       }
       const con = conTrongKe(x.ke);

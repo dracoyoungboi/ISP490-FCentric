@@ -47,4 +47,9 @@ public class ChiTietPhieuNhapKhoDto {
     String cheDoXacNhanChatLuong;
     /** Cấu hình MA_LO_TIEN_TO: tiền tố mã lô gợi ý (mặc định LO). */
     String tienToMaLo;
+    /**
+     * Kho nhận đã khai báo kệ: phiếu khách trả nhập vào kho có kệ thì hàng chờ xếp kệ, chưa bán được; kho không có kệ
+     * nào thì nhập là bán được (câu hộp xác nhận nhập trả).
+     */
+    Boolean khoCoKe;
 }
