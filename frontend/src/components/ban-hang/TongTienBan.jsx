@@ -33,7 +33,12 @@ export default function TongTienBan({ trai, muc, chuThich, className }) {
                     m.con && "-mt-1 pl-3 text-[13px]",
                   )}
                 >
-                  {m.nhan}
+                  {m.goiY ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span>{m.nhan}</span>
+                      {m.goiY}
+                    </span>
+                  ) : m.nhan}
                 </dt>
                 <dd
                   className={cn(
