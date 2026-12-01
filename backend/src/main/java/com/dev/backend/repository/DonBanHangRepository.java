@@ -164,4 +164,18 @@ public interface DonBanHangRepository
             @Param("trangThais") List<Integer> trangThais,
             @Param("tuNgay") Instant tuNgay,
             Pageable pageable);
+
+    /** Lấy các đơn kênh gần đây (mới nhất trước) để đối soát tài chính thực nhận hoặc chuẩn hóa đơn hủy về 0đ. */
+    @Query("""
+        SELECT d FROM DonBanHang d
+        WHERE d.kenhBanHang.id = :kenhId
+          AND d.loaiChungTu = 'don_ban_hang'
+          AND d.maDonHangKenh IS NOT NULL
+          AND d.ngayDatHang >= :tuNgay
+        ORDER BY d.ngayDatHang DESC
+    """)
+    List<DonBanHang> findRecentChannelOrdersForFinance(
+            @Param("kenhId") Integer kenhId,
+            @Param("tuNgay") Instant tuNgay,
+            Pageable pageable);
 }
