@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { Delta } from "./ui";
 import GiaiThich from "./GiaiThich";
-import { bienDong, formatPhanTram, formatSo, formatTienNgan, ngayDayDu, tachTien, tenThuGiuaCau, tyLe } from "../tong-quan/tongQuanFormat";
+import { bienDong, formatPhanTram, formatSo, formatTien, formatTienNgan, ngayDayDu, tachTien, tenThuGiuaCau, tyLe } from "../tong-quan/tongQuanFormat";
 import { CHI_SO, giaTri } from "../tong-quan/tongQuanSoLieu";
 import { khoangChu, moTaKy } from "../tong-quan/kyXem";
 import { t } from "@/i18n";
@@ -153,6 +153,7 @@ function hopGiaiThich(a, b, kyTruocChu, tenKho, khoMoi) {
   const tb = (x) => (x && x.soDon > 0 && x.doanhThu > 0 ? x.doanhThu / x.soDon : null);
   const moiMo = khoMoi.map((x) => t(" {{kho}} mở ngày {{ngay}}, kỳ so sánh chưa có đủ số của kho này.", { kho: x.tenKho, ngay: ngayDayDu(x.ngayMo) })).join("");
   const bien = a.doanhThu > 0 ? a.loiNhuan / a.doanhThu : null;
+  const vonDaBan = Math.round(a.giaVonXuat ?? 0) - Math.round(a.giaVonTraTot ?? 0);
   return {
     doanhThu: {
       tieuDe: t("Doanh thu"),
@@ -168,17 +169,26 @@ function hopGiaiThich(a, b, kyTruocChu, tenKho, khoMoi) {
     },
     loiNhuan: {
       tieuDe: t("Lợi nhuận gộp"),
-      moTa: t("Doanh thu trừ giá vốn của hàng đã bán (giá nhập của từng lô). Hàng khách trả còn bán được thì cộng lại giá vốn; hàng trả bị lỗi không cộng lại. Chưa trừ phí sàn, vận chuyển, lương, mặt bằng."),
+      moTa: t("Tiền bán hàng trừ tiền vốn của hàng đã bán. Chưa trừ phí sàn, vận chuyển, lương, mặt bằng."),
+      // Số đồng đầy đủ, tiền vốn tính từ các số đã làm tròn để các dòng cộng trừ khớp nhau
       dong: [
-        [t("Doanh thu"), tien(a.doanhThu)],
-        [t("Giá vốn hàng đã xuất"), `− ${tien(a.giaVonXuat)}`],
-        [t("Giá vốn hàng trả còn bán được"), `+ ${tien(a.giaVonTraTot)}`],
-        [t("Lợi nhuận gộp"), tien(a.loiNhuan), true],
+        [t("Tiền bán hàng"), formatTien(Math.round(a.doanhThu))],
+        [t("Tiền vốn hàng đã bán"), `− ${formatTien(vonDaBan)}`],
+        [t("Lợi nhuận gộp"), formatTien(Math.round(a.doanhThu) - vonDaBan), true],
       ],
-      ghiChu: bien == null ? null : [
-        a.giaVonTraLoi ? t("Hàng trả lỗi {{tien}} giá vốn không cộng lại.", { tien: tien(a.giaVonTraLoi) }) : null,
-        t("Biên lãi {{bien}}: cứ 100.000 ₫ bán ra thì lãi gộp {{lai}} ₫.", { bien: formatPhanTram(bien * 100), lai: nf.format(Math.round((bien * 100000) / 1000) * 1000) }),
-      ].filter(Boolean).join(" "),
+      ghiChu: bien == null ? null : t("Cứ bán 100.000 ₫ thì lời {{lai}} ₫ ({{bien}}).", { bien: formatPhanTram(bien * 100), lai: nf.format(Math.round((bien * 100000) / 1000) * 1000) }),
+      chiTiet: a.giaVonTraTot || a.giaVonTraLoi ? {
+        cauHoi: t("Vì sao tiền vốn là {{tien}}?", { tien: formatTien(vonDaBan) }),
+        dong: [
+          [t("Vốn hàng đã giao khách"), formatTien(Math.round(a.giaVonXuat))],
+          [t("Khách trả về, còn bán lại được"), `− ${formatTien(Math.round(a.giaVonTraTot))}`],
+          [t("Tiền vốn hàng đã bán"), formatTien(vonDaBan), true],
+        ],
+        ghiChu: [
+          t("Hàng trả về còn tốt thì quay lại kho, chưa mất vốn."),
+          a.giaVonTraLoi ? t("Riêng {{tien}} hàng trả bị lỗi thì tính là vốn đã mất.", { tien: formatTien(Math.round(a.giaVonTraLoi)) }) : null,
+        ].filter(Boolean).join(" "),
+      } : null,
       lienKet: { to: "/reports/revenue", ten: t("Xem báo cáo doanh thu") },
     },
     soDon: {
