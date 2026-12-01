@@ -164,8 +164,8 @@ const LOAI_CO_TRANG_THAI_HOAT_DONG = [
 // Kệ: trạng thái là mã chữ (HOAT_DONG / BAO_TRI), nhãn lấy từ danh sách chọn của màn Vị trí kệ
 const TRANG_THAI_KE = Object.fromEntries(TRANG_THAI_KE_CHON.map((t) => [t.ma, t.ten]));
 const NHAN_LOAI_KHO = Object.fromEntries(LOAI_KHO_OPTIONS.map((o) => [o.value, o.label]));
-// Loại khách đã bỏ (19/11/2026, chỉ còn bán lẻ): giữ nhãn để đọc nhật ký cũ
-const NHAN_LOAI_KHACH_CU = { le: "Khách lẻ", si: "Khách sỉ", doanh_nghiep: "Doanh nghiệp" };
+// Trường loại khách chỉ còn trong nhật ký cũ (giá trị "le")
+const NHAN_LOAI_KHACH_CU = { le: "Khách lẻ" };
 
 // Tra nhãn chỉ theo khóa của chính bảng: khóa lạ trùng tên thuộc tính có sẵn (constructor, __proto__) không trả
 // hàm / đối tượng làm hỏng màn
