@@ -174,6 +174,9 @@ public class ShopeeOrderDto {
         @JsonProperty("model_quantity_purchased")
         Integer modelQuantityPurchased;
 
+        @JsonProperty("model_original_price")
+        Double modelOriginalPrice;
+
         @JsonProperty("model_discounted_price")
         Double modelDiscountedPrice;
 

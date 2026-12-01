@@ -33,4 +33,6 @@ public class DonBanHangDetailResponse {
     private Boolean choXacNhanSan;
     /** Đơn Chờ nhặt hàng mà kho xuất đang thiếu hàng (hoặc đang kiểm kê toàn kho); null khi kho đủ hoặc đơn ở bước khác. */
     private ThieuTonKhoXuatDto thieuTonKhoXuat;
+    /** Chi tiết tài chính đối soát sàn (ẩn với vai trò kho). */
+    private TaiChinhDonSanDto taiChinhSan;
 }
