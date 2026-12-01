@@ -123,4 +123,74 @@ class DonBanHangTaiChinhRbacTest {
         assertNotNull(resBan.getTaiChinhSan());
         assertEquals(new BigDecimal("86904"), resBan.getTaiChinhSan().getDoanhThuThucNhan());
     }
+
+    @Test
+    void theoYeuCauHuy_khongGoiCbLowerTrenClob_vaToDtoCoThongTinSanGanDungTrangThai() {
+        DonBanHangRepository repo = mock(DonBanHangRepository.class);
+        DonBanHangMapper mapper = mock(DonBanHangMapper.class);
+        DonBanHangService service = new DonBanHangService(repo);
+        ReflectionTestUtils.setField(service, "repository", repo);
+        ReflectionTestUtils.setField(service, "donBanHangMapper", mapper);
+
+        // 1. theoYeuCauHuy không gọi cb.lower()
+        var root = mock(jakarta.persistence.criteria.Root.class);
+        var query = mock(jakarta.persistence.criteria.CriteriaQuery.class);
+        var cb = mock(jakarta.persistence.criteria.CriteriaBuilder.class);
+        @SuppressWarnings("unchecked")
+        var ghiChuPath = (jakarta.persistence.criteria.Path<String>) mock(jakarta.persistence.criteria.Path.class);
+        when(root.<String>get("ghiChu")).thenReturn(ghiChuPath);
+        DonBanHangService.theoYeuCauHuy(true).toPredicate(root, query, cb);
+        org.mockito.Mockito.verify(cb, org.mockito.Mockito.never()).lower(org.mockito.ArgumentMatchers.any());
+        org.mockito.Mockito.verify(cb).like(ghiChuPath, "%[KHÁCH YÊU CẦU HỦY]%");
+
+        // 2. toDtoCoThongTinSan trả TAM_TINH / DA_QUYET_TOAN / DA_HUY và strip tag
+        TaiChinhDonSanDto tamTinh = TaiChinhDonSanDto.builder()
+                .kenh("TIKTOK_SHOP")
+                .trangThaiQuyetToan(TaiChinhDonSanDto.TRANG_THAI_TAM_TINH)
+                .doanhThuThucNhan(new BigDecimal("65500"))
+                .build();
+        String noteTamTinh = TaiChinhDonSanHelper.upsert("Đơn TTS #1", tamTinh);
+        DonBanHang donTamTinh = DonBanHang.builder()
+                .id(1).soDonHang("TTS-1").maDonHangKenh("1")
+                .kenhBanHang(KenhBanHang.builder().id(2).maKenh("TIKTOK").build())
+                .trangThai(0).tongCong(new BigDecimal("65500")).ghiChu(noteTamTinh).build();
+        when(mapper.toDto(donTamTinh)).thenReturn(DonBanHangDto.builder().id(1).soDonHang("TTS-1").ghiChu(noteTamTinh).build());
+
+        DonBanHangDto dtoTamTinh = service.toDtoCoThongTinSan(donTamTinh);
+        assertEquals("TAM_TINH", dtoTamTinh.getTrangThaiQuyetToanSan());
+        assertFalse(dtoTamTinh.getGhiChu().contains("[TAI_CHINH_SAN:"));
+
+        DonBanHang donHuy = DonBanHang.builder()
+                .id(2).soDonHang("TTS-2").maDonHangKenh("2")
+                .kenhBanHang(KenhBanHang.builder().id(2).maKenh("TIKTOK").build())
+                .trangThai(4).tongCong(BigDecimal.ZERO).ghiChu("Đơn TTS #2").build();
+        when(mapper.toDto(donHuy)).thenReturn(DonBanHangDto.builder().id(2).soDonHang("TTS-2").ghiChu("Đơn TTS #2").build());
+        assertEquals("DA_HUY", service.toDtoCoThongTinSan(donHuy).getTrangThaiQuyetToanSan());
+    }
+
+    @Test
+    void huyDonTuSan_datTongCongDonSanVeKhong() {
+        DonBanHangRepository repo = mock(DonBanHangRepository.class);
+        PhieuXuatKhoRepository pxRepo = mock(PhieuXuatKhoRepository.class);
+        var pxService = mock(PhieuXuatKhoService.class);
+        DonBanHangService service = new DonBanHangService(repo);
+        ReflectionTestUtils.setField(service, "repository", repo);
+        ReflectionTestUtils.setField(service, "phieuXuatKhoRepository", pxRepo);
+        ReflectionTestUtils.setField(service, "phieuXuatKhoService", pxService);
+        ReflectionTestUtils.setField(service, "chiTietDonBanHangRepository", mock(ChiTietDonBanHangRepository.class));
+
+        DonBanHang donSan = DonBanHang.builder()
+                .id(55).soDonHang("TTS-55").maDonHangKenh("55")
+                .kenhBanHang(KenhBanHang.builder().id(2).maKenh("TIKTOK").build())
+                .trangThai(0).tienHang(new BigDecimal("65500")).phiVanChuyen(BigDecimal.ZERO)
+                .tongCong(new BigDecimal("65500")).ghiChu("Đơn TTS #55").build();
+        when(repo.findById(55)).thenReturn(Optional.of(donSan));
+        when(pxRepo.existsByDonBanHangIdAndTrangThai(55, 3)).thenReturn(false);
+
+        assertTrue(service.huyDonTuSan(55, "Khách hủy trên sàn"));
+        assertEquals(4, donSan.getTrangThai());
+        assertEquals(0, BigDecimal.ZERO.compareTo(donSan.getTongCong()));
+        var extracted = TaiChinhDonSanHelper.extract(donSan.getGhiChu()).orElseThrow();
+        assertEquals(0, BigDecimal.ZERO.compareTo(extracted.getDoanhThuThucNhan()));
+    }
 }

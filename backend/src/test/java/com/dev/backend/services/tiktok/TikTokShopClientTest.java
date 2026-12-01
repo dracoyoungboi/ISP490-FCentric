@@ -827,4 +827,70 @@ class TikTokShopClientTest {
 
         assertTrue(partnerUrl.startsWith("https://services.tiktokshop.com/open/authorize?service_id=71234567890&state=st_partner&redirect_uri="));
     }
+
+    @Test
+    void parseStatementToTaiChinh_hoTroCaV202501SkuTransactionsVaV202309StatementTransactions() throws Exception {
+        // 1. Payload Finance v202501 (sku_transactions + fee_tax_breakdown + shipping_cost_breakdown)
+        String v202501Json = """
+                {
+                  "code": 0,
+                  "message": "Success",
+                  "data": {
+                    "sku_transactions": [
+                      {
+                        "settlement_amount": "48200",
+                        "revenue_amount": "65500",
+                        "fee_tax_breakdown": {
+                          "fee": {
+                            "platform_commission_amount": "-4500",
+                            "transaction_fee_amount": "-2800",
+                            "voucher_xtra_service_fee_amount": "-3000"
+                          },
+                          "tax": {
+                            "vat_amount": "-650",
+                            "pit_amount": "-350"
+                          }
+                        },
+                        "shipping_cost_breakdown": {
+                          "actual_shipping_fee_amount": "-16500",
+                          "customer_paid_shipping_fee_amount": "0",
+                          "tiktok_shop_shipping_incentive_amount": "16500"
+                        }
+                      }
+                    ]
+                  }
+                }
+                """;
+        com.fasterxml.jackson.databind.JsonNode v2Node = new ObjectMapper().readTree(v202501Json);
+        var dtoV2 = TikTokShopClient.parseStatementToTaiChinh(v2Node, null);
+        assertNotNull(dtoV2);
+        assertEquals("DA_QUYET_TOAN", dtoV2.getTrangThaiQuyetToan());
+        assertEquals(0, new java.math.BigDecimal("48200").compareTo(dtoV2.getDoanhThuThucNhan()));
+        assertEquals(0, new java.math.BigDecimal("65500").compareTo(dtoV2.getTienHangNiemYet()));
+        assertEquals(0, new java.math.BigDecimal("-10300").compareTo(dtoV2.getTongPhuPhiSan()));
+        assertEquals(0, new java.math.BigDecimal("-1000").compareTo(dtoV2.getTongThueSan()));
+        assertEquals(0, new java.math.BigDecimal("-16500").compareTo(dtoV2.getPhiVanChuyenThucTe()));
+        assertEquals(0, new java.math.BigDecimal("16500").compareTo(dtoV2.getTroGiaVanChuyenSan()));
+
+        // 2. Payload Finance v202309 (statement_transactions)
+        String v202309Json = """
+                {
+                  "code": 0,
+                  "data": {
+                    "statement_transactions": [
+                      {
+                        "settlement_amount": "91000",
+                        "platform_commission_amount": "-6000",
+                        "vat_amount": "-1000"
+                      }
+                    ]
+                  }
+                }
+                """;
+        com.fasterxml.jackson.databind.JsonNode v1Node = new ObjectMapper().readTree(v202309Json);
+        var dtoV1 = TikTokShopClient.parseStatementToTaiChinh(v1Node, null);
+        assertNotNull(dtoV1);
+        assertEquals("DA_QUYET_TOAN", dtoV1.getTrangThaiQuyetToan());
+        assertEquals(0, new java.math.BigDecimal("91000").compareTo(dtoV1.getDoanhThuThucNhan()));
+    }
 }

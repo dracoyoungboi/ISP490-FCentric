@@ -1067,4 +1067,69 @@ class OmnichannelOrderSyncJobTest {
         assertEquals(0, new BigDecimal("200000").compareTo(ctCaptor.getValue().getDonGia()));
         assertEquals(0, new BigDecimal("20000").compareTo(ctCaptor.getValue().getTienGiamGia()));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("TikTok đối soát dùng getTikTokAppKey + getTikTokShopCipher (không dùng apiKey) và đơn hủy về 0đ")
+    void tiktokDoiSoatDungDungAppKeyVaDonHuyVeKhong() throws Exception {
+        var ttKenh = KenhBanHang.builder()
+                .id(9).maKenh("TIKTOK").tenKenh("TikTok Shop")
+                .clientId("real_app_key")
+                .apiKey("AES_GCM_ENCRYPTED_ACCESS_TOKEN_NOT_APP_KEY")
+                .shopCipher("CIPHER_REAL")
+                .build();
+        var ttClientMock = mock(com.dev.backend.services.tiktok.TikTokShopClient.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "tiktokShopClient", ttClientMock);
+        when(kenhBanHangService.getTikTokAppKey()).thenReturn("real_app_key");
+        when(kenhBanHangService.getDecryptedTikTokAppSecret()).thenReturn("real_secret");
+        when(kenhBanHangService.getDecryptedTikTokAccessToken()).thenReturn("real_token");
+        when(kenhBanHangService.getTikTokShopCipher()).thenReturn("CIPHER_REAL");
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var stmtJson = mapper.readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "sku_transactions": [
+                      {
+                        "settlement_amount": "51200",
+                        "revenue_amount": "65500",
+                        "fee_tax_breakdown": {
+                          "fee": { "platform_commission_amount": "-14300" }
+                        }
+                      }
+                    ]
+                  }
+                }
+                """);
+        when(ttClientMock.getOrderStatementTransactions(
+                eq("real_app_key"), eq("real_secret"), eq("real_token"), eq("CIPHER_REAL"), eq("58750370")))
+                .thenReturn(stmtJson);
+
+        DonBanHang donMo = DonBanHang.builder()
+                .id(701).soDonHang("TTS-58750370").maDonHangKenh("58750370")
+                .kenhBanHang(ttKenh).trangThai(5)
+                .tienHang(new BigDecimal("65500")).phiVanChuyen(BigDecimal.ZERO).tongCong(new BigDecimal("65500"))
+                .ghiChu("Đơn TikTok").build();
+        DonBanHang donHuy = DonBanHang.builder()
+                .id(702).soDonHang("TTS-58746867").maDonHangKenh("58746867")
+                .kenhBanHang(ttKenh).trangThai(4)
+                .tienHang(new BigDecimal("60000")).phiVanChuyen(BigDecimal.ZERO).tongCong(new BigDecimal("60000"))
+                .ghiChu("Đơn TikTok hủy").build();
+
+        when(donBanHangRepository.findRecentChannelOrdersForFinance(eq(9), any(), any()))
+                .thenReturn(List.of(donMo, donHuy));
+
+        int updated = job.doiSoatTaiChinhKenh(ttKenh);
+        assertEquals(2, updated);
+        assertEquals(0, new BigDecimal("51200").compareTo(donMo.getTongCong()));
+        assertTrue(com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToan(donMo.getGhiChu()));
+        assertEquals(0, BigDecimal.ZERO.compareTo(donHuy.getTongCong()));
+
+        // Kiểm tra lamMoiTaiChinhMotDon hoạt động dù getOrderDetails trả null
+        donMo.setTongCong(new BigDecimal("65500"));
+        when(ttClientMock.getOrderDetails(anyString(), anyString(), anyString(), anyString(), anyString())).thenReturn(null);
+        var refreshed = job.lamMoiTaiChinhMotDon(donMo);
+        assertNotNull(refreshed);
+        assertEquals(0, new BigDecimal("51200").compareTo(donMo.getTongCong()));
+    }
 }
