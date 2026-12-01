@@ -280,4 +280,26 @@ public class DonBanHangController {
                         .build()
         );
     }
+
+    @PostMapping("/{id}/lam-moi-tai-chinh-san")
+    @Operation(summary = "Làm mới chi tiết đối soát tài chính đơn hàng từ sàn TMĐT")
+    @RequireAuth(
+            roles = {
+                    IRoleType.quan_tri_vien,
+                    IRoleType.nhan_vien_ban_hang
+            },
+            rolesLogic = RequireAuth.LogicType.OR
+    )
+    public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.TaiChinhDonSanDto>> lamMoiTaiChinhSan(
+            @PathVariable Integer id
+    ) {
+        return ResponseEntity.ok(
+                ResponseData.<com.dev.backend.dto.response.customize.TaiChinhDonSanDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(donBanHangService.lamMoiTaiChinhSan(id))
+                        .message(ThongDiep.dich("banHang.daCapNhatDoiSoatSan"))
+                        .error(null)
+                        .build()
+        );
+    }
 }
