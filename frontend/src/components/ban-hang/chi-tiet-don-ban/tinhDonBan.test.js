@@ -445,3 +445,13 @@ test("laDonTikTok & thongBaoDonBan cho đơn 3 sàn (Shopee, TikTok, Lazada): hi
     );
   }
 });
+
+test("xoaTheNoiBoDonSan: lọc sạch thẻ [TAI_CHINH_SAN: ...] khỏi ghi chú hiển thị", () => {
+  const donCoTag = don({
+    ghiChu: "Khách dặn giao giờ HC | [TAI_CHINH_SAN: eyJrZW5oIjoiU0hPUEVFIn0] | [COD: 100000]",
+  });
+  const ds = thongBaoDonBan(ct(donCoTag), { laBan: true });
+  const ghiChuHien = ds.map((x) => x.chu).join("\n");
+  assert.doesNotMatch(ghiChuHien, /TAI_CHINH_SAN/);
+  assert.doesNotMatch(ghiChuHien, /eyJrZW5o/);
+});
