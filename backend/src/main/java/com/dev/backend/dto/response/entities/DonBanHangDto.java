@@ -78,4 +78,6 @@ public class DonBanHangDto implements Serializable {
     String loaiDichVu;
     /** Link tải PDF vận đơn chính thức từ sàn (vd: TikTok Shop shipping documents doc_url). */
     String shippingDocUrl;
+    /** Trạng thái đối soát thực nhận đơn sàn: DA_QUYET_TOAN, TAM_TINH, DA_HUY (null cho đơn thường/POS). */
+    String trangThaiQuyetToanSan;
 }
