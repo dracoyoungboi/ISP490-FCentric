@@ -997,5 +997,6 @@
   "Đang kiểm kê nên chưa nhận lại hàng Đạt.": "Good-condition returns are paused during the stock take.",
   "Để riêng hàng lỗi, không đặt vào khu đang kiểm kê.": "Keep faulty items separate, away from areas being counted.",
   "Bỏ món đang kiểm kê khỏi phiếu để hoàn tiền các món còn lại.": "Remove items under stock take to refund the rest.",
-  "Kệ {{ma}} đang kiểm kê, chọn kệ khác.": "Shelf {{ma}} is being counted. Choose another shelf."
+  "Kệ {{ma}} đang kiểm kê, chọn kệ khác.": "Shelf {{ma}} is being counted. Choose another shelf.",
+  "Sàn chưa quyết toán doanh thu thực nhận. Bấm Đồng bộ ngay hoặc Cập nhật đối soát khi sàn đã chốt.": "The marketplace has not settled net payout yet. Click Sync now or Refresh settlement once settled."
 }
