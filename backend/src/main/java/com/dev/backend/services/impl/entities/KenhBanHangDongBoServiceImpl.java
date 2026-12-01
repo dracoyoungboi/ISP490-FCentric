@@ -7043,6 +7043,11 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         } else {
             synced = omnichannelOrderSyncJob.syncShopifyOrders(kenh, tu, den);
         }
+        try {
+            omnichannelOrderSyncJob.doiSoatTaiChinhKenh(kenh);
+        } catch (Exception ex) {
+            log.warn("[Đồng bộ] Đối soát tài chính bổ sung cho kênh {} gặp lỗi: {}", maKenh, ex.getMessage());
+        }
         ghiNhatKy(kenh.getId(), IHanhDong.cap_nhat_kenh_ban, "Lấy đơn hàng từ sàn " + maKenh + ": thành công " + synced + " đơn");
 
         return LayDonResultDto.builder()
