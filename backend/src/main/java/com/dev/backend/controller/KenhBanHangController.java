@@ -77,6 +77,39 @@ public class KenhBanHangController {
     com.dev.backend.repository.BienTheSanPhamRepository bienTheSanPhamRepository;
     com.dev.backend.workers.OmnichannelOrderSyncJob omnichannelOrderSyncJob;
 
+    @GetMapping
+    @RequireAuth(
+            roles = {
+                    IRoleType.quan_tri_vien,
+                    IRoleType.nhan_vien_ban_hang,
+                    IRoleType.quan_ly_kho,
+                    IRoleType.nhan_vien_kho
+            },
+            rolesLogic = RequireAuth.LogicType.OR
+    )
+    @Operation(summary = "Danh sách các kênh bán hàng đã kết nối để hiển thị trên thanh điều hướng")
+    public ResponseEntity<ResponseData<List<ShopifyConfigResponse>>> getDanhSachKetNoi() {
+        List<ShopifyConfigResponse> ds = new java.util.ArrayList<>();
+        for (String ma : List.of("SHOPIFY", "LAZADA", "TIKTOK", "SHOPEE_OFFICIAL")) {
+            try {
+                ShopifyConfigResponse cfg = kenhBanHangService.getKetNoi(ma);
+                if (cfg != null && cfg.getTrangThaiKetNoi() != null
+                        && !"chua_ket_noi".equalsIgnoreCase(cfg.getTrangThaiKetNoi())) {
+                    ds.add(cfg);
+                }
+            } catch (Exception ex) {
+                log.debug("[KenhBanHangController] Bỏ qua kênh {} khi lấy danh sách kết nối: {}", ma, ex.getMessage());
+            }
+        }
+        return ResponseEntity.ok(
+                ResponseData.<List<ShopifyConfigResponse>>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(ds)
+                        .message("Success")
+                        .build()
+        );
+    }
+
     @GetMapping("/shopify")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
     @Operation(summary = "Lấy thông tin cấu hình kênh bán Shopify (Token đã mask an toàn)")

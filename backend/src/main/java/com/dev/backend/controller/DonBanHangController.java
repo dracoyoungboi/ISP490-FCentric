@@ -57,7 +57,7 @@ public class DonBanHangController {
         return ResponseEntity.ok(
                 ResponseData.<Page<DonBanHangDto>>builder()
                         .status(HttpStatus.OK.value())
-                        .data(pageEntity.map(donBanHangMapper::toDto))
+                        .data(pageEntity.map(donBanHangService::toDtoCoThongTinSan))
                         .message("Success")
                         .error(null)
                         .build()
