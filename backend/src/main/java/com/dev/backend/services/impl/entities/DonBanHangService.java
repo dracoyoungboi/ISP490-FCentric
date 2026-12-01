@@ -285,18 +285,23 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
      * việc có thanh toán tại quầy (pos_payment), cùng cách Tổng quan và Kế toán đang dùng.
      */
     static final String TRUONG_TAI_QUAY = "laDonTaiQuay";
+    static final String TRUONG_YEU_CAU_HUY = "yeuCauHuy";
 
     /**
-     * Trường lọc ảo tuKhoa (ô tìm toàn hệ thống, ô tìm trang Đơn bán) và laDonTaiQuay: tách ra, phần còn lại lọc như cũ.
+     * Trường lọc ảo tuKhoa (ô tìm toàn hệ thống, ô tìm trang Đơn bán), laDonTaiQuay và yeuCauHuy: tách ra, phần còn lại lọc như cũ.
      */
     @Override
     protected Specification<DonBanHang> createSpecification(List<FilterCriteria> filters) {
         Boolean taiQuay = null;
-        if (filters != null && filters.stream().anyMatch(f -> f != null && TRUONG_TAI_QUAY.equals(f.getFieldName()))) {
+        Boolean yeuCauHuy = null;
+        if (filters != null && filters.stream().anyMatch(f -> f != null
+                && (TRUONG_TAI_QUAY.equals(f.getFieldName()) || TRUONG_YEU_CAU_HUY.equalsIgnoreCase(f.getFieldName())))) {
             List<FilterCriteria> khac = new ArrayList<>();
             for (FilterCriteria f : filters) {
                 if (f != null && TRUONG_TAI_QUAY.equals(f.getFieldName())) {
                     taiQuay = f.getValue() == null || Boolean.parseBoolean(String.valueOf(f.getValue()));
+                } else if (f != null && TRUONG_YEU_CAU_HUY.equalsIgnoreCase(f.getFieldName())) {
+                    yeuCauHuy = f.getValue() == null || Boolean.parseBoolean(String.valueOf(f.getValue()));
                 } else {
                     khac.add(f);
                 }
@@ -310,7 +315,21 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         if (tach.coTruong() && tach.tuKhoa() != null) {
             spec = spec.and(theoTuKhoa(tach.tuKhoa(), tach.chinhXac()));
         }
-        return taiQuay == null ? spec : spec.and(theoTaiQuay(taiQuay));
+        if (taiQuay != null) {
+            spec = spec.and(theoTaiQuay(taiQuay));
+        }
+        return yeuCauHuy == null ? spec : spec.and(theoYeuCauHuy(yeuCauHuy));
+    }
+
+    /** Lọc đơn có (hoặc không có) thẻ [KHÁCH YÊU CẦU HỦY] trên @Lob ghiChu mà không dùng cb.lower() (tránh lỗi CLOB Hibernate 6). */
+    static Specification<DonBanHang> theoYeuCauHuy(boolean coYeuCauHuy) {
+        return (root, query, cb) -> {
+            jakarta.persistence.criteria.Predicate coTag =
+                    cb.like(root.get("ghiChu"), "%[KHÁCH YÊU CẦU HỦY]%");
+            return coYeuCauHuy
+                    ? coTag
+                    : cb.or(cb.isNull(root.get("ghiChu")), cb.not(coTag));
+        };
     }
 
     /** Đơn có (hoặc không có) thanh toán tại quầy. Dùng EXISTS để một đơn nhiều lần thanh toán không bị nhân dòng. */
@@ -362,18 +381,6 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         List<FilterCriteria> filters = request.getFilters() == null
                 ? new ArrayList<>()
                 : new ArrayList<>(request.getFilters());
-
-        // Chuẩn hóa bộ lọc yeuCauHuy sang ghiChu chứa [KHÁCH YÊU CẦU HỦY]
-        for (int i = 0; i < filters.size(); i++) {
-            FilterCriteria fc = filters.get(i);
-            if (fc != null && "yeuCauHuy".equalsIgnoreCase(fc.getFieldName())) {
-                filters.set(i, FilterCriteria.builder()
-                        .fieldName("ghiChu")
-                        .operation(FilterOperation.LIKE)
-                        .value("[KHÁCH YÊU CẦU HỦY]")
-                        .build());
-            }
-        }
 
         List<FilterCriteria> phamVi = dieuKienPhamViTheoVaiTro(SecurityContextHolder.getUser());
         if (!phamVi.isEmpty()) {
@@ -773,7 +780,9 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         }
         Instant now = Instant.now();
         Instant last = lamMoiTaiChinhCooldown.get(id);
-        if (last != null && Duration.between(last, now).toMinutes() < 3) {
+        boolean daChot = com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToan(don.getGhiChu());
+        long minSeconds = daChot ? 180L : 30L;
+        if (last != null && Duration.between(last, now).getSeconds() < minSeconds) {
             throw new com.dev.backend.i18n.LoiTrangThaiException(
                     ThongDiep.of("banHang.doiSoatChoCooldown"));
         }
@@ -782,6 +791,16 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
             return omnichannelOrderSyncJob.lamMoiTaiChinhMotDon(don);
         }
         return com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
+    }
+
+    /** Chuyển đổi DonBanHang sang DTO kèm metadata vận đơn, trạng thái quyết toán sàn và làm sạch tag tài chính. */
+    public DonBanHangDto toDtoCoThongTinSan(DonBanHang don) {
+        if (don == null) {
+            return null;
+        }
+        DonBanHangDto dto = donBanHangMapper.toDto(don);
+        lamGiauThongTinVanDonSan(don, dto);
+        return dto;
     }
 
     /** Làm giàu dữ liệu vận đơn, mã chia chọn tuyến và nhãn thanh toán COD/Ví điện tử lên DTO chi tiết đơn bán. */
@@ -796,6 +815,18 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         }
         String ghiChu = don.getGhiChu();
         String orderSn = don.getMaDonHangKenh();
+
+        if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
+            dto.setTrangThaiQuyetToanSan("DA_HUY");
+        } else if (com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToan(ghiChu)) {
+            dto.setTrangThaiQuyetToanSan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+        } else if (don.getKenhBanHang() != null
+                && OmnichannelOrderSyncJob.isShopify(don.getKenhBanHang().getMaKenh())
+                && "da_thanh_toan".equalsIgnoreCase(don.getTrangThaiThanhToan())) {
+            dto.setTrangThaiQuyetToanSan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+        } else {
+            dto.setTrangThaiQuyetToanSan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH);
+        }
 
         if (ShopeeWaybillMetadataHelper.isFakeShopeeTracking(dto.getMaVanDon(), orderSn)) {
             dto.setMaVanDon(ShopeeWaybillMetadataHelper.extractTracking(ghiChu, orderSn));
@@ -1297,6 +1328,7 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         don.setTrangThai(ITrangThaiDonBanHang.DA_HUY);
         // Lý do hủy bắt buộc lưu vào ghi chú của chính đơn (lịch sử chứng từ không ghi vào nhật ký)
         don.setGhiChu(noiGhiChu(don.getGhiChu(), "Lý do hủy: " + lyDoHuy));
+        datThucNhanDonSanVeKhongKhiHuy(don);
         repository.save(don);
 
         // Thu hồi phiếu xuất chưa xuất (nếu có) liên kết với đơn này (SRS 6.3.2) → 4 (Đã hủy)
@@ -1382,6 +1414,7 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         if (don.getGhiChu() != null && don.getGhiChu().contains(OmnichannelOrderSyncJob.TAG_SHOPEE_CHO_XAC_NHAN)) {
             don.setGhiChu(OmnichannelOrderSyncJob.xoaTagShopeeChoXacNhan(don.getGhiChu()));
         }
+        datThucNhanDonSanVeKhongKhiHuy(don);
         don.setNgayCapNhat(Instant.now());
         repository.save(don);
 
@@ -1396,6 +1429,29 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         ghiNhatKyDon(don, "huy_don_tu_san", lyDo);
         lamMoiThongBaoDonCho(don);
         return true;
+    }
+
+    private static void datThucNhanDonSanVeKhongKhiHuy(DonBanHang don) {
+        if (don == null) {
+            return;
+        }
+        boolean laSan = don.getKenhBanHang() != null
+                || (don.getMaDonHangKenh() != null && !don.getMaDonHangKenh().isBlank());
+        if (!laSan) {
+            return;
+        }
+        don.setTongCong(BigDecimal.ZERO);
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto taiChinh =
+                com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu())
+                        .orElseGet(() -> com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                                .kenh(don.getKenhBanHang() != null ? don.getKenhBanHang().getMaKenh() : null)
+                                .tienHangNiemYet(don.getTienHang())
+                                .phiVanChuyenNguoiMua(don.getPhiVanChuyen())
+                                .build());
+        taiChinh.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+        taiChinh.setDoanhThuThucNhan(BigDecimal.ZERO);
+        taiChinh.setCapNhatLuc(Instant.now().toString());
+        don.setGhiChu(com.dev.backend.utils.TaiChinhDonSanHelper.upsert(don.getGhiChu(), taiChinh));
     }
 
     /** Đơn vừa hủy: số "đơn chờ xuất" của kho và "đơn sàn chờ gửi sang kho" có thể giảm, sửa lại thông báo tóm tắt. */
