@@ -22,6 +22,7 @@ import {
 } from "@/components/chung-tu/thoiHanThaoTac";
 import BangHangBan from "@/components/ban-hang/BangHangBan";
 import TongTienBan from "@/components/ban-hang/TongTienBan";
+import GoiYThucNhanSan from "@/components/ban-hang/chi-tiet-don-ban/GoiYThucNhanSan";
 import { idKho } from "@/components/ban-hang/chonKho";
 import HopGuiSangKho from "@/components/ban-hang/chi-tiet-don-ban/HopGuiSangKho";
 import ThuocTinhDonBan from "@/components/ban-hang/chi-tiet-don-ban/ThuocTinhDonBan";
@@ -108,6 +109,22 @@ function ChiTietDonBanHang({ id }) {
   const don = ct?.donBanHang ?? null;
   const laPos = laDonTaiQuay(ct);
   const laSan = laDonSan(don);
+  const taiChinhSan = ct?.taiChinhSan ?? null;
+  const [dangLamMoiTaiChinh, setDangLamMoiTaiChinh] = useState(false);
+
+  const handleLamMoiTaiChinh = useCallback(async () => {
+    if (!id || dangLamMoiTaiChinh) return;
+    setDangLamMoiTaiChinh(true);
+    try {
+      const res = await donBanHangService.lamMoiTaiChinhSan(id);
+      toast.success(res?.message || t("Đã cập nhật dữ liệu đối soát từ sàn."));
+      q.reload();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t("Không thể cập nhật dữ liệu đối soát từ sàn.")));
+    } finally {
+      setDangLamMoiTaiChinh(false);
+    }
+  }, [id, dangLamMoiTaiChinh, q]);
 
   const [hop, setHop] = useState(""); // "" | "guiKho" | "huy" | "daGiao" | "hoanTra"
   const [buocThuCongKho, setBuocThuCongKho] = useState(false); // true chỉ khi API gửi tự động lỗi cần chọn thủ công
@@ -448,9 +465,22 @@ function ChiTietDonBanHang({ id }) {
   // Thiếu số của máy chủ thì hiện "—" (không ghi "0 ₫" như thể khách đưa 0 đồng)
   const tienHoacTrong = (so) => (so == null || so === "" ? null : formatCurrency(so));
   const mucTien = [
-    { ma: "hang", nhan: t("Tiền hàng"), giaTri: formatCurrency(tien.tienHang) },
+    { ma: "hang", nhan: laSan ? t("Tiền hàng niêm yết") : t("Tiền hàng"), giaTri: formatCurrency(tien.tienHang) },
     { ma: "phi", nhan: t("Phí vận chuyển"), giaTri: formatCurrency(tien.phi) },
-    { ma: "tong", nhan: t("Tổng cộng"), giaTri: formatCurrency(tien.tongCong), tong: true },
+    {
+      ma: "tong",
+      nhan: laSan ? t("Tiền hàng thực nhận") : t("Tổng cộng"),
+      giaTri: formatCurrency(tien.tongCong),
+      tong: true,
+      goiY: laSan && laBan ? (
+        <GoiYThucNhanSan
+          tenKenh={tenKenh}
+          taiChinh={taiChinhSan}
+          onLamMoi={handleLamMoiTaiChinh}
+          dangLamMoi={dangLamMoiTaiChinh}
+        />
+      ) : null,
+    },
     // Thuế GTGT chụp lúc chốt đơn (giá đã gồm thuế, tách ngược từ tổng cộng): phần "trong đó" ngay dưới Tổng cộng, như
     // bản in hóa đơn — không xếp trước tổng để khỏi đọc thành thuế cộng thêm
     ...(don.thueSuatGtgt != null && don.tienThueGtgt != null ? [
@@ -505,7 +535,7 @@ function ChiTietDonBanHang({ id }) {
             <TongTienBan
               trai={khoiThanhToan}
               muc={mucTien}
-              chuThich={tien.lechTong ? cauLechTong({ laSan, tenKenh }) : null}
+              chuThich={!laSan && tien.lechTong ? cauLechTong({ laSan, tenKenh }) : null}
             />
           </BangHangBan>
         }

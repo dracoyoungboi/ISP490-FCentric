@@ -579,7 +579,7 @@ export default function ChannelOrdersPage() {
                 <th className={`${TH} text-left`}>{t("Khách hàng")}</th>
                 <th className={`${TH} text-left cam-ung:max-lg:hidden`}>{t("Kho xuất")}</th>
                 <th className={`${TH} text-left cam-ung:max-lg:hidden`}>{t("Ngày nhận")}</th>
-                <th className={`${TH} text-right`}>{t("Tổng tiền")}</th>
+                <th className={`${TH} text-right`}>{t("Thực nhận")}</th>
                 <th className={`${TH} text-left`}>{t("Trạng thái")}</th>
               </tr>
             </thead>
