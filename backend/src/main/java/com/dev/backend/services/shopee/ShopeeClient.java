@@ -1305,7 +1305,7 @@ public class ShopeeClient {
 
         return com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
                 .kenh("SHOPEE")
-                .trangThaiQuyetToan(daQuyetToan
+                .trangThaiQuyetToan((daQuyetToan || escrowAmount != null)
                         ? com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN
                         : com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH)
                 .tienHangNiemYet(tienHangNiemYet)
