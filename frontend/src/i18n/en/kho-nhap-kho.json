@@ -431,6 +431,7 @@
   "Không có kệ": "No shelf",
   "Chỉ còn trống {{con}}": "Only {{con}} free",
   "Kệ {{maViTri}} đang bảo trì, hãy chọn kệ khác.": "Shelf {{maViTri}} is under maintenance; please choose another shelf.",
+  "Kệ {{maViTri}} đang kiểm kê, hãy chọn kệ khác.": "Shelf {{maViTri}} is being counted in a stock take; please choose another shelf.",
   "Kệ {{maViTri}} đã đầy, hãy chọn kệ khác.": "Shelf {{maViTri}} is full; please choose another shelf.",
   "Đang tải danh sách kệ, chờ một chút rồi khóa.": "Loading the shelf list; wait a moment before locking.",
   "kệ cho hàng đạt": "shelf for passed goods",
