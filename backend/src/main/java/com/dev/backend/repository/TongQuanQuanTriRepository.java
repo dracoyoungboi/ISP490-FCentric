@@ -146,7 +146,7 @@ public class TongQuanQuanTriRepository {
                            COALESCE(d.ngay_giao_hang,
                                     (SELECT MAX(p.ngay_xuat) FROM phieu_xuat_kho p
                                       WHERE p.don_ban_hang_id = d.id AND p.trang_thai = 3))      AS ngay_gn,
-                           d.tong_cong - COALESCE(d.phi_van_chuyen, 0)                            AS gross,
+                           (CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END)                            AS gross,
                            COALESCE(d.tien_thue_gtgt, 0)                                          AS vat,
                            {LA_POS_D}                                                             AS la_pos
                     FROM don_ban_hang d
@@ -157,7 +157,7 @@ public class TongQuanQuanTriRepository {
                 ),
                 hoan AS (
                     SELECT d.id, d.kho_xuat_id, d.kenh_ban_id, d.nguoi_tao_id,
-                           d.tong_cong - COALESCE(d.phi_van_chuyen, 0) AS gross,
+                           (CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END) AS gross,
                            COALESCE(d.tien_thue_gtgt, 0)               AS vat,
                            {GIA_VON_D}                                 AS von,
                            COALESCE(
@@ -247,7 +247,7 @@ public class TongQuanQuanTriRepository {
     static final String KHOP_PN_RET = "pn.ghi_chu LIKE 'Nhập hoàn trả từ phiếu xuất: %' AND " + SO_PX_PN_RET + " = px.so_phieu_xuat";
 
     static final String TY_LE_VAT =
-            "COALESCE(COALESCE(d.tien_thue_gtgt, 0) / NULLIF(d.tong_cong - COALESCE(d.phi_van_chuyen, 0), 0), 0)";
+            "COALESCE(COALESCE(d.tien_thue_gtgt, 0) / NULLIF((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END), 0), 0)";
 
     /** Mã kênh của một sự kiện: kênh sàn theo bảng kênh, đơn quầy 'POS', còn lại 'TRUC_TIEP'. */
     static final String MA_KENH = "CASE WHEN kb.ma_kenh IS NOT NULL THEN kb.ma_kenh WHEN s.la_pos = 1 THEN 'POS' ELSE 'TRUC_TIEP' END";
@@ -438,7 +438,7 @@ public class TongQuanQuanTriRepository {
 
     static final String SQL_CHO_XUAT = """
             SELECT COUNT(*) AS so_don,
-                   COALESCE(SUM(d.tong_cong - COALESCE(d.phi_van_chuyen, 0) - COALESCE(d.tien_thue_gtgt, 0)), 0) AS tien
+                   COALESCE(SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END) - COALESCE(d.tien_thue_gtgt, 0)), 0) AS tien
             FROM don_ban_hang d
             WHERE d.loai_chung_tu = 'don_ban_hang' AND d.trang_thai IN (0, 1, 2, 7, 8)
               AND d.ngay_dat_hang >= :tu AND d.ngay_dat_hang < :den

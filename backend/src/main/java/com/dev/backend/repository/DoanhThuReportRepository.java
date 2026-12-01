@@ -36,11 +36,11 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
     @Query(value = """
         SELECT
             ANY_VALUE(DATE_FORMAT(dbh.ngay_giao_hang, '%d/%m'))   AS nhanThoiGian,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0))  AS tienHang,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END))  AS tienHang,
             SUM(dbh.phi_van_chuyen)                                AS phiVanChuyen,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
             COALESCE(SUM(gv.tong_gia_von), 0)                      AS giaVon,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
             COUNT(DISTINCT dbh.id)                                 AS soLuongDon,
             ANY_VALUE(DAY(dbh.ngay_giao_hang))                     AS sortKey
         FROM don_ban_hang dbh
@@ -79,11 +79,11 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
     @Query(value = """
         SELECT
             CONCAT('Tuần ', ANY_VALUE(WEEK(dbh.ngay_giao_hang, 3))) AS nhanThoiGian,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0))    AS tienHang,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END))    AS tienHang,
             SUM(dbh.phi_van_chuyen)                                  AS phiVanChuyen,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
             COALESCE(SUM(gv.tong_gia_von), 0)                        AS giaVon,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
             COUNT(DISTINCT dbh.id)                                   AS soLuongDon,
             ANY_VALUE(WEEK(dbh.ngay_giao_hang, 3))                   AS sortKey
         FROM don_ban_hang dbh
@@ -120,11 +120,11 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
     @Query(value = """
         SELECT
             CONCAT('T', ANY_VALUE(MONTH(dbh.ngay_giao_hang)), '/', ANY_VALUE(YEAR(dbh.ngay_giao_hang))) AS nhanThoiGian,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0))    AS tienHang,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END))    AS tienHang,
             SUM(dbh.phi_van_chuyen)                                  AS phiVanChuyen,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
             COALESCE(SUM(gv.tong_gia_von), 0)                        AS giaVon,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
             COUNT(DISTINCT dbh.id)                                   AS soLuongDon,
             ANY_VALUE(MONTH(dbh.ngay_giao_hang))                     AS sortKey
         FROM don_ban_hang dbh
@@ -161,11 +161,11 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
     @Query(value = """
         SELECT
             CAST(ANY_VALUE(YEAR(dbh.ngay_giao_hang)) AS CHAR)       AS nhanThoiGian,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0))    AS tienHang,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END))    AS tienHang,
             SUM(dbh.phi_van_chuyen)                                  AS phiVanChuyen,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
             COALESCE(SUM(gv.tong_gia_von), 0)                        AS giaVon,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
             COUNT(DISTINCT dbh.id)                                   AS soLuongDon,
             ANY_VALUE(YEAR(dbh.ngay_giao_hang))                      AS sortKey
         FROM don_ban_hang dbh
@@ -207,11 +207,11 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
                      THEN CONCAT('T', :thang, '/', :nam)
                 ELSE CONCAT('T', :thangTruoc, '/', :namTruoc)
             END                                                      AS nhanThoiGian,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0))    AS tienHang,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END))    AS tienHang,
             SUM(dbh.phi_van_chuyen)                                  AS phiVanChuyen,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanhThu,
             COALESCE(SUM(gv.tong_gia_von), 0)                        AS giaVon,
-            SUM(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
+            SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) - COALESCE(SUM(gv.tong_gia_von), 0) AS loiNhuan,
             COUNT(DISTINCT dbh.id)                                   AS soLuongDon,
             ANY_VALUE(MONTH(dbh.ngay_giao_hang))                     AS sortKey
         FROM don_ban_hang dbh
@@ -308,7 +308,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
                           OR EXISTS (SELECT 1 FROM pos_checkout_request r WHERE r.don_ban_hang_id = dbh.id) THEN 'POS'
                         ELSE 'TRUC_TIEP' END                                        AS kenh,
                    CASE WHEN COALESCE(kb.ma_kenh, '') <> 'POS' THEN kb.ten_kenh END  AS ten_kenh,
-                   (dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanh_thu,
+                   ((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanh_thu,
                    COALESCE((
                         SELECT SUM(ctpx.so_luong_xuat * ctpx.gia_von)
                         FROM phieu_xuat_kho pxk
@@ -328,7 +328,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
                           OR EXISTS (SELECT 1 FROM pos_checkout_request r WHERE r.don_ban_hang_id = dbh.id) THEN 'POS'
                         ELSE 'TRUC_TIEP' END,
                    CASE WHEN COALESCE(kb.ma_kenh, '') <> 'POS' THEN kb.ten_kenh END,
-                   -(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)),
+                   -((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)),
                    -COALESCE((SELECT SUM(ctpx.so_luong_xuat * ctpx.gia_von) FROM phieu_xuat_kho pxk
                                JOIN chi_tiet_phieu_xuat_kho ctpx ON ctpx.phieu_xuat_kho_id = pxk.id AND ctpx.lo_hang_id IS NOT NULL
                               WHERE pxk.don_ban_hang_id = dbh.id AND pxk.trang_thai = 3), 0), -1, 0
@@ -340,7 +340,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
             UNION ALL
             -- Trả hàng tại quầy: giảm doanh thu kênh quầy của cửa hàng bán (A) theo ngày trả (bỏ phần thuế GTGT); giá vốn
             -- giảm phần hàng Đạt (quay lại kho), hàng Lỗi vẫn tính giá vốn (tổn thất)
-            SELECT 'POS', NULL, -r.tong_tien_hoan * (1 - COALESCE(COALESCE(dr.tien_thue_gtgt, 0) / NULLIF(dr.tong_cong - COALESCE(dr.phi_van_chuyen, 0), 0), 0)), -COALESCE((
+            SELECT 'POS', NULL, -r.tong_tien_hoan * (1 - COALESCE(COALESCE(dr.tien_thue_gtgt, 0) / NULLIF((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dr.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dr.tong_cong ELSE dr.tong_cong - COALESCE(dr.phi_van_chuyen, 0) END), 0), 0)), -COALESCE((
                         SELECT SUM(l.so_luong * l.gia_von)
                         FROM chi_tiet_phieu_tra_hang c
                         JOIN chi_tiet_phieu_tra_hang_lo l ON l.chi_tiet_phieu_tra_hang_id = c.id
@@ -370,7 +370,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
             SELECT CASE WHEN kb.id IS NOT NULL AND COALESCE(kb.ma_kenh, '') <> 'POS' THEN -1
                         ELSE COALESCE(dbh.nguoi_tao_id, 0) END AS nguoi,
                    nd.ho_ten                                   AS ho_ten,
-                   (dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanh_thu,
+                   ((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)) AS doanh_thu,
                    COALESCE((
                         SELECT SUM(ctpx.so_luong_xuat * ctpx.gia_von)
                         FROM phieu_xuat_kho pxk
@@ -387,7 +387,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
             UNION ALL
             -- Đơn sàn bị hoàn: trừ ở ngày hoàn (đơn sàn không có người lập)
             SELECT CASE WHEN kb.id IS NOT NULL AND COALESCE(kb.ma_kenh, '') <> 'POS' THEN -1
-                        ELSE COALESCE(dbh.nguoi_tao_id, 0) END, nd.ho_ten, -(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)),
+                        ELSE COALESCE(dbh.nguoi_tao_id, 0) END, nd.ho_ten, -((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)),
                    -COALESCE((SELECT SUM(ctpx.so_luong_xuat * ctpx.gia_von) FROM phieu_xuat_kho pxk
                                JOIN chi_tiet_phieu_xuat_kho ctpx ON ctpx.phieu_xuat_kho_id = pxk.id AND ctpx.lo_hang_id IS NOT NULL
                               WHERE pxk.don_ban_hang_id = dbh.id AND pxk.trang_thai = 3), 0), -1
@@ -399,7 +399,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
               AND COALESCE((SELECT MAX(pn.ngay_nhap) FROM phieu_xuat_kho px JOIN phieu_nhap_kho pn ON pn.so_phieu_nhap LIKE 'PN-RET%' AND pn.trang_thai = 3 AND pn.phieu_chuyen_kho_id IS NULL AND pn.ghi_chu LIKE 'Nhập hoàn trả từ phiếu xuất: %' AND SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(pn.ghi_chu, CHAR_LENGTH('Nhập hoàn trả từ phiếu xuất: ') + 1), ' ', 1), '(', 1), CHAR(10 USING utf8mb4), 1), CHAR(13 USING utf8mb4), 1) = px.so_phieu_xuat WHERE px.don_ban_hang_id = dbh.id AND px.trang_thai = 3), dbh.ngay_cap_nhat) >= :tu AND COALESCE((SELECT MAX(pn.ngay_nhap) FROM phieu_xuat_kho px JOIN phieu_nhap_kho pn ON pn.so_phieu_nhap LIKE 'PN-RET%' AND pn.trang_thai = 3 AND pn.phieu_chuyen_kho_id IS NULL AND pn.ghi_chu LIKE 'Nhập hoàn trả từ phiếu xuất: %' AND SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(pn.ghi_chu, CHAR_LENGTH('Nhập hoàn trả từ phiếu xuất: ') + 1), ' ', 1), '(', 1), CHAR(10 USING utf8mb4), 1), CHAR(13 USING utf8mb4), 1) = px.so_phieu_xuat WHERE px.don_ban_hang_id = dbh.id AND px.trang_thai = 3), dbh.ngay_cap_nhat) < :den
             UNION ALL
             -- Trả hàng tại quầy: trừ vào thu ngân đã bán đơn gốc, theo ngày trả, bỏ phần thuế GTGT (như theoKenh)
-            SELECT COALESCE(dbh.nguoi_tao_id, 0), nd.ho_ten, -r.tong_tien_hoan * (1 - COALESCE(COALESCE(dbh.tien_thue_gtgt, 0) / NULLIF(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0), 0), 0)), -COALESCE((
+            SELECT COALESCE(dbh.nguoi_tao_id, 0), nd.ho_ten, -r.tong_tien_hoan * (1 - COALESCE(COALESCE(dbh.tien_thue_gtgt, 0) / NULLIF((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END), 0), 0)), -COALESCE((
                         SELECT SUM(l.so_luong * l.gia_von)
                         FROM chi_tiet_phieu_tra_hang c
                         JOIN chi_tiet_phieu_tra_hang_lo l ON l.chi_tiet_phieu_tra_hang_id = c.id
@@ -430,7 +430,7 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
         SELECT x.ngay, SUM(x.tien) AS tienHoan, SUM(x.gia_von) AS giaVonDat, SUM(x.so_don) AS soDon, SUM(x.tien_hang) AS tienHang
         FROM (
             SELECT DATE_FORMAT(r.ngay_tao, '%Y-%m-%d') AS ngay,
-                   r.tong_tien_hoan * (1 - COALESCE(COALESCE(dbh.tien_thue_gtgt, 0) / NULLIF(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0), 0), 0)) AS tien,
+                   r.tong_tien_hoan * (1 - COALESCE(COALESCE(dbh.tien_thue_gtgt, 0) / NULLIF((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END), 0), 0)) AS tien,
                    COALESCE((SELECT SUM(l.so_luong * l.gia_von)
                                FROM chi_tiet_phieu_tra_hang c
                                JOIN chi_tiet_phieu_tra_hang_lo l ON l.chi_tiet_phieu_tra_hang_id = c.id
@@ -446,12 +446,12 @@ public interface DoanhThuReportRepository extends JpaRepository<DonBanHang, Inte
               AND (:khoId IS NULL OR r.kho_ban_id = :khoId)
             UNION ALL
             SELECT DATE_FORMAT(COALESCE((SELECT MAX(pn.ngay_nhap) FROM phieu_xuat_kho px JOIN phieu_nhap_kho pn ON pn.so_phieu_nhap LIKE 'PN-RET%' AND pn.trang_thai = 3 AND pn.phieu_chuyen_kho_id IS NULL AND pn.ghi_chu LIKE 'Nhập hoàn trả từ phiếu xuất: %' AND SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(pn.ghi_chu, CHAR_LENGTH('Nhập hoàn trả từ phiếu xuất: ') + 1), ' ', 1), '(', 1), CHAR(10 USING utf8mb4), 1), CHAR(13 USING utf8mb4), 1) = px.so_phieu_xuat WHERE px.don_ban_hang_id = dbh.id AND px.trang_thai = 3), dbh.ngay_cap_nhat), '%Y-%m-%d'),
-                   (dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0)),
+                   ((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END) - COALESCE(dbh.tien_thue_gtgt, 0)),
                    COALESCE((SELECT SUM(ctpx.so_luong_xuat * ctpx.gia_von) FROM phieu_xuat_kho pxk
                               JOIN chi_tiet_phieu_xuat_kho ctpx ON ctpx.phieu_xuat_kho_id = pxk.id AND ctpx.lo_hang_id IS NOT NULL
                              WHERE pxk.don_ban_hang_id = dbh.id AND pxk.trang_thai = 3), 0),
                    1,
-                   dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0)
+                   (CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = dbh.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN dbh.tong_cong ELSE dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) END)
             FROM don_ban_hang dbh
             WHERE dbh.loai_chung_tu = 'don_ban_hang' AND dbh.trang_thai = 6 AND dbh.ngay_giao_hang IS NOT NULL
               AND (:khoId IS NULL OR dbh.kho_xuat_id = :khoId)
