@@ -41,5 +41,9 @@ export const donBanHangService = {
   async returnOrder(id) {
     const res = await apiClient.put(`/api/v1/don-ban-hang/${id}/return`);
     return res.data;
+  },
+  async lamMoiTaiChinhSan(id) {
+    const res = await apiClient.post(`/api/v1/don-ban-hang/${id}/lam-moi-tai-chinh-san`);
+    return res.data;
   }
 };

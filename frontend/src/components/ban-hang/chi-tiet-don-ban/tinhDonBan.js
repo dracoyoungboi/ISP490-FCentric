@@ -35,7 +35,7 @@ export const LY_DO_SAN_HUY = Object.freeze({
 // Đơn sàn bị sàn hủy: OmnichannelOrderSyncJob ghi lyDoTuChoi = "Hủy từ sàn Shopify: <cancel_reason>"
 const MAU_SAN_HUY = /^Hủy từ sàn\s+([^:]+):\s*(.*)$/i;
 // Thẻ siêu dữ liệu nội bộ lưu trong ghi chú đơn hàng từ backend (không hiển thị nguyên văn ra ô Ghi chú)
-const MAU_THE_NOI_BO_DON_SAN = /\[(?:VẬN ĐƠN|ĐƠN VỊ|TUYẾN|TRẠM|PTTT|COD|KHO SÀN|KIỆN|PDF_AWB):[^\]]*\]|\[SHOPEE_CHO_XAC_NHAN\]/gi;
+const MAU_THE_NOI_BO_DON_SAN = /\[(?:VẬN ĐƠN|ĐƠN VỊ|TUYẾN|TRẠM|PTTT|COD|KHO SÀN|KIỆN|PDF_AWB|TAI_CHINH_SAN):[^\]]*\]|\[SHOPEE_CHO_XAC_NHAN\]/gi;
 // Câu tự sinh của job đồng bộ đơn sàn (trùng thông tin đã hiện ở khối nguồn đơn)
 const MAU_CAU_DONG_BO_TU_DONG = /(?:^|\|\s*)Đơn hàng đồng bộ (?:tự động )?từ\s+[^|\n]+/gi;
 
