@@ -40,6 +40,7 @@ import useTaiLaiDanhSach from "@/hooks/useTaiLaiDanhSach";
 import useDonHangRealtime from "@/hooks/useDonHangRealtime";
 import useTuKhoaTuUrl, { docTuKhoaUrl } from "@/hooks/useTuKhoaTuUrl";
 import { trangCuoiNeuVuot } from "@/lib/tinhTaiLai";
+import { hienThiThucNhanDon } from "@/components/ban-hang/chi-tiet-don-ban/tinhDonBan";
 import { t } from "@/i18n";
 
 // Lọc theo kênh (S-OC-05): đơn sàn lọc kenhBanHang.id EQUALS <id> trên POST /don-ban-hang/filter.
@@ -509,7 +510,7 @@ export default function DonBanHangList() {
                     <span className="min-w-0 truncate text-sm font-semibold text-bo-foreground">{item.khachHang?.tenKhachHang || t("Khách lẻ")}</span>
                     <span className="flex items-baseline justify-between gap-3 text-[13px] text-bo-muted">
                       <span className="min-w-0 truncate">{formatDate(item.ngayDatHang)}{item.khoXuat?.tenKho ? ` · ${item.khoXuat.tenKho}` : ""}</span>
-                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-foreground">{formatCurrency(item.tongCong)}</span>
+                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-foreground">{hienThiThucNhanDon(item, formatCurrency)}</span>
                     </span>
                     {/* Cùng thẻ thanh toán với cột Thanh toán của bảng ("Chưa thanh toán" của đơn sàn không tô màu nhắc) */}
                     {item.trangThaiThanhToan ? (
@@ -589,7 +590,7 @@ export default function DonBanHangList() {
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                       <span className="font-semibold text-bo-foreground">
-                        {formatCurrency(item.tongCong)}
+                        {hienThiThucNhanDon(item, formatCurrency)}
                       </span>
                       {item.trangThaiThanhToan ? (
                         <div className="mt-0.5 hidden text-xs text-bo-muted cam-ung:max-lg:block">

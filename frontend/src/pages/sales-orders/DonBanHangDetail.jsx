@@ -37,6 +37,7 @@ import {
   duongDanChuyenKhoBu,
   gioNgay,
   hauQuaHuy,
+  hienThiThucNhanDon,
   laDonBaSan,
   laDonSan,
   laDonTaiQuay,
@@ -473,12 +474,13 @@ function ChiTietDonBanHang({ id }) {
     {
       ma: "tong",
       nhan: laSan ? t("Tiền hàng thực nhận") : t("Tổng cộng"),
-      giaTri: formatCurrency(tien.tongCong),
+      giaTri: laSan ? hienThiThucNhanDon(don, formatCurrency, { taiChinhSan }) : formatCurrency(tien.tongCong),
       tong: true,
       goiY: laSan && laBan ? (
         <GoiYThucNhanSan
           tenKenh={tenKenh}
           taiChinh={taiChinhSan}
+          daHuy={Number(don?.trangThai) === 4}
           onLamMoi={handleLamMoiTaiChinh}
           dangLamMoi={dangLamMoiTaiChinh}
         />

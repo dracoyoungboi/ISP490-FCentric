@@ -39,6 +39,7 @@ import useDemTheoTrangThai from "@/hooks/useDemTheoTrangThai";
 import useTaiLaiKhiQuayLai from "@/hooks/useTaiLaiKhiQuayLai";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDate, formatNumber } from "@/utils/formatters";
+import { hienThiThucNhanDon } from "@/components/ban-hang/chi-tiet-don-ban/tinhDonBan";
 import { localeHienThi, t } from "@/i18n";
 
 const TAB_MAS = DON_BAN_HANG_TABS.map((tab) => tab.ma);
@@ -563,7 +564,7 @@ export default function ChannelOrdersPage() {
                         {formatDate(don.ngayDatHang)}
                         {don.khoXuat?.tenKho ? ` · ${don.khoXuat.tenKho}` : ""}
                       </span>
-                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-heading">{formatCurrency(don.tongCong)}</span>
+                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-heading">{hienThiThucNhanDon(don, formatCurrency)}</span>
                     </span>
                     {co.length ? <OrderFlagBadges value={co} /> : null}
                   </Link>
@@ -618,7 +619,7 @@ export default function ChannelOrdersPage() {
                     </td>
                     <td className="px-3 py-3 text-bo-muted cam-ung:max-lg:hidden">{don.khoXuat?.tenKho || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-3 tabular-nums text-bo-muted cam-ung:max-lg:hidden">{formatDate(don.ngayDatHang)}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-bo-heading">{formatCurrency(don.tongCong)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-bo-heading">{hienThiThucNhanDon(don, formatCurrency)}</td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusBadge quyTrinh="donBan" label={st.label} />

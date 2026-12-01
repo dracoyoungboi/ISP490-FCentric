@@ -22,6 +22,30 @@ const PHUONG_THUC_TAI_QUAY = Object.freeze({
   PAYOS: t("Chuyển khoản qua PayOS"),
 });
 
+export const PHUONG_THUC_HUY = "huy"; // chỉ để giữ nhất quán cấu trúc
+
+/**
+ * Hiển thị cột/dòng "Thực nhận":
+ * - Đơn thường / POS: luôn hiển thị tongCong.
+ * - Đơn sàn đã hủy (trangThai = 4 hoặc DA_HUY): hiển thị 0 đ.
+ * - Đơn sàn đã quyết toán (DA_QUYET_TOAN): hiển thị tongCong.
+ * - Đơn sàn chưa có tiền thực nhận từ sàn (TAM_TINH / null): hiển thị "—".
+ */
+export function hienThiThucNhanDon(don, formatMoney, { taiChinhSan } = {}) {
+  if (!don) return "—";
+  if (!laDonSan(don)) {
+    return formatMoney(don.tongCong);
+  }
+  if (Number(don.trangThai) === TT.DA_HUY || don.trangThaiQuyetToanSan === "DA_HUY") {
+    return formatMoney(0);
+  }
+  const trangThaiSan = don.trangThaiQuyetToanSan ?? taiChinhSan?.trangThaiQuyetToan ?? null;
+  if (trangThaiSan === "DA_QUYET_TOAN") {
+    return formatMoney(don.tongCong);
+  }
+  return "—";
+}
+
 /** Mã lý do Shopify hủy đơn (cancel_reason) → tiếng Việt. */
 export const LY_DO_SAN_HUY = Object.freeze({
   customer: t("khách hủy"),

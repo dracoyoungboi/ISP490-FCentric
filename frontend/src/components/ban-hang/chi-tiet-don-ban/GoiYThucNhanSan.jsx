@@ -21,9 +21,9 @@ function DongChiTiet({ nhan, soTien, nhanManh = false, mauTien }) {
  * Nút biểu tượng (i) và popover giải thích chi tiết doanh thu thực nhận của đơn hàng từ sàn TMĐT.
  * Không render cho vai trò kho (được kiểm soát ở nơi gọi và ở backend).
  */
-export default function GoiYThucNhanSan({ tenKenh, taiChinh, onLamMoi, dangLamMoi = false }) {
+export default function GoiYThucNhanSan({ tenKenh, taiChinh, daHuy = false, onLamMoi, dangLamMoi = false }) {
   const [mo, setMo] = useState(false);
-  const daQuyetToan = taiChinh?.trangThaiQuyetToan === "DA_QUYET_TOAN";
+  const daQuyetToan = !daHuy && taiChinh?.trangThaiQuyetToan === "DA_QUYET_TOAN";
   const dsPhuPhi = Array.isArray(taiChinh?.danhSachPhuPhi) ? taiChinh.danhSachPhuPhi : [];
   const dsThue = Array.isArray(taiChinh?.danhSachThue) ? taiChinh.danhSachThue : [];
 
@@ -43,7 +43,11 @@ export default function GoiYThucNhanSan({ tenKenh, taiChinh, onLamMoi, dangLamMo
           <p className="m-0 leading-4 text-bo-foreground">
             {t("Doanh thu thực nhận sau khi trừ các chi phí của {{tenKenh}}.", { tenKenh })}
           </p>
-          {taiChinh ? (
+          {daHuy ? (
+            <span className="shrink-0 rounded bg-bo-surface-muted px-1.5 py-0.5 text-[10px] font-medium text-bo-muted">
+              {t("Đã hủy")}
+            </span>
+          ) : taiChinh ? (
             <span
               className={cn(
                 "shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium",
@@ -83,12 +87,31 @@ export default function GoiYThucNhanSan({ tenKenh, taiChinh, onLamMoi, dangLamMo
             <DongChiTiet nhan={t("Hoàn trả")} soTien={taiChinh.tienHoanTra} />
 
             <div className="mt-2 border-t border-bo-border pt-2">
-              <DongChiTiet
-                nhan={t("Doanh thu thực nhận")}
-                soTien={taiChinh.doanhThuThucNhan}
-                nhanManh
-                mauTien="text-bo-heading"
-              />
+              {daHuy ? (
+                <DongChiTiet
+                  nhan={t("Doanh thu thực nhận")}
+                  soTien={0}
+                  nhanManh
+                  mauTien="text-bo-heading"
+                />
+              ) : daQuyetToan ? (
+                <DongChiTiet
+                  nhan={t("Doanh thu thực nhận")}
+                  soTien={taiChinh.doanhThuThucNhan}
+                  nhanManh
+                  mauTien="text-bo-heading"
+                />
+              ) : (
+                <>
+                  <div className="flex items-baseline justify-between gap-3 py-0.5 font-semibold text-bo-heading">
+                    <span>{t("Doanh thu thực nhận")}</span>
+                    <span className="tabular-nums">—</span>
+                  </div>
+                  <p className="mt-1 text-[11px] leading-4 text-bo-muted">
+                    {t("Sàn chưa quyết toán doanh thu thực nhận. Bấm Đồng bộ ngay hoặc Cập nhật đối soát khi sàn đã chốt.")}
+                  </p>
+                </>
+              )}
               {taiChinh.tongKhachTra != null ? (
                 <div className="mt-0.5 flex items-baseline justify-between gap-3 text-[11px] text-bo-muted">
                   <span>{t("Khách thanh toán")}</span>
