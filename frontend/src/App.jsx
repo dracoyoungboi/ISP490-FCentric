@@ -397,7 +397,7 @@ const CAY_DUONG_DAN = (
         <Route path="/sales-orders" element={<DonBanHangList />} />
         <Route path="/sales-orders/:id" element={<DonBanHangDetail />} />
       </Route>
-      {/* Đã bỏ báo giá bán và màn Tạo đơn bán (chỉ bán lẻ): đường dẫn cũ về danh sách đơn bán */}
+      {/* Đơn bán chỉ tạo từ quầy POS và sàn: đường dẫn cũ của màn tạo đơn thủ công về danh sách đơn bán */}
       <Route path="/sales-orders/create" element={<Navigate to="/sales-orders" replace />} />
       <Route path="/sales-quotations/*" element={<Navigate to="/sales-orders" replace />} />
 
