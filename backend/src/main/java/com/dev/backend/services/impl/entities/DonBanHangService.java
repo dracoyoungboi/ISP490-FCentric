@@ -200,6 +200,12 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
     @Autowired(required = false)
     private com.dev.backend.services.shopify.ShopifyOrderRoutingService shopifyOrderRoutingService;
 
+    @Autowired(required = false)
+    @Lazy
+    private OmnichannelOrderSyncJob omnichannelOrderSyncJob;
+
+    private final Map<Integer, Instant> lamMoiTaiChinhCooldown = new java.util.concurrent.ConcurrentHashMap<>();
+
     private static final Pattern PATTERN_PDF_AWB = Pattern.compile("\\[PDF_AWB:\\s*([^\\]]+)\\]");
     private static final int MAX_VAN_DON_PDF_BYTES = 15 * 1024 * 1024;
     private static final HttpClient VAN_DON_HTTP_CLIENT = HttpClient.newBuilder()
@@ -667,6 +673,9 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         boolean coTheGuiKho = !choXacNhanSan
                 && Integer.valueOf(ITrangThaiDonBanHang.NHAP).equals(don.getTrangThai())
                 && duocDieuTietDonSan(don, currentUser);
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto taiChinhSan = duocXemTaiChinhSan(currentUser)
+                ? com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null)
+                : null;
 
         return DonBanHangDetailResponse.builder()
                 .donBanHang(donDto)
@@ -685,7 +694,40 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
                 .thieuTonKhoXuat(Integer.valueOf(ITrangThaiDonBanHang.CHO_NHAT_HANG).equals(don.getTrangThai())
                         ? tinhThieuTonTaiKho(don, don.getKhoXuat())
                         : null)
+                .taiChinhSan(taiChinhSan)
                 .build();
+    }
+
+    static boolean duocXemTaiChinhSan(NguoiDungAuthInfo user) {
+        if (user == null || user.getVaiTro() == null) {
+            return false;
+        }
+        return user.getVaiTro().contains(IRoleType.quan_tri_vien)
+                || user.getVaiTro().contains(IRoleType.nhan_vien_ban_hang);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public com.dev.backend.dto.response.customize.TaiChinhDonSanDto lamMoiTaiChinhSan(Integer id) {
+        if (!duocXemTaiChinhSan(SecurityContextHolder.getUser())) {
+            throw new com.dev.backend.i18n.TuChoiTruyCapException(
+                    ThongDiep.of("banHang.khongCoQuyenXemTaiChinhSan"));
+        }
+        DonBanHang don = repository.findById(id).orElse(null);
+        if (don == null) {
+            throw new com.dev.backend.i18n.LoiThamSoException(
+                    ThongDiep.of("banHang.khongTimThayDonBan"));
+        }
+        Instant now = Instant.now();
+        Instant last = lamMoiTaiChinhCooldown.get(id);
+        if (last != null && Duration.between(last, now).toMinutes() < 3) {
+            throw new com.dev.backend.i18n.LoiTrangThaiException(
+                    ThongDiep.of("banHang.doiSoatChoCooldown"));
+        }
+        lamMoiTaiChinhCooldown.put(id, now);
+        if (omnichannelOrderSyncJob != null) {
+            return omnichannelOrderSyncJob.lamMoiTaiChinhMotDon(don);
+        }
+        return com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
     }
 
     /** Làm giàu dữ liệu vận đơn, mã chia chọn tuyến và nhãn thanh toán COD/Ví điện tử lên DTO chi tiết đơn bán. */
@@ -726,6 +768,7 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
                 );
         dto.setTienThuHoCod(paymentSummary.tienThuHoCod());
         dto.setNhanThanhToan(paymentSummary.nhanThanhToan());
+        dto.setGhiChu(com.dev.backend.utils.TaiChinhDonSanHelper.stripFromNote(dto.getGhiChu()));
     }
 
     @Transactional(rollbackFor = Exception.class)
