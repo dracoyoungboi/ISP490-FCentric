@@ -1414,6 +1414,14 @@ public class OmnichannelOrderSyncJob {
         }
 
         String finalTikTokNote = com.dev.backend.utils.TaiChinhDonSanHelper.upsert(noteBuilder.toString(), taiChinh);
+        if (trangThai == ITrangThaiDonBanHang.DA_HUY) {
+            netTotal = BigDecimal.ZERO;
+            if (taiChinh != null) {
+                taiChinh.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+                taiChinh.setDoanhThuThucNhan(BigDecimal.ZERO);
+                finalTikTokNote = com.dev.backend.utils.TaiChinhDonSanHelper.upsert(finalTikTokNote, taiChinh);
+            }
+        }
 
         DonBanHang don = DonBanHang.builder()
                 .soDonHang(soDonHang)
@@ -2518,6 +2526,11 @@ public class OmnichannelOrderSyncJob {
             ngayDat = ctVal > 1_000_000_000_000L ? Instant.ofEpochMilli(ctVal) : Instant.ofEpochSecond(ctVal);
         }
         int trangThai = mapShopeeOrderStatus(order.getOrderStatus());
+        if (trangThai == ITrangThaiDonBanHang.DA_HUY) {
+            netTotal = BigDecimal.ZERO;
+            taiChinh.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+            taiChinh.setDoanhThuThucNhan(BigDecimal.ZERO);
+        }
         String ttThanhToan = xacDinhTrangThaiThanhToanShopee(shopeeStatus, order.getPaymentMethod());
 
         boolean coYeuCauHuy = order.getCancelReason() != null && !order.getCancelReason().isBlank();
@@ -2966,11 +2979,11 @@ public class OmnichannelOrderSyncJob {
             return tamTinh;
         }
         try {
-            String appKey = kenh.getApiKey() != null ? kenh.getApiKey().trim() : "";
+            String appKey = resolveTikTokAppKey(kenh);
             String appSecret = kenhBanHangService.getDecryptedTikTokAppSecret();
             String accessToken = kenhBanHangService.getDecryptedTikTokAccessToken();
-            String shopCipher = kenh.getShopCipher();
-            if (appKey.isBlank() || appSecret == null || accessToken == null || shopCipher == null) {
+            String shopCipher = resolveTikTokShopCipher(kenh);
+            if (appKey == null || appKey.isBlank() || appSecret == null || accessToken == null || shopCipher == null || shopCipher.isBlank()) {
                 return tamTinh;
             }
             TikTokShopClient client = tiktokShopClient != null ? tiktokShopClient : new TikTokShopClient();
@@ -2982,6 +2995,28 @@ public class OmnichannelOrderSyncJob {
             log.debug("[JOB-01] Không lấy được statement_transactions TikTok {}: {}", order.getId(), ex.getMessage());
             return tamTinh;
         }
+    }
+
+    private String resolveTikTokAppKey(KenhBanHang kenh) {
+        if (kenhBanHangService != null) {
+            String k = kenhBanHangService.getTikTokAppKey();
+            if (k != null && !k.isBlank()) {
+                return k.trim();
+            }
+        }
+        return (kenh != null && kenh.getClientId() != null && !kenh.getClientId().isBlank())
+                ? kenh.getClientId().trim() : null;
+    }
+
+    private String resolveTikTokShopCipher(KenhBanHang kenh) {
+        if (kenhBanHangService != null) {
+            String c = kenhBanHangService.getTikTokShopCipher();
+            if (c != null && !c.isBlank()) {
+                return c.trim();
+            }
+        }
+        return (kenh != null && kenh.getShopCipher() != null && !kenh.getShopCipher().isBlank())
+                ? kenh.getShopCipher().trim() : null;
     }
 
     private com.dev.backend.dto.response.customize.TaiChinhDonSanDto layTaiChinhLazadaChoDon(
@@ -3048,6 +3083,24 @@ public class OmnichannelOrderSyncJob {
         }
         KenhBanHang kenh = don.getKenhBanHang();
         String maKenh = kenh.getMaKenh() != null ? kenh.getMaKenh().trim().toUpperCase(Locale.ROOT) : "";
+        if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
+            com.dev.backend.dto.response.customize.TaiChinhDonSanDto huyDto =
+                    com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu())
+                            .orElseGet(() -> com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                                    .kenh(maKenh)
+                                    .tienHangNiemYet(don.getTienHang())
+                                    .phiVanChuyenNguoiMua(don.getPhiVanChuyen())
+                                    .build());
+            huyDto.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+            huyDto.setDoanhThuThucNhan(BigDecimal.ZERO);
+            huyDto.setCapNhatLuc(Instant.now().toString());
+            don.setTongCong(BigDecimal.ZERO);
+            don.setGhiChu(com.dev.backend.utils.TaiChinhDonSanHelper.upsert(don.getGhiChu(), huyDto));
+            don.setNgayCapNhat(Instant.now());
+            donBanHangRepository.save(don);
+            return huyDto;
+        }
+
         String maDonSan = don.getMaDonHangKenh().trim();
         com.dev.backend.dto.response.customize.TaiChinhDonSanDto ketQua = null;
 
@@ -3065,21 +3118,31 @@ public class OmnichannelOrderSyncJob {
                 ketQua = com.dev.backend.services.shopee.ShopeeClient.parseEscrowToTaiChinh(resp, null, daQuyetToan);
             }
         } else if (maKenh.startsWith("TIKTOK")) {
+            String cleanOrderId = maDonSan.replaceFirst("^(?i)TTS-", "").trim();
             TikTokShopClient client = tiktokShopClient != null ? tiktokShopClient : new TikTokShopClient();
-            String appKey = kenh.getApiKey() != null ? kenh.getApiKey().trim() : "";
+            String appKey = resolveTikTokAppKey(kenh);
             String appSecret = kenhBanHangService.getDecryptedTikTokAppSecret();
             String accessToken = kenhBanHangService.getDecryptedTikTokAccessToken();
-            if (!appKey.isBlank() && appSecret != null && accessToken != null && kenh.getShopCipher() != null) {
-                JsonNode detailRes = client.getOrderDetails(appKey, appSecret, accessToken, kenh.getShopCipher(), maDonSan);
+            String shopCipher = resolveTikTokShopCipher(kenh);
+            if (appKey != null && !appKey.isBlank() && appSecret != null && accessToken != null
+                    && shopCipher != null && !shopCipher.isBlank()) {
+                JsonNode detailRes = client.getOrderDetails(appKey, appSecret, accessToken, shopCipher, cleanOrderId);
                 TikTokOrderDto orderDto = null;
                 if (detailRes != null && detailRes.path("data").path("orders").isArray()
                         && !detailRes.path("data").path("orders").isEmpty()) {
                     orderDto = objectMapper.convertValue(detailRes.path("data").path("orders").get(0), TikTokOrderDto.class);
                 }
-                ketQua = layTaiChinhTikTokChoDon(orderDto, kenh, true);
+                JsonNode stmtRes = client.getOrderStatementTransactions(appKey, appSecret, accessToken, shopCipher, cleanOrderId);
+                ketQua = TikTokShopClient.parseStatementToTaiChinh(stmtRes, orderDto);
+                if (ketQua == null && orderDto != null) {
+                    ketQua = TikTokShopClient.buildProvisionalTaiChinhFromOrder(orderDto);
+                }
+                if (ketQua != null && ketQua.getTienHangNiemYet() == null) {
+                    ketQua.setTienHangNiemYet(don.getTienHang());
+                }
             }
         } else if ("LAZADA".equals(maKenh) && lazadaClient != null) {
-            String appKey = kenh.getApiKey() != null ? kenh.getApiKey().trim() : "";
+            String appKey = kenh.getClientId() != null ? kenh.getClientId().trim() : "";
             String appSecret = kenhBanHangService.getDecryptedLazadaAppSecret(kenh.getMaKenh());
             String accessToken = kenhBanHangService.getDecryptedLazadaAccessToken(kenh.getMaKenh());
             if (!appKey.isBlank() && appSecret != null && accessToken != null) {
@@ -3100,7 +3163,7 @@ public class OmnichannelOrderSyncJob {
             if (ketQua.getPhiVanChuyenNguoiMua() != null) {
                 don.setPhiVanChuyen(ketQua.getPhiVanChuyenNguoiMua());
             }
-            if (ketQua.getDoanhThuThucNhan() != null && ketQua.getDoanhThuThucNhan().compareTo(BigDecimal.ZERO) > 0) {
+            if (ketQua.getDoanhThuThucNhan() != null && ketQua.getDoanhThuThucNhan().compareTo(BigDecimal.ZERO) >= 0) {
                 don.setTongCong(ketQua.getDoanhThuThucNhan());
             }
             don.setGhiChu(com.dev.backend.utils.TaiChinhDonSanHelper.upsert(don.getGhiChu(), ketQua));
@@ -3109,5 +3172,149 @@ public class OmnichannelOrderSyncJob {
             return ketQua;
         }
         return com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
+    }
+
+    /**
+     * Đối soát tiền thực nhận và chuẩn hóa đơn hủy về 0đ cho tối đa 50 đơn gần nhất của kênh
+     * (được gọi sau khi bấm "Đồng bộ ngay" hoặc "Lấy đơn").
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public int doiSoatTaiChinhKenh(KenhBanHang kenh) {
+        if (kenh == null || kenh.getId() == null || donBanHangRepository == null) {
+            return 0;
+        }
+        List<DonBanHang> ganDay = donBanHangRepository.findRecentChannelOrdersForFinance(
+                kenh.getId(),
+                Instant.now().minus(Duration.ofDays(90)),
+                org.springframework.data.domain.PageRequest.of(0, 50));
+        if (ganDay == null || ganDay.isEmpty()) {
+            return 0;
+        }
+
+        int updated = 0;
+        List<DonBanHang> chuaChot = new ArrayList<>();
+        for (DonBanHang don : ganDay) {
+            if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
+                if (don.getTongCong() == null || don.getTongCong().compareTo(BigDecimal.ZERO) != 0
+                        || !TaiChinhDonSanHelper.isDaQuyetToan(don.getGhiChu())) {
+                    com.dev.backend.dto.response.customize.TaiChinhDonSanDto huyDto =
+                            TaiChinhDonSanHelper.extract(don.getGhiChu())
+                                    .orElseGet(() -> com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                                            .kenh(kenh.getMaKenh())
+                                            .tienHangNiemYet(don.getTienHang())
+                                            .phiVanChuyenNguoiMua(don.getPhiVanChuyen())
+                                            .build());
+                    huyDto.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+                    huyDto.setDoanhThuThucNhan(BigDecimal.ZERO);
+                    huyDto.setCapNhatLuc(Instant.now().toString());
+                    don.setTongCong(BigDecimal.ZERO);
+                    don.setGhiChu(TaiChinhDonSanHelper.upsert(don.getGhiChu(), huyDto));
+                    don.setNgayCapNhat(Instant.now());
+                    donBanHangRepository.save(don);
+                    updated++;
+                }
+            } else if (!TaiChinhDonSanHelper.isDaQuyetToan(don.getGhiChu())) {
+                chuaChot.add(don);
+            }
+        }
+        if (chuaChot.isEmpty()) {
+            return updated;
+        }
+
+        String maKenh = kenh.getMaKenh() != null ? kenh.getMaKenh().trim().toUpperCase(Locale.ROOT) : "";
+        if (maKenh.startsWith("SHOPEE") && shopeeClient != null) {
+            Long partnerId = kenhBanHangService.getShopeePartnerId(kenh.getMaKenh());
+            Long shopId = kenhBanHangService.getShopeeShopId(kenh.getMaKenh());
+            String pKey = kenhBanHangService.getDecryptedShopeePartnerKey(kenh.getMaKenh());
+            String aToken = kenhBanHangService.getDecryptedShopeeAccessToken(kenh.getMaKenh());
+            boolean isSb = kenh.getApiUrl() != null && kenh.getApiUrl().toLowerCase(Locale.ROOT).contains("sandbox");
+            if (partnerId != null && shopId != null && pKey != null && aToken != null) {
+                List<String> snList = chuaChot.stream()
+                        .map(d -> d.getMaDonHangKenh().trim())
+                        .distinct()
+                        .toList();
+                Map<String, JsonNode> batch = shopeeClient.getEscrowDetailBatch(
+                        String.valueOf(partnerId), pKey, aToken, String.valueOf(shopId), snList, isSb);
+                for (DonBanHang don : chuaChot) {
+                    JsonNode escrow = batch.get(don.getMaDonHangKenh().trim());
+                    if (escrow == null) continue;
+                    boolean daHoanThanh = Integer.valueOf(ITrangThaiDonBanHang.HOAN_THANH).equals(don.getTrangThai());
+                    com.dev.backend.dto.response.customize.TaiChinhDonSanDto dto =
+                            com.dev.backend.services.shopee.ShopeeClient.parseEscrowToTaiChinh(escrow, null, daHoanThanh);
+                    if (dto != null) {
+                        if (dto.getTienHangNiemYet() != null && dto.getTienHangNiemYet().compareTo(BigDecimal.ZERO) > 0) {
+                            don.setTienHang(dto.getTienHangNiemYet());
+                        }
+                        if (dto.getPhiVanChuyenNguoiMua() != null) {
+                            don.setPhiVanChuyen(dto.getPhiVanChuyenNguoiMua());
+                        }
+                        if (dto.getDoanhThuThucNhan() != null && dto.getDoanhThuThucNhan().compareTo(BigDecimal.ZERO) >= 0) {
+                            don.setTongCong(dto.getDoanhThuThucNhan());
+                        }
+                        don.setGhiChu(TaiChinhDonSanHelper.upsert(don.getGhiChu(), dto));
+                        don.setNgayCapNhat(Instant.now());
+                        donBanHangRepository.save(don);
+                        updated++;
+                    }
+                }
+            }
+        } else if (maKenh.startsWith("TIKTOK")) {
+            TikTokShopClient client = tiktokShopClient != null ? tiktokShopClient : new TikTokShopClient();
+            String appKey = resolveTikTokAppKey(kenh);
+            String appSecret = kenhBanHangService.getDecryptedTikTokAppSecret();
+            String accessToken = kenhBanHangService.getDecryptedTikTokAccessToken();
+            String shopCipher = resolveTikTokShopCipher(kenh);
+            if (appKey != null && !appKey.isBlank() && appSecret != null && accessToken != null
+                    && shopCipher != null && !shopCipher.isBlank()) {
+                for (DonBanHang don : chuaChot) {
+                    String oid = don.getMaDonHangKenh().trim().replaceFirst("^(?i)TTS-", "");
+                    JsonNode stmtRes = client.getOrderStatementTransactions(appKey, appSecret, accessToken, shopCipher, oid);
+                    com.dev.backend.dto.response.customize.TaiChinhDonSanDto settled =
+                            TikTokShopClient.parseStatementToTaiChinh(stmtRes, null);
+                    if (settled != null) {
+                        if (settled.getTienHangNiemYet() == null) {
+                            settled.setTienHangNiemYet(don.getTienHang());
+                        }
+                        if (settled.getPhiVanChuyenNguoiMua() == null || settled.getPhiVanChuyenNguoiMua().compareTo(BigDecimal.ZERO) == 0) {
+                            settled.setPhiVanChuyenNguoiMua(don.getPhiVanChuyen());
+                        }
+                        if (settled.getDoanhThuThucNhan() != null) {
+                            don.setTongCong(settled.getDoanhThuThucNhan());
+                        }
+                        don.setGhiChu(TaiChinhDonSanHelper.upsert(don.getGhiChu(), settled));
+                        don.setNgayCapNhat(Instant.now());
+                        donBanHangRepository.save(don);
+                        updated++;
+                    }
+                }
+            }
+        } else if ("LAZADA".equals(maKenh) && lazadaClient != null) {
+            String appKey = kenh.getClientId() != null ? kenh.getClientId().trim() : "";
+            String appSecret = kenhBanHangService.getDecryptedLazadaAppSecret(kenh.getMaKenh());
+            String accessToken = kenhBanHangService.getDecryptedLazadaAccessToken(kenh.getMaKenh());
+            if (!appKey.isBlank() && appSecret != null && accessToken != null) {
+                for (DonBanHang don : chuaChot) {
+                    String oid = don.getMaDonHangKenh().trim();
+                    JsonNode txRes = lazadaClient.getTransactionDetails(
+                            appKey, appSecret, accessToken, oid,
+                            Instant.now().minusSeconds(90L * 86400), Instant.now());
+                    com.dev.backend.dto.response.customize.TaiChinhDonSanDto settled =
+                            LazadaClient.parseFinanceToTaiChinh(txRes, null, null);
+                    if (settled != null) {
+                        if (settled.getTienHangNiemYet() == null) {
+                            settled.setTienHangNiemYet(don.getTienHang());
+                        }
+                        if (settled.getDoanhThuThucNhan() != null) {
+                            don.setTongCong(settled.getDoanhThuThucNhan());
+                        }
+                        don.setGhiChu(TaiChinhDonSanHelper.upsert(don.getGhiChu(), settled));
+                        don.setNgayCapNhat(Instant.now());
+                        donBanHangRepository.save(don);
+                        updated++;
+                    }
+                }
+            }
+        }
+        return updated;
     }
 }
