@@ -9,6 +9,7 @@ import {
   ghiChuKhiXuat,
   gioNgay,
   hauQuaHuy,
+  hienThiThucNhanDon,
   laDonBaSan,
   laDonSan,
   laDonTaiQuay,
@@ -497,4 +498,21 @@ test("dongHangBan: số đã trả của dòng, 0 khi máy chủ không gửi", 
   ]);
   assert.equal(a.daTra, 1);
   assert.equal(b.daTra, 0);
+});
+
+test("hienThiThucNhanDon: đơn sàn chưa quyết toán hiện gạch ngang, đơn hủy hiện 0đ, đã quyết toán hiện tiền", () => {
+  const fmt = (n) => `${Number(n ?? 0).toLocaleString("vi-VN")} ₫`;
+  assert.equal(hienThiThucNhanDon(don({ tongCong: 150000 }), fmt), "150.000 ₫");
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 0, tongCong: 65500, trangThaiQuyetToanSan: "TAM_TINH" }), fmt),
+    "—",
+  );
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 4, tongCong: 60000 }), fmt),
+    "0 ₫",
+  );
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 5, tongCong: 51200, trangThaiQuyetToanSan: "DA_QUYET_TOAN" }), fmt),
+    "51.200 ₫",
+  );
 });
