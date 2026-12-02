@@ -22,6 +22,7 @@ import java.util.List;
 public class TaiChinhDonSanDto {
 
     public static final String TRANG_THAI_TAM_TINH = "TAM_TINH";
+    public static final String TRANG_THAI_UOC_TINH_SAN = "UOC_TINH_SAN";
     public static final String TRANG_THAI_DA_QUYET_TOAN = "DA_QUYET_TOAN";
 
     private String kenh;
