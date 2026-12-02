@@ -1132,4 +1132,125 @@ class OmnichannelOrderSyncJobTest {
         assertNotNull(refreshed);
         assertEquals(0, new BigDecimal("51200").compareTo(donMo.getTongCong()));
     }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Tự chữa đơn TTS bị 0đ giả + sai đơn giá 65.500 -> khôi phục 80.000 hệ thống và TAM_TINH")
+    void tuChuaDonTikTokBiKhongDongGiaVaSaiDonGia() throws Exception {
+        var ttKenh = KenhBanHang.builder().id(9).maKenh("TIKTOK").tenKenh("TikTok Shop")
+                .clientId("real_app_key").shopCipher("CIPHER_REAL").build();
+        var ttClientMock = mock(com.dev.backend.services.tiktok.TikTokShopClient.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(job, "tiktokShopClient", ttClientMock);
+        when(kenhBanHangService.getTikTokAppKey()).thenReturn("real_app_key");
+        when(kenhBanHangService.getDecryptedTikTokAppSecret()).thenReturn("real_secret");
+        when(kenhBanHangService.getDecryptedTikTokAccessToken()).thenReturn("real_token");
+        when(kenhBanHangService.getTikTokShopCipher()).thenReturn("CIPHER_REAL");
+
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var orderDetailJson = mapper.readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "orders": [
+                      {
+                        "id": "587503708150203794",
+                        "status": "AWAITING_COLLECTION",
+                        "payment": {
+                          "original_total_product_price": "80000",
+                          "platform_discount": "14500",
+                          "seller_discount": "0",
+                          "sub_total": "65500",
+                          "total_amount": "65500",
+                          "shipping_fee": "0",
+                          "shipping_fee_platform_discount": "19700"
+                        }
+                      }
+                    ]
+                  }
+                }
+                """);
+        var emptyStmtJson = mapper.readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "sku_transactions": [],
+                    "settlement_amount": "0",
+                    "revenue_amount": "0",
+                    "fee_and_tax_amount": "0",
+                    "shipping_cost_amount": "0"
+                  }
+                }
+                """);
+        when(ttClientMock.getOrderDetails(anyString(), anyString(), anyString(), anyString(), eq("587503708150203794")))
+                .thenReturn(orderDetailJson);
+        when(ttClientMock.getOrderStatementTransactions(anyString(), anyString(), anyString(), anyString(), eq("587503708150203794")))
+                .thenReturn(emptyStmtJson);
+
+        var bt = com.dev.backend.entities.BienTheSanPham.builder()
+                .id(501).maSku("AP2611201-CL001-L-MS-8691").giaBan(new BigDecimal("80000")).build();
+        var ctCu = com.dev.backend.entities.ChiTietDonBanHang.builder()
+                .id(9001).bienTheSanPham(bt).soLuongDat(BigDecimal.ONE)
+                .donGia(new BigDecimal("65500")).tienGiamGia(BigDecimal.ZERO).build();
+
+        var tagGiaKhong = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                .kenh("TIKTOK_SHOP")
+                .trangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN)
+                .tienHangNiemYet(new BigDecimal("80000"))
+                .troGiaSan(new BigDecimal("14500"))
+                .doanhThuThucNhan(BigDecimal.ZERO)
+                .build();
+        DonBanHang donCu = DonBanHang.builder()
+                .id(8801).soDonHang("TTS-587503708150203794").maDonHangKenh("587503708150203794")
+                .kenhBanHang(ttKenh).trangThai(8)
+                .tienHang(new BigDecimal("80000")).phiVanChuyen(BigDecimal.ZERO).tongCong(BigDecimal.ZERO)
+                .ghiChu(com.dev.backend.utils.TaiChinhDonSanHelper.upsert("Đơn TikTok", tagGiaKhong))
+                .build();
+        when(chiTietDonBanHangRepository.findByDonBanHangId(8801)).thenReturn(List.of(ctCu));
+
+        var ketQua = job.lamMoiTaiChinhMotDon(donCu);
+        assertNotNull(ketQua);
+        assertEquals("TAM_TINH", ketQua.getTrangThaiQuyetToan());
+        assertNull(ketQua.getDoanhThuThucNhan());
+        assertEquals(0, new BigDecimal("80000").compareTo(ctCu.getDonGia()));
+        assertEquals(0, new BigDecimal("80000").compareTo(donCu.getTienHang()));
+        assertEquals(0, new BigDecimal("80000").compareTo(donCu.getTongCong()));
+        assertFalse(com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToanThucSu(donCu.getGhiChu(), donCu.getTrangThai()));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Lazada: đơn mới đã hủy tạo ở trạng thái DA_HUY = 0đ và đơn giá dòng dùng giá hệ thống")
+    void lazadaDonMoiDaHuyVaDonGiaHeThong() throws Exception {
+        var lzdKenh = KenhBanHang.builder().id(10).maKenh("LAZADA").tenKenh("Lazada").build();
+        var lzdClientMock = mock(com.dev.backend.services.lazada.LazadaClient.class);
+        job.setLazadaClient(lzdClientMock);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var lzdOrder = mapper.createObjectNode();
+        lzdOrder.put("order_id", "888");
+        lzdOrder.put("order_number", "888");
+        lzdOrder.put("price", "65000");
+        lzdOrder.put("shipping_fee", "15000");
+        lzdOrder.putArray("statuses").add("canceled");
+        var lzdItems = mapper.createObjectNode().put("code", "0");
+        lzdItems.putArray("data").addObject()
+                .put("seller_sku", "SKU-SYS")
+                .put("name", "Áo")
+                .put("item_price", "65000")
+                .put("paid_price", "65000")
+                .put("quantity", "1");
+        when(lzdClientMock.getOrderItems(anyString(), anyString(), anyString(), eq("888"))).thenReturn(lzdItems);
+        var btSys = com.dev.backend.entities.BienTheSanPham.builder().id(702).maSku("SKU-SYS").giaBan(new BigDecimal("95000")).build();
+        when(bienTheSanPhamRepository.findByMaSkuIgnoreCase("SKU-SYS")).thenReturn(Optional.of(btSys));
+        when(donBanHangRepository.findBySoDonHang("LZD-888")).thenReturn(Optional.empty());
+
+        assertTrue(job.processSingleLazadaOrder(lzdOrder, lzdKenh, "ak", "as", "at"));
+        var captor = org.mockito.ArgumentCaptor.forClass(DonBanHang.class);
+        verify(donBanHangRepository, org.mockito.Mockito.atLeastOnce()).save(captor.capture());
+        DonBanHang saved = captor.getAllValues().stream().filter(d -> "LZD-888".equals(d.getSoDonHang())).reduce((a, b) -> b).orElseThrow();
+        assertEquals(4, saved.getTrangThai());
+        assertEquals(0, BigDecimal.ZERO.compareTo(saved.getTongCong()));
+        assertEquals(0, new BigDecimal("95000").compareTo(saved.getTienHang()));
+
+        var ctCaptor = org.mockito.ArgumentCaptor.forClass(com.dev.backend.entities.ChiTietDonBanHang.class);
+        verify(chiTietDonBanHangRepository).save(ctCaptor.capture());
+        assertEquals(0, new BigDecimal("95000").compareTo(ctCaptor.getValue().getDonGia()));
+    }
 }

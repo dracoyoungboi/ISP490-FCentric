@@ -53,4 +53,37 @@ class TaiChinhDonSanHelperTest {
         assertTrue(daLoc.contains("[VẬN ĐƠN: SPXVN123]"));
         assertTrue(daLoc.contains("[COD: 100000]"));
     }
+
+    @Test
+    void laQuyetToanGiaKhongDongVaMergeGiuMetadataCu() {
+        TaiChinhDonSanDto giaKhong = TaiChinhDonSanDto.builder()
+                .kenh("TIKTOK_SHOP")
+                .trangThaiQuyetToan(TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN)
+                .tienHangNiemYet(new BigDecimal("80000"))
+                .doanhThuThucNhan(BigDecimal.ZERO)
+                .build();
+        assertTrue(TaiChinhDonSanHelper.laQuyetToanGiaKhongDong(giaKhong, 8));
+        assertFalse(TaiChinhDonSanHelper.laQuyetToanGiaKhongDong(giaKhong, 4));
+        String noteGia = TaiChinhDonSanHelper.upsert("Đơn TTS", giaKhong);
+        assertFalse(TaiChinhDonSanHelper.isDaQuyetToanThucSu(noteGia, 8));
+        assertTrue(TaiChinhDonSanHelper.isDaQuyetToanThucSu(noteGia, 4));
+
+        TaiChinhDonSanDto cu = TaiChinhDonSanDto.builder()
+                .kenh("TIKTOK_SHOP")
+                .tienHangNiemYet(new BigDecimal("80000"))
+                .troGiaSan(new BigDecimal("14500"))
+                .troGiaVanChuyenSan(new BigDecimal("19700"))
+                .tongKhachTra(new BigDecimal("65500"))
+                .build();
+        TaiChinhDonSanDto moi = TaiChinhDonSanDto.builder()
+                .trangThaiQuyetToan(TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN)
+                .doanhThuThucNhan(new BigDecimal("64000"))
+                .build();
+        TaiChinhDonSanDto merged = TaiChinhDonSanHelper.mergeGiuMetadataCu(cu, moi);
+        assertEquals("TIKTOK_SHOP", merged.getKenh());
+        assertEquals(new BigDecimal("80000"), merged.getTienHangNiemYet());
+        assertEquals(new BigDecimal("14500"), merged.getTroGiaSan());
+        assertEquals(new BigDecimal("19700"), merged.getTroGiaVanChuyenSan());
+        assertEquals(new BigDecimal("65500"), merged.getTongKhachTra());
+    }
 }
