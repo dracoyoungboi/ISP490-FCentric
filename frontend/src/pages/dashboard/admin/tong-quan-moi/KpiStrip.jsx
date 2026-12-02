@@ -27,6 +27,8 @@ const fmt = (c, v) => (v == null ? "—" : c.tien ? formatTienNgan(v) : t("{{soD
  * gạch chân chấm mở hộp giải thích cách tính. Dòng phụ: % so với kỳ trước (rê chuột thấy khoảng đem so); Hôm nay ghi số
  * tiền cùng giờ thứ đó tuần trước thay cho %; kho mới mở sau đầu kỳ so sánh thì không ghi %.
  * Ô Doanh thu của kỳ đang chạy có thêm dòng "Chờ xuất": đơn đặt trong kỳ chưa xuất kho nên chưa tính doanh thu.
+ * Doanh thu gồm thuế GTGT và phí giao (đơn sàn là tiền sàn trả về), cùng gốc với tiền vốn là giá mua đã gồm thuế; ô Doanh
+ * thu ghi thêm dòng nhỏ "gồm thuế GTGT".
  */
 export default function KpiStrip({ data, k, khoId, dsKho, loading, error, onRetry, chon, setChon }) {
   const kq = data?.ketQua;
@@ -95,11 +97,12 @@ export default function KpiStrip({ data, k, khoId, dsKho, loading, error, onRetr
                   {so.so}
                   {so.donVi ? <span className="ml-1 text-sm font-medium tracking-normal text-bo-muted">{so.donVi}</span> : null}
                 </span>
+                {c.key === "doanhThu" ? <span className="text-xs text-bo-muted">{t("gồm thuế GTGT")}</span> : null}
                 <span className="min-h-4 text-xs text-bo-muted">
                   <DongSoSanh c={c} v={v} w={w} nay={nay} k={k} homNay={homNay} soVoiChu={soVoiChu} khoDangXemMoi={khoDangXemMoi} khoMoi={khoMoi} homQua={giaTri(kq?.homQuaCungGio, c.key)} />
                 </span>
                 {c.key === "doanhThu" && k?.dangChay && kq?.choXuatSoDon > 0 ? (
-                  <span className="truncate text-xs text-bo-muted" title={t("Đơn đặt trong kỳ, chưa xuất kho nên chưa tính vào doanh thu")}>
+                  <span className="truncate text-xs text-bo-muted" title={t("Đơn đặt trong kỳ, chưa xuất kho nên chưa tính vào doanh thu. Số tiền là tổng tiền đơn, gồm thuế GTGT và phí giao.")}>
                     {t("Chờ xuất {{soDon}} đơn · {{tien}}", { soDon: formatSo(kq.choXuatSoDon), tien: formatTienNgan(kq.choXuatTien), count: Number(kq.choXuatSoDon) })}
                   </span>
                 ) : null}
@@ -132,7 +135,7 @@ function DongSoSanh({ c, v, w, nay, k, homNay, soVoiChu, khoDangXemMoi, khoMoi, 
     return (
       <>
         <Delta bd={bd} />
-        <span className="whitespace-nowrap">{t(" · biên lãi {{bien}}", { bien: nay.doanhThu > 0 ? formatPhanTram(tyLe(nay.loiNhuan, nay.doanhThu)) : "—" })}</span>
+        <span className="whitespace-nowrap" title={t("Lợi nhuận gộp chia doanh thu. Cả hai cùng gồm thuế GTGT (tiền vốn là giá mua đã gồm thuế) nên so trên cùng một gốc.")}>{t(" · biên lãi {{bien}}", { bien: nay.doanhThu > 0 ? formatPhanTram(tyLe(nay.loiNhuan, nay.doanhThu)) : "—" })}</span>
       </>
     );
   }
@@ -157,22 +160,22 @@ function hopGiaiThich(a, b, kyTruocChu, tenKho, khoMoi) {
   return {
     doanhThu: {
       tieuDe: t("Doanh thu"),
-      moTa: t("Tiền hàng của các đơn đã xuất đủ hàng trong kỳ (đơn tại quầy tính lúc bán), mọi kênh, sau giảm giá. Không gồm thuế GTGT và phí vận chuyển; đơn sàn không ghi thuế nên giữ nguyên tiền hàng. Hàng khách trả và đơn sàn bị hoàn trừ vào ngày nhập hàng trả về, nên số của kỳ đã qua không đổi. {{kho}}.", { kho: tenKho }),
+      moTa: t("Tiền khách trả cho các đơn đã xuất đủ hàng trong kỳ (đơn tại quầy tính lúc bán), mọi kênh, sau giảm giá, gồm thuế GTGT và phí giao; đơn sàn tính theo tiền sàn trả về. Hàng khách trả và đơn sàn bị hoàn trừ vào ngày nhập hàng trả về, nên số của kỳ đã qua không đổi. {{kho}}.", { kho: tenKho }),
+      // Doanh thu đã gồm thuế (thueGtgt của máy chủ chỉ là thuế ghi trên đơn quầy), nên không có dòng trừ thuế
       dong: [
-        [t("Tiền hàng đơn đã xuất"), tien(a.tienHangXuat)],
+        [t("Tiền đơn đã xuất, gồm phí giao"), tien(a.tienHangXuat)],
         [t("Khách trả hàng, đơn hoàn"), `− ${tien(a.tienHangTra)}`],
-        [t("Thuế GTGT trong giá"), `− ${tien(a.thueGtgt)}`],
-        [t("Doanh thu"), tien(a.doanhThu), true],
+        [t("Doanh thu, gồm thuế GTGT"), tien(a.doanhThu), true],
       ],
-      ghiChu: `${kyTruocChu} ${tien(b?.doanhThu ?? 0)}.${moiMo}`,
+      ghiChu: `${kyTruocChu} ${tien(b?.doanhThu ?? 0)}.${moiMo} ${t("Sổ kế toán trên AMIS ghi doanh thu chưa thuế; số chưa thuế xem ở màn Xuất dữ liệu kế toán.")}`,
       lienKet: { to: "/reports/revenue", ten: t("Xem báo cáo doanh thu") },
     },
     loiNhuan: {
       tieuDe: t("Lợi nhuận gộp"),
-      moTa: t("Tiền bán hàng trừ tiền vốn của hàng đã bán. Chưa trừ phí sàn, vận chuyển, lương, mặt bằng."),
+      moTa: t("Doanh thu trừ tiền vốn của hàng đã bán. Cả hai cùng gồm thuế GTGT (tiền vốn là giá mua đã gồm thuế) nên lãi và biên lãi tính trên cùng một gốc. Chưa trừ phí sàn, tiền vận chuyển phải trả, lương, mặt bằng."),
       // Số đồng đầy đủ, tiền vốn tính từ các số đã làm tròn để các dòng cộng trừ khớp nhau
       dong: [
-        [t("Tiền bán hàng"), formatTien(Math.round(a.doanhThu))],
+        [t("Doanh thu, gồm thuế GTGT"), formatTien(Math.round(a.doanhThu))],
         [t("Tiền vốn hàng đã bán"), `− ${formatTien(vonDaBan)}`],
         [t("Lợi nhuận gộp"), formatTien(Math.round(a.doanhThu) - vonDaBan), true],
       ],
@@ -204,7 +207,7 @@ function hopGiaiThich(a, b, kyTruocChu, tenKho, khoMoi) {
     },
     tbDon: {
       tieuDe: t("Giá trị đơn trung bình"),
-      moTa: t("Trung bình mỗi đơn khách trả bao nhiêu, chưa gồm thuế GTGT."),
+      moTa: t("Trung bình mỗi đơn khách trả bao nhiêu, gồm thuế GTGT và phí giao."),
       dong: [
         [t("Doanh thu"), tien(a.doanhThu)],
         [t("÷ Đơn đã bán"), formatSo(a.soDon)],

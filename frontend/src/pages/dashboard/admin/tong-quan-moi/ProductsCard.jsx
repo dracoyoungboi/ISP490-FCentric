@@ -61,7 +61,7 @@ export default function ProductsCard({ data, k, khoId, loading, error, onRetry, 
       <div className={cn(LUOI, LE, "border-b border-[#eef1f5] py-2 text-xs text-bo-muted")}>
         <span className="col-span-2">{t("Sản phẩm")}</span>
         <span className="text-right">
-          <GiaiThich align="end" tieuDe={t("Sản phẩm bán chạy")} moTa={t("Xếp theo số cái xuất bán trong kỳ, đã trừ hàng khách trả, khớp Báo cáo sản phẩm. Số tiền nhỏ là doanh thu của sản phẩm, không gồm thuế GTGT và phí vận chuyển.")}>
+          <GiaiThich align="end" tieuDe={t("Sản phẩm bán chạy")} moTa={t("Xếp theo số cái xuất bán trong kỳ, đã trừ hàng khách trả, khớp Báo cáo sản phẩm. Số tiền nhỏ là doanh thu của sản phẩm, gồm thuế GTGT, không gồm phí giao.")}>
             {t("Đã bán")}
           </GiaiThich>
         </span>

@@ -3,7 +3,7 @@ import { cn } from "@/lib/utils";
 import { Card, Delta, LE } from "./ui";
 import { MAU2 } from "./mau";
 import GiaiThich from "./GiaiThich";
-import { bienDong, docNgay, formatPhanTram, formatSo, formatTienNgan, tyLe } from "../tong-quan/tongQuanFormat";
+import { bienDong, docNgay, formatPhanTram, formatSo, formatTien, formatTienNgan, tyLe } from "../tong-quan/tongQuanFormat";
 import { soNgayCuaKy } from "../tong-quan/kyXem";
 import { gopNhom } from "../tong-quan/tongQuanSoLieu";
 import { t, tDuLieu } from "@/i18n";
@@ -56,6 +56,9 @@ export default function Breakdowns({ data, k, khoId, dsKho, loading, error, onRe
   // Tỷ trọng chia trên tổng phần dương: dòng âm (trả nhiều hơn bán) không làm dòng khác vượt 100%.
   const tongDuong = (ds) => ds.reduce((s, x) => s + Math.max(0, x.doanhThu), 0);
   const tongTrai = tongDuong(trai);
+  // Doanh thu của kho đang xem gồm phí giao, các nhóm thì không: hai số chênh nhau đúng bằng phí giao
+  const dtKho = khoId == null ? null : data?.ketQua?.nay?.doanhThu ?? null;
+  const tongNhom = (pb?.theoNhom ?? []).reduce((s, x) => s + (x.doanhThu ?? 0), 0);
 
   const nhanVien = khoXem && !khoXem.laKhoTong ? pb?.theoNhanVien ?? [] : null;
   const kenh = (pb?.theoKenh ?? []).filter((x) => x.doanhThu !== 0 || x.soDonXuat > 0 || x.doanhThuTruoc !== 0);
@@ -102,7 +105,20 @@ export default function Breakdowns({ data, k, khoId, dsKho, loading, error, onRe
           />
         ) : (
           <DauCot
-            ten={<GiaiThich tieuDe={t("Nhóm hàng")} moTa={t("Doanh thu của {{kho}} chia theo danh mục cấp gốc của sản phẩm; các nhóm nhỏ gộp vào Khác để cộng đủ 100%. Khi xem tất cả kho, cột này là Kho bán.", { kho: tenKho })}>{t("Nhóm hàng")}</GiaiThich>}
+            ten={
+              <GiaiThich
+                tieuDe={t("Nhóm hàng")}
+                moTa={t("Doanh thu của {{kho}} chia theo danh mục cấp gốc của sản phẩm, gồm thuế GTGT, đã trừ hàng khách trả; các nhóm nhỏ gộp vào Khác. Khi xem tất cả kho, cột này là Kho bán.", { kho: tenKho })}
+                dong={dtKho == null ? null : [
+                  [t("Cộng các nhóm"), formatTien(Math.round(tongNhom))],
+                  [t("Phí giao, không chia theo nhóm"), `+ ${formatTien(Math.round(dtKho) - Math.round(tongNhom))}`],
+                  [t("Doanh thu của kho"), formatTien(Math.round(dtKho)), true],
+                ]}
+                ghiChu={t("Doanh thu nhóm không gồm phí giao, nên cộng các nhóm thấp hơn doanh thu của kho đúng bằng phần phí giao. Cùng cách tính với Báo cáo sản phẩm.")}
+              >
+                {t("Nhóm hàng")}
+              </GiaiThich>
+            }
             cot4={cot4Trai}
           />
         )}
