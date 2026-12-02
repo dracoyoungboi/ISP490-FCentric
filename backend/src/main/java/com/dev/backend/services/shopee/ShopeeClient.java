@@ -1303,11 +1303,18 @@ public class ShopeeClient {
             tongKhachTra = java.math.BigDecimal.valueOf(dto.getTotalAmount());
         }
 
+        String trangThaiQuyetToan;
+        if (daQuyetToan && escrowAmount != null) {
+            trangThaiQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN;
+        } else if (escrowAmount != null) {
+            trangThaiQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_UOC_TINH_SAN;
+        } else {
+            trangThaiQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH;
+        }
+
         return com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
                 .kenh("SHOPEE")
-                .trangThaiQuyetToan((daQuyetToan || escrowAmount != null)
-                        ? com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN
-                        : com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH)
+                .trangThaiQuyetToan(trangThaiQuyetToan)
                 .tienHangNiemYet(tienHangNiemYet)
                 .giamGiaShop(giamGiaShopPos.compareTo(java.math.BigDecimal.ZERO) > 0 ? giamGiaShopPos.negate() : null)
                 .troGiaSan(troGiaSan.compareTo(java.math.BigDecimal.ZERO) > 0 ? troGiaSan : null)

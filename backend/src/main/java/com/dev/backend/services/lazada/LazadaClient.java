@@ -296,6 +296,8 @@ public class LazadaClient {
 
         com.dev.backend.dto.response.customize.TaiChinhDonSanDto dto = buildProvisionalTaiChinhFromOrder(orderNode, itemNodes);
         java.math.BigDecimal netTotal = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal itemPriceCreditTotal = java.math.BigDecimal.ZERO;
+        boolean hasRealTx = false;
         List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> phuPhi = new java.util.ArrayList<>();
         List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> thue = new java.util.ArrayList<>();
         java.math.BigDecimal shipActual = java.math.BigDecimal.ZERO;
@@ -305,10 +307,16 @@ public class LazadaClient {
             if (amt == null) {
                 continue;
             }
+            if (amt.compareTo(java.math.BigDecimal.ZERO) != 0 || !tx.path("statement").asText("").isBlank()) {
+                hasRealTx = true;
+            }
             netTotal = netTotal.add(amt);
+            String feeName = tx.path("fee_name").asText("").trim();
+            String feeLower = feeName.toLowerCase(java.util.Locale.ROOT);
+            if (amt.compareTo(java.math.BigDecimal.ZERO) > 0 && feeLower.contains("item price credit")) {
+                itemPriceCreditTotal = itemPriceCreditTotal.add(amt);
+            }
             if (amt.compareTo(java.math.BigDecimal.ZERO) < 0) {
-                String feeName = tx.path("fee_name").asText("").trim();
-                String feeLower = feeName.toLowerCase(java.util.Locale.ROOT);
                 if (feeLower.contains("vat") || feeLower.contains("tax") || feeLower.contains("wht")
                         || feeLower.contains("thuế") || feeLower.contains("gtgt") || feeLower.contains("tncn")) {
                     thue.add(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
@@ -326,6 +334,12 @@ public class LazadaClient {
                             .build());
                 }
             }
+        }
+        if (!hasRealTx) {
+            return null;
+        }
+        if (dto.getTienHangNiemYet() == null && itemPriceCreditTotal.compareTo(java.math.BigDecimal.ZERO) > 0) {
+            dto.setTienHangNiemYet(itemPriceCreditTotal);
         }
         java.math.BigDecimal tongPhuPhi = phuPhi.stream()
                 .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
@@ -364,7 +378,6 @@ public class LazadaClient {
         java.math.BigDecimal voucherPlatform = orderNode != null ? parseLzdAbs(orderNode.get("voucher_platform")) : java.math.BigDecimal.ZERO;
         java.math.BigDecimal phiVcNguoiMua = orderNode != null ? parseLzdAbs(orderNode.get("shipping_fee")) : java.math.BigDecimal.ZERO;
         java.math.BigDecimal tongKhachTra = price != null ? price.add(phiVcNguoiMua) : null;
-        java.math.BigDecimal thucNhanTamTinh = tienHangNiemYet.subtract(voucherSeller).max(java.math.BigDecimal.ZERO);
 
         return com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
                 .kenh("LAZADA")
@@ -373,7 +386,7 @@ public class LazadaClient {
                 .giamGiaShop(voucherSeller.compareTo(java.math.BigDecimal.ZERO) > 0 ? voucherSeller.negate() : null)
                 .troGiaSan(voucherPlatform.compareTo(java.math.BigDecimal.ZERO) > 0 ? voucherPlatform : null)
                 .phiVanChuyenNguoiMua(phiVcNguoiMua)
-                .doanhThuThucNhan(thucNhanTamTinh)
+                .doanhThuThucNhan(null)
                 .tongKhachTra(tongKhachTra)
                 .capNhatLuc(Instant.now().toString())
                 .build();
