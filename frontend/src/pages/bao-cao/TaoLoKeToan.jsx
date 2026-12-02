@@ -23,6 +23,7 @@ import { GOI_Y_O, NHAN_O, O_NHAP_NHIEU_DONG } from "@/components/chung-tu/kieuHo
 import EmptyState from "@/components/shared/EmptyState";
 import ErrorState from "@/components/shared/ErrorState";
 import LoadingState from "@/components/shared/LoadingState";
+import NutGiaiThich, { ChuKemNut } from "@/components/shared/NutGiaiThich";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -44,6 +45,10 @@ import { formatCurrency } from "@/utils/formatters";
 import { t, tDuLieu } from "@/i18n";
 
 const tien = (v) => (v == null ? "—" : formatCurrency(v));
+/** Số trừ đi: "−2.044.714 ₫" (âm thì ghi số dương, tức cộng thêm). */
+const tienTru = (v) => (Number(v) > 0 ? `−${tien(v)}` : tien(-Number(v) || 0));
+/** Nút "i" nhỏ sau nhãn trong cột thuộc tính (đặt trong ChuKemNut để dính chữ cuối của nhãn). */
+const NUT_I_NHAN = "-my-1.5 size-5 [&_svg]:size-4";
 const GACH = <span className="text-bo-muted">—</span>;
 const GHI_CHU_TOI_DA = 500;
 
@@ -155,6 +160,8 @@ export default function TaoLoKeToan() {
   const tep = xemTruoc?.tepNhap ?? [];
   const dc = xemTruoc?.doiChieu;
   const khop = dc && Number(dc.chenhLech) === 0;
+  // Máy chủ cũ chưa trả hai số này thì ẩn hai dòng chưa thuế
+  const coSoChuaThue = dc != null && dc.thueTrongLo != null && dc.doanhThuChuaThueTrongLo != null;
   const coNoiDung = Boolean(xemTruoc?.coTheTaoLo) && !loi;
   const taoDuoc = coNoiDung && !dangKiem;
 
@@ -291,7 +298,9 @@ export default function TaoLoKeToan() {
   const cotPhai = coNoiDung ? (
     <CotThuocTinh nhan={t("Thông tin lô sẽ tạo")} className={cn(dangKiem && "opacity-60")}>
       <NhomThuocTinh nhan={t("Lô sẽ tạo")}>
+        {/* Cột nhãn rộng hơn mặc định 104px để "Tiền khách trả" và nút "i" vừa một hàng */}
         <BangThuocTinh
+          rongNhan={116}
           muc={[
             {
               nhan: t("Nối tiếp lô"),
@@ -317,13 +326,39 @@ export default function TaoLoKeToan() {
                 </span>
               ),
             },
-            { nhan: t("Tiền khách trả"), giaTri: <span className="tabular-nums">{tien(ban?.tongCong ?? 0)}</span> },
+            {
+              nhan: (
+                <ChuKemNut chu={t("Tiền khách trả")}>
+                  <NutGiaiThich label={t("Giải thích tiền khách trả")} tieuDe={t("Tiền khách trả")} className={NUT_I_NHAN}>
+                    <p>{t("Tổng tiền của {{count}} chứng từ bán hàng trong lô: gồm thuế GTGT và phí giao, chưa trừ hàng khách trả lại.", { count: ban?.soChungTu ?? 0 })}</p>
+                    <p className="mt-2">{t("Đơn sàn tính theo tiền sàn trả về (đã trừ phí sàn), không phải giá người mua trả.")}</p>
+                    <p className="mt-2">{t("Doanh thu ở Đối chiếu doanh thu là số này trừ hàng khách trả lại, vẫn gồm thuế; AMIS ghi thêm bước tách thuế.")}</p>
+                  </NutGiaiThich>
+                </ChuKemNut>
+              ),
+              ma: "tienKhachTra",
+              giaTri: <span className="tabular-nums">{tien(ban?.tongCong ?? 0)}</span>,
+            },
           ]}
         />
       </NhomThuocTinh>
 
       {dc ? (
-        <NhomThuocTinh nhan={t("Đối chiếu doanh thu")}>
+        <NhomThuocTinh
+          nhan={(
+            <span className="inline-flex items-center gap-0.5">
+              {t("Đối chiếu doanh thu")}
+              <NutGiaiThich label={t("Giải thích đối chiếu doanh thu")} tieuDe={t("Đối chiếu doanh thu")} className="-my-1.5 size-6">
+                <p>{t("So với thẻ Doanh thu ở Báo cáo doanh thu, cùng khoảng ngày, mọi kho. Cả hai đều gồm thuế GTGT và phí giao.")}</p>
+                <ul className="mt-1.5 list-disc pl-4">
+                  <li>{t("Trong lô này là tiền bán hàng của lô trừ hàng bán trả lại.")}</li>
+                  <li>{t("Đơn sàn bị hoàn trong kỳ không vào lô; Báo cáo doanh thu cộng ở ngày giao rồi trừ ở ngày hoàn nên cũng bằng 0.")}</li>
+                </ul>
+                {coSoChuaThue ? <p className="mt-2">{t("Hai dòng dưới đổi sang số kế toán: trừ thuế GTGT của lô để ra doanh thu chưa thuế mà AMIS ghi.")}</p> : null}
+              </NutGiaiThich>
+            </span>
+          )}
+        >
           <p className={cn("mb-2.5 flex items-center gap-2 text-[13px] font-medium", khop ? "text-bo-success" : "text-amber-700")}>
             {khop ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <TriangleAlert className="size-4" aria-hidden="true" />}
             {khop ? t("Khớp Báo cáo doanh thu") : t("Lệch Báo cáo doanh thu")}
@@ -331,7 +366,7 @@ export default function TaoLoKeToan() {
           <BangThuocTinh
             rongNhan={180}
             muc={[
-              [t("Báo cáo doanh thu ({{ngayMoc}} – {{denNgay}})", { ngayMoc: hienNgay(xemTruoc.ngayMoc), denNgay: hienNgay(xemTruoc.denNgay) }), dc.doanhThuBaoCao],
+              [t("Báo cáo doanh thu, gồm thuế ({{ngayMoc}} – {{denNgay}})", { ngayMoc: hienNgay(xemTruoc.ngayMoc), denNgay: hienNgay(xemTruoc.denNgay) }), dc.doanhThuBaoCao],
               [t("Đã giao kế toán ở các lô trước"), dc.doanhThuLoTruoc],
               [t("Trong lô này"), dc.doanhThuTrongLo],
               [t("Để lại lô sau"), dc.doanhThuBiChan],
@@ -341,6 +376,39 @@ export default function TaoLoKeToan() {
               giaTri: <span className={cn("block text-right font-semibold tabular-nums", khop ? "text-bo-success" : "text-amber-700")}>{tien(dc.chenhLech)}</span>,
             })}
           />
+          {coSoChuaThue ? (
+            <BangThuocTinh
+              rongNhan={180}
+              className="mt-2.5 border-t border-slate-200/70 pt-2.5"
+              muc={[
+                {
+                  nhan: t("Thuế GTGT trong lô"),
+                  ma: "thue",
+                  giaTri: <span className="block text-right tabular-nums">{tienTru(dc.thueTrongLo)}</span>,
+                },
+                {
+                  nhan: (
+                    <ChuKemNut chu={t("Doanh thu chưa thuế trên AMIS")}>
+                      <NutGiaiThich label={t("Giải thích doanh thu chưa thuế trên AMIS")} tieuDe={t("Doanh thu chưa thuế trên AMIS")} className={NUT_I_NHAN}>
+                        <p>{t("Số kế toán thấy trên AMIS sau khi nhập lô: doanh thu bán hàng trừ hàng bán trả lại, chưa gồm thuế.")}</p>
+                        <p className="mt-2 tabular-nums">
+                          {t("{{gomThue}} (gồm thuế) − thuế GTGT {{thue}} = {{chuaThue}}.", {
+                            gomThue: tien(dc.doanhThuTrongLo),
+                            thue: tien(dc.thueTrongLo),
+                            chuaThue: tien(dc.doanhThuChuaThueTrongLo),
+                          })}
+                        </p>
+                        <p className="mt-2">{t("Thuế GTGT trong lô là thuế của bán hàng trừ thuế của hàng trả lại, khớp cột Thuế GTGT ở bảng Chứng từ theo loại.")}</p>
+                        <p className="mt-2">{t("Báo cáo trong FCentric tính doanh thu gồm thuế để khớp với giá vốn (giá mua đã gồm thuế) và tiền thực thu. AMIS ghi phần chưa thuế vào tài khoản doanh thu, phần thuế vào thuế GTGT phải nộp.")}</p>
+                      </NutGiaiThich>
+                    </ChuKemNut>
+                  ),
+                  ma: "chuaThue",
+                  giaTri: <span className="block text-right font-semibold tabular-nums">{tien(dc.doanhThuChuaThueTrongLo)}</span>,
+                },
+              ]}
+            />
+          ) : null}
           {!khop ? (
             <p className="mt-2 text-xs leading-5 text-bo-muted">
               {t("Chênh lệch khác 0 khi có đơn hoàn trả hoặc phiếu trả tại quầy mà kế toán lập tay (đơn hoàn trả trước 14/11/2026, phiếu trả trước khi có chức năng tự dựng).")}
