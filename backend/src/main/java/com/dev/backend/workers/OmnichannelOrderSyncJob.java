@@ -50,6 +50,7 @@ import java.util.Objects;
 import java.util.Set;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -586,10 +587,11 @@ public class OmnichannelOrderSyncJob {
                     }
                 }
             } else {
-                boolean shouldSaveExisting = false;
-                if (suaDonGiaHeThongChoDonCu(existing)) {
-                    shouldSaveExisting = true;
-                }
+                String rawSubExisting = orderNode.path("total_line_items_price").asText("").trim();
+                BigDecimal subExisting = !rawSubExisting.isEmpty()
+                        ? soTien(rawSubExisting)
+                        : soTien(orderNode.path("current_subtotal_price").asText("0.00"));
+                boolean shouldSaveExisting = suaDonGiaSanChoDonCuShopify(existing, orderNode, kenh, subExisting);
 
                 // 1. Đồng bộ trạng thái thanh toán nếu sàn đổi sang "paid"
                 if ("paid".equalsIgnoreCase(financialStatus) && !"da_thanh_toan".equals(existing.getTrangThaiThanhToan())) {
@@ -604,10 +606,6 @@ public class OmnichannelOrderSyncJob {
                 BigDecimal curTotalExisting = !rawCurTotalExisting.isEmpty()
                         ? soTien(rawCurTotalExisting)
                         : soTien(orderNode.path("total_price").asText("0.00"));
-                String rawSubExisting = orderNode.path("total_line_items_price").asText("").trim();
-                BigDecimal subExisting = !rawSubExisting.isEmpty()
-                        ? soTien(rawSubExisting)
-                        : soTien(orderNode.path("current_subtotal_price").asText("0.00"));
                 BigDecimal shipExisting = soTien(orderNode.path("total_shipping_price_set").path("shop_money").path("amount").asText("0.00"));
 
                 if (curTotalExisting.compareTo(BigDecimal.ZERO) > 0 && !curTotalExisting.equals(existing.getTongCong())
@@ -857,7 +855,7 @@ public class OmnichannelOrderSyncJob {
                 String sku = itemNode.path("sku").asText("");
                 String variantId = itemNode.path("variant_id").asText("");
                 BigDecimal qty = new BigDecimal(itemNode.path("quantity").asText("1"));
-                BigDecimal price = new BigDecimal(itemNode.path("price").asText("0.00"));
+                BigDecimal price = resolveShopifyLineItemUnitPrice(itemNode);
 
                 // Tìm biến thể tương ứng
                 BienTheSanPham bt = null;
@@ -872,8 +870,8 @@ public class OmnichannelOrderSyncJob {
                 }
 
                 if (bt != null) {
-                    BigDecimal donGiaHeThong = resolveDonGiaHeThong(bt, price);
-                    BigDecimal thanhTienDong = qty.multiply(donGiaHeThong);
+                    BigDecimal donGiaSan = resolveDonGiaSan(price, bt);
+                    BigDecimal thanhTienDong = qty.multiply(donGiaSan);
                     tongTienHangHeThong = tongTienHangHeThong.add(thanhTienDong);
                     soDongDaMap++;
                     ChiTietDonBanHang chiTiet = ChiTietDonBanHang.builder()
@@ -881,7 +879,7 @@ public class OmnichannelOrderSyncJob {
                             .bienTheSanPham(bt)
                             .soLuongDat(qty)
                             .soLuongDaGiao(BigDecimal.ZERO)
-                            .donGia(donGiaHeThong)
+                            .donGia(donGiaSan)
                             .tienGiamGia(clampGiamGia(giamGiaCuaDong(itemNode, thanhTienDong), thanhTienDong))
                             .ghiChu(itemNode.path("title").asText(""))
                             .build();
@@ -897,7 +895,7 @@ public class OmnichannelOrderSyncJob {
             }
         }
         if (skuThieu.isEmpty() && soDongDaMap > 0 && tongTienHangHeThong.compareTo(BigDecimal.ZERO) > 0
-                && (savedOrder.getTienHang() == null || tongTienHangHeThong.compareTo(savedOrder.getTienHang()) != 0)) {
+                && (savedOrder.getTienHang() == null || savedOrder.getTienHang().compareTo(BigDecimal.ZERO) <= 0)) {
             savedOrder.setTienHang(tongTienHangHeThong);
             donBanHangRepository.save(savedOrder);
         }
@@ -1342,8 +1340,9 @@ public class OmnichannelOrderSyncJob {
                     log.info("[JOB-01] Cập nhật mã vận đơn TikTok Shop {} ({}) cho đơn {}", order.getTrackingNumber(), order.getShippingProvider(), soDonHang);
                 }
 
-                // 4. Tự động khắc phục tổng tiền cho các đơn cũ từng bị lưu 0đ giả hoặc lệch đơn giá hệ thống
-                boolean daChuaDonGiaTt = suaDonGiaHeThongChoDonCu(existing);
+                // 4. Tự động khắc phục tổng tiền & đơn giá cho các đơn cũ từng bị lưu sai theo giá hệ thống
+                BigDecimal hNiemYet = resolveTikTokTienHangNiemYet(order, kenh);
+                boolean daChuaDonGiaTt = suaDonGiaSanChoDonCuTikTok(existing, order, kenh, hNiemYet);
                 if (!TaiChinhDonSanHelper.isDaQuyetToanThucSu(existing.getGhiChu(), existing.getTrangThai())) {
                     try {
                         com.dev.backend.dto.response.customize.TaiChinhDonSanDto taiChinh =
@@ -1354,7 +1353,6 @@ public class OmnichannelOrderSyncJob {
                         BigDecimal hSf = taiChinh != null && taiChinh.getPhiVanChuyenNguoiMua() != null
                                 ? taiChinh.getPhiVanChuyenNguoiMua()
                                 : parseTikTokDecimal(order.layPhiVanChuyen());
-                        BigDecimal hNiemYet = resolveTikTokTienHangNiemYet(order, kenh);
                         BigDecimal hThucNhan = taiChinh != null && taiChinh.getDoanhThuThucNhan() != null
                                 ? taiChinh.getDoanhThuThucNhan()
                                 : tinhDoanhThuTamTinhTuTaiChinh(taiChinh, hNiemYet);
@@ -1535,16 +1533,16 @@ public class OmnichannelOrderSyncJob {
                 }
 
                 BigDecimal salePrice = parseTikTokDecimal(it.getSalePrice());
-                BigDecimal origPrice = parseTikTokDecimal(it.getOriginalPrice());
-                BigDecimal itemPrice = origPrice.compareTo(BigDecimal.ZERO) > 0 ? origPrice : salePrice;
-                BigDecimal sl = it.getQuantity() != null ? BigDecimal.valueOf(it.getQuantity()) : BigDecimal.ONE;
-                BigDecimal giamGiaDong = origPrice.compareTo(salePrice) > 0 && salePrice.compareTo(BigDecimal.ZERO) > 0
-                        ? origPrice.subtract(salePrice).multiply(sl)
+                BigDecimal itemPrice = resolveTikTokLineItemUnitPrice(it, order);
+                BigDecimal sl = (it.getQuantity() != null && it.getQuantity() > 0)
+                        ? BigDecimal.valueOf(it.getQuantity()) : BigDecimal.ONE;
+                BigDecimal giamGiaDong = itemPrice.compareTo(salePrice) > 0 && salePrice.compareTo(BigDecimal.ZERO) > 0
+                        ? itemPrice.subtract(salePrice).multiply(sl)
                         : BigDecimal.ZERO;
 
                 if (bt != null) {
-                    BigDecimal donGiaHeThong = resolveDonGiaHeThong(bt, itemPrice);
-                    BigDecimal thanhTienDong = donGiaHeThong.multiply(sl);
+                    BigDecimal donGiaSan = resolveDonGiaSan(itemPrice, bt);
+                    BigDecimal thanhTienDong = donGiaSan.multiply(sl);
                     tongTienHangHeThongTt = tongTienHangHeThongTt.add(thanhTienDong);
                     soDongDaMapTt++;
                     ChiTietDonBanHang chiTiet = ChiTietDonBanHang.builder()
@@ -1552,7 +1550,7 @@ public class OmnichannelOrderSyncJob {
                             .bienTheSanPham(bt)
                             .soLuongDat(sl)
                             .soLuongDaGiao(BigDecimal.ZERO)
-                            .donGia(donGiaHeThong)
+                            .donGia(donGiaSan)
                             .tienGiamGia(clampGiamGia(giamGiaDong, thanhTienDong))
                             .ghiChu(it.getProductName() != null ? it.getProductName() : "")
                             .build();
@@ -1568,7 +1566,7 @@ public class OmnichannelOrderSyncJob {
             }
         }
         if (skuThieu.isEmpty() && soDongDaMapTt > 0 && tongTienHangHeThongTt.compareTo(BigDecimal.ZERO) > 0
-                && (savedOrder.getTienHang() == null || tongTienHangHeThongTt.compareTo(savedOrder.getTienHang()) != 0)) {
+                && (savedOrder.getTienHang() == null || savedOrder.getTienHang().compareTo(BigDecimal.ZERO) <= 0)) {
             savedOrder.setTienHang(tongTienHangHeThongTt);
             donBanHangRepository.save(savedOrder);
         }
@@ -1662,12 +1660,51 @@ public class OmnichannelOrderSyncJob {
                     log.warn("[JOB-01] Không thể lấy mã vận đơn bổ sung cho đơn {}: {}", soDonHang, ex.getMessage());
                 }
             }
-            boolean daChuaDonGiaLzd = suaDonGiaHeThongChoDonCu(existing);
+            var cuLzdTc = TaiChinhDonSanHelper.extract(existing.getGhiChu()).orElse(null);
+            BigDecimal tienHangSanLzd = (cuLzdTc != null && cuLzdTc.getTienHangNiemYet() != null
+                    && cuLzdTc.getTienHangNiemYet().compareTo(BigDecimal.ZERO) > 0)
+                    ? cuLzdTc.getTienHangNiemYet()
+                    : parseLazadaDecimal(orderNode.get("price"));
+            List<JsonNode> existingLzdItems = null;
+            if (existing.getTrangThai() != null && ITrangThaiDonBanHang.DANG_GIU_HANG.contains(existing.getTrangThai())
+                    && lazadaClient != null
+                    && (tienHangSanLzd.compareTo(BigDecimal.ZERO) <= 0
+                            || existing.getTienHang() == null
+                            || existing.getTienHang().compareTo(tienHangSanLzd) != 0)) {
+                try {
+                    JsonNode itemsExistingRes = lazadaClient.getOrderItems(appKey, appSecret, accessToken, orderId);
+                    if (itemsExistingRes != null && "0".equals(itemsExistingRes.path("code").asText(""))
+                            && itemsExistingRes.path("data").isArray()) {
+                        existingLzdItems = new ArrayList<>();
+                        BigDecimal sumNiemYet = BigDecimal.ZERO;
+                        for (JsonNode itNode : itemsExistingRes.path("data")) {
+                            existingLzdItems.add(itNode);
+                            BigDecimal ip = parseLazadaDecimal(itNode.get("item_price"));
+                            if (ip.compareTo(BigDecimal.ZERO) <= 0) {
+                                ip = parseLazadaDecimal(itNode.get("paid_price"));
+                            }
+                            BigDecimal iq = parseLazadaDecimal(itNode.get("quantity"));
+                            if (iq.compareTo(BigDecimal.ZERO) <= 0) iq = BigDecimal.ONE;
+                            if (ip.compareTo(BigDecimal.ZERO) > 0) {
+                                sumNiemYet = sumNiemYet.add(ip.multiply(iq));
+                            }
+                        }
+                        if (sumNiemYet.compareTo(BigDecimal.ZERO) > 0) {
+                            tienHangSanLzd = sumNiemYet;
+                        }
+                    }
+                } catch (Exception ex) {
+                    log.debug("[JOB-01] Không lấy được line items để chữa đơn giá Lazada {}: {}", soDonHang, ex.getMessage());
+                }
+            }
+            boolean daChuaDonGiaLzd = existingLzdItems != null
+                    ? suaDonGiaSanChoDonCuLazada(existing, existingLzdItems, kenh, tienHangSanLzd)
+                    : suaDonGiaSanChoDonCu(existing, Map.of(), Map.of(), tienHangSanLzd);
             if (!TaiChinhDonSanHelper.isDaQuyetToanThucSu(existing.getGhiChu(), existing.getTrangThai())) {
                 com.dev.backend.dto.response.customize.TaiChinhDonSanDto lzdTaiChinh =
                         TaiChinhDonSanHelper.mergeGiuMetadataCu(
-                                TaiChinhDonSanHelper.extract(existing.getGhiChu()).orElse(null),
-                                layTaiChinhLazadaChoDon(orderId, orderNode, null, kenh, appKey, appSecret, accessToken, false));
+                                cuLzdTc,
+                                layTaiChinhLazadaChoDon(orderId, orderNode, existingLzdItems, kenh, appKey, appSecret, accessToken, false));
                 if (lzdTaiChinh != null) {
                     boolean changed = daChuaDonGiaLzd;
                     if (lzdTaiChinh.getDoanhThuThucNhan() != null
@@ -1715,12 +1752,12 @@ public class OmnichannelOrderSyncJob {
             log.error("[JOB-01] Lỗi lấy line items cho đơn Lazada {}: {}", orderId, ex.getMessage());
         }
 
-        BigDecimal shippingFee = new BigDecimal(orderNode.path("shipping_fee").asText("0.00"));
+        BigDecimal shippingFee = parseLazadaDecimal(orderNode.get("shipping_fee"));
         com.dev.backend.dto.response.customize.TaiChinhDonSanDto lzdTaiChinh =
                 layTaiChinhLazadaChoDon(orderId, orderNode, itemNodes, kenh, appKey, appSecret, accessToken, false);
         BigDecimal price = lzdTaiChinh != null && lzdTaiChinh.getTienHangNiemYet() != null
                 ? lzdTaiChinh.getTienHangNiemYet()
-                : new BigDecimal(orderNode.path("price").asText("0.00"));
+                : parseLazadaDecimal(orderNode.get("price"));
         BigDecimal netTotal = lzdTaiChinh != null && lzdTaiChinh.getDoanhThuThucNhan() != null
                 ? lzdTaiChinh.getDoanhThuThucNhan()
                 : tinhDoanhThuTamTinhTuTaiChinh(lzdTaiChinh, price);
@@ -1799,18 +1836,14 @@ public class OmnichannelOrderSyncJob {
                         String sellerSku = it.path("seller_sku").asText("").trim();
                         String shopSku = it.path("shop_sku").asText("").trim();
                         String sku = it.path("sku").asText("").trim();
-                        BigDecimal itemPrice = new BigDecimal(it.path("item_price").asText("0.00"));
+                        BigDecimal itemPrice = parseLazadaDecimal(it.get("item_price"));
                         BigDecimal paidPrice = itemPrice;
-                        if (it.has("paid_price") && !it.path("paid_price").asText("").isBlank()) {
-                            try {
-                                BigDecimal paid = new BigDecimal(it.path("paid_price").asText("0.00"));
-                                if (paid.compareTo(BigDecimal.ZERO) > 0) {
-                                    paidPrice = paid;
-                                    if (itemPrice.compareTo(BigDecimal.ZERO) <= 0) {
-                                        itemPrice = paid;
-                                    }
-                                }
-                            } catch (Exception ignored) {}
+                        BigDecimal paid = parseLazadaDecimal(it.get("paid_price"));
+                        if (paid.compareTo(BigDecimal.ZERO) > 0) {
+                            paidPrice = paid;
+                            if (itemPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                                itemPrice = paid;
+                            }
                         }
 
                         BienTheSanPham bt = null;
@@ -1847,8 +1880,8 @@ public class OmnichannelOrderSyncJob {
                         }
 
                         if (bt != null) {
-                            BigDecimal donGiaHeThong = resolveDonGiaHeThong(bt, itemPrice);
-                            BigDecimal thanhTienDong = donGiaHeThong.multiply(soLuong);
+                            BigDecimal donGiaSan = resolveDonGiaSan(itemPrice, bt);
+                            BigDecimal thanhTienDong = donGiaSan.multiply(soLuong);
                             tongTienHangHeThongLzd = tongTienHangHeThongLzd.add(thanhTienDong);
                             soDongDaMapLzd++;
                             BigDecimal giamGiaDong = itemPrice.compareTo(paidPrice) > 0
@@ -1859,7 +1892,7 @@ public class OmnichannelOrderSyncJob {
                                     .bienTheSanPham(bt)
                                     .soLuongDat(soLuong)
                                     .soLuongDaGiao(BigDecimal.ZERO)
-                                    .donGia(donGiaHeThong)
+                                    .donGia(donGiaSan)
                                     .tienGiamGia(clampGiamGia(giamGiaDong, thanhTienDong))
                                     .ghiChu(it.path("name").asText(""))
                                     .build();
@@ -1875,7 +1908,7 @@ public class OmnichannelOrderSyncJob {
             }
         }
         if (skuThieu.isEmpty() && soDongDaMapLzd > 0 && tongTienHangHeThongLzd.compareTo(BigDecimal.ZERO) > 0
-                && (savedOrder.getTienHang() == null || tongTienHangHeThongLzd.compareTo(savedOrder.getTienHang()) != 0)) {
+                && (savedOrder.getTienHang() == null || savedOrder.getTienHang().compareTo(BigDecimal.ZERO) <= 0)) {
             savedOrder.setTienHang(tongTienHangHeThongLzd);
             donBanHangRepository.save(savedOrder);
         }
@@ -2421,7 +2454,7 @@ public class OmnichannelOrderSyncJob {
                     .trangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH)
                     .tienHangNiemYet(price)
                     .phiVanChuyenNguoiMua(shippingFee)
-                    .doanhThuThucNhan(netTotal)
+                    .doanhThuThucNhan(null)
                     .tongKhachTra(buyerTotal.compareTo(BigDecimal.ZERO) > 0 ? buyerTotal : null)
                     .capNhatLuc(Instant.now().toString())
                     .build();
@@ -2431,7 +2464,7 @@ public class OmnichannelOrderSyncJob {
         if (existingOpt.isPresent()) {
             DonBanHang existing = existingOpt.get();
 
-            boolean daChuaDonGiaShp = suaDonGiaHeThongChoDonCu(existing);
+            boolean daChuaDonGiaShp = suaDonGiaSanChoDonCuShopee(existing, order, kenh, price);
             boolean existingDaQuyetToan = TaiChinhDonSanHelper.isDaQuyetToanThucSu(existing.getGhiChu(), existing.getTrangThai());
             boolean incomingDaQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN
                     .equals(taiChinh.getTrangThaiQuyetToan());
@@ -2719,16 +2752,28 @@ public class OmnichannelOrderSyncJob {
 
                 BigDecimal discountedPrice = it.getModelDiscountedPrice() != null
                         ? BigDecimal.valueOf(it.getModelDiscountedPrice()) : BigDecimal.ZERO;
+                int qty = (it.getModelQuantityPurchased() != null && it.getModelQuantityPurchased() > 0)
+                        ? it.getModelQuantityPurchased() : 1;
                 BigDecimal origPrice = (it.getModelOriginalPrice() != null && it.getModelOriginalPrice() > 0)
-                        ? BigDecimal.valueOf(it.getModelOriginalPrice()) : discountedPrice;
-                int qty = it.getModelQuantityPurchased() != null ? it.getModelQuantityPurchased() : 1;
+                        ? BigDecimal.valueOf(it.getModelOriginalPrice()) : BigDecimal.ZERO;
+                if (origPrice.compareTo(BigDecimal.ZERO) <= 0
+                        && order.getItemList().size() == 1
+                        && price.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal chia = chiaChanDonGia(price, BigDecimal.valueOf(qty));
+                    if (chia != null) {
+                        origPrice = chia;
+                    }
+                }
+                if (origPrice.compareTo(BigDecimal.ZERO) <= 0) {
+                    origPrice = discountedPrice;
+                }
                 BigDecimal giamGiaDong = origPrice.compareTo(discountedPrice) > 0 && discountedPrice.compareTo(BigDecimal.ZERO) > 0
                         ? origPrice.subtract(discountedPrice).multiply(BigDecimal.valueOf(qty))
                         : BigDecimal.ZERO;
 
                 if (bt != null) {
-                    BigDecimal donGiaHeThong = resolveDonGiaHeThong(bt, origPrice);
-                    BigDecimal thanhTienDong = donGiaHeThong.multiply(BigDecimal.valueOf(qty));
+                    BigDecimal donGiaSan = resolveDonGiaSan(origPrice, bt);
+                    BigDecimal thanhTienDong = donGiaSan.multiply(BigDecimal.valueOf(qty));
                     tongTienHangHeThongShp = tongTienHangHeThongShp.add(thanhTienDong);
                     soDongDaMapShp++;
                     ChiTietDonBanHang ct = ChiTietDonBanHang.builder()
@@ -2736,7 +2781,7 @@ public class OmnichannelOrderSyncJob {
                             .bienTheSanPham(bt)
                             .soLuongDat(BigDecimal.valueOf(qty))
                             .soLuongDaGiao(BigDecimal.ZERO)
-                            .donGia(donGiaHeThong)
+                            .donGia(donGiaSan)
                             .tienGiamGia(clampGiamGia(giamGiaDong, thanhTienDong))
                             .ghiChu(null)
                             .build();
@@ -2747,7 +2792,7 @@ public class OmnichannelOrderSyncJob {
             }
         }
         if (skuThieu.isEmpty() && soDongDaMapShp > 0 && tongTienHangHeThongShp.compareTo(BigDecimal.ZERO) > 0
-                && (savedOrder.getTienHang() == null || tongTienHangHeThongShp.compareTo(savedOrder.getTienHang()) != 0)) {
+                && (savedOrder.getTienHang() == null || savedOrder.getTienHang().compareTo(BigDecimal.ZERO) <= 0)) {
             savedOrder.setTienHang(tongTienHangHeThongShp);
             donBanHangRepository.save(savedOrder);
         }
@@ -3247,7 +3292,7 @@ public class OmnichannelOrderSyncJob {
             return huyDto;
         }
 
-        boolean daChuaDonGia = suaDonGiaHeThongChoDonCu(don);
+        boolean daChuaDonGia = false;
         com.dev.backend.dto.response.customize.TaiChinhDonSanDto cu =
                 com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
         String maDonSan = don.getMaDonHangKenh().trim();
@@ -3265,6 +3310,27 @@ public class OmnichannelOrderSyncJob {
                 JsonNode resp = res != null && res.has("response") ? res.get("response") : null;
                 boolean daQuyetToan = Integer.valueOf(ITrangThaiDonBanHang.HOAN_THANH).equals(don.getTrangThai());
                 ketQua = com.dev.backend.services.shopee.ShopeeClient.parseEscrowToTaiChinh(resp, null, daQuyetToan);
+                BigDecimal tienHangSanShp = (ketQua != null && ketQua.getTienHangNiemYet() != null)
+                        ? ketQua.getTienHangNiemYet()
+                        : (cu != null ? cu.getTienHangNiemYet() : null);
+                daChuaDonGia = suaDonGiaSanChoDonCu(don, Map.of(), Map.of(), tienHangSanShp);
+                if (!daChuaDonGia && don.getTrangThai() != null
+                        && ITrangThaiDonBanHang.DANG_GIU_HANG.contains(don.getTrangThai())
+                        && tienHangSanShp != null && tienHangSanShp.compareTo(BigDecimal.ZERO) > 0
+                        && (don.getTienHang() == null || don.getTienHang().compareTo(tienHangSanShp) != 0)) {
+                    try {
+                        JsonNode detailResShp = shopeeClient.getOrderDetail(
+                                String.valueOf(partnerId), pKey, aToken, String.valueOf(shopId),
+                                List.of(maDonSan), isSb);
+                        JsonNode ordList = detailResShp != null ? detailResShp.path("response").path("order_list") : null;
+                        if (ordList != null && ordList.isArray() && !ordList.isEmpty()) {
+                            ShopeeOrderDto shpDto = objectMapper.treeToValue(ordList.get(0), ShopeeOrderDto.class);
+                            daChuaDonGia = suaDonGiaSanChoDonCuShopee(don, shpDto, kenh, tienHangSanShp);
+                        }
+                    } catch (Exception ex) {
+                        log.debug("[JOB-01] Không lấy được chi tiết đơn Shopee {} khi đối soát: {}", maDonSan, ex.getMessage());
+                    }
+                }
             }
         } else if (maKenh.startsWith("TIKTOK")) {
             String cleanOrderId = maDonSan.replaceFirst("^(?i)TTS-", "").trim();
@@ -3318,6 +3384,12 @@ public class OmnichannelOrderSyncJob {
                         ketQua.setDoanhThuThucNhan(null);
                     }
                 }
+                BigDecimal tienHangSanTt = orderDto != null && orderDto.layTienHangNiemYet() != null
+                        ? orderDto.layTienHangNiemYet()
+                        : (ketQua != null && ketQua.getTienHangNiemYet() != null
+                                ? ketQua.getTienHangNiemYet()
+                                : (cu != null ? cu.getTienHangNiemYet() : null));
+                daChuaDonGia = suaDonGiaSanChoDonCuTikTok(don, orderDto, kenh, tienHangSanTt);
                 if (ketQua != null && ketQua.getTienHangNiemYet() == null) {
                     ketQua.setTienHangNiemYet(don.getTienHang());
                 }
@@ -3330,10 +3402,39 @@ public class OmnichannelOrderSyncJob {
             String appSecret = kenhBanHangService.getDecryptedLazadaAppSecret(kenh.getMaKenh());
             String accessToken = kenhBanHangService.getDecryptedLazadaAccessToken(kenh.getMaKenh());
             if (appKey != null && !appKey.isBlank() && appSecret != null && accessToken != null) {
+                List<JsonNode> lzdItemNodes = null;
+                BigDecimal lzdNiemYet = cu != null ? cu.getTienHangNiemYet() : null;
+                if (don.getTrangThai() != null && ITrangThaiDonBanHang.DANG_GIU_HANG.contains(don.getTrangThai())) {
+                    try {
+                        JsonNode itemsRes = lazadaClient.getOrderItems(appKey, appSecret, accessToken, maDonSan);
+                        if (itemsRes != null && "0".equals(itemsRes.path("code").asText(""))
+                                && itemsRes.path("data").isArray()) {
+                            lzdItemNodes = new ArrayList<>();
+                            BigDecimal sum = BigDecimal.ZERO;
+                            for (JsonNode itNode : itemsRes.path("data")) {
+                                lzdItemNodes.add(itNode);
+                                BigDecimal ip = parseLazadaDecimal(itNode.get("item_price"));
+                                if (ip.compareTo(BigDecimal.ZERO) <= 0) ip = parseLazadaDecimal(itNode.get("paid_price"));
+                                BigDecimal iq = parseLazadaDecimal(itNode.get("quantity"));
+                                if (iq.compareTo(BigDecimal.ZERO) <= 0) iq = BigDecimal.ONE;
+                                if (ip.compareTo(BigDecimal.ZERO) > 0) sum = sum.add(ip.multiply(iq));
+                            }
+                            if (sum.compareTo(BigDecimal.ZERO) > 0) lzdNiemYet = sum;
+                        }
+                    } catch (Exception ex) {
+                        log.debug("[JOB-01] Không lấy được line items Lazada {} khi đối soát: {}", maDonSan, ex.getMessage());
+                    }
+                }
                 JsonNode txRes = lazadaClient.getTransactionDetails(
                         appKey, appSecret, accessToken, maDonSan,
                         Instant.now().minusSeconds(90L * 86400), Instant.now());
-                ketQua = LazadaClient.parseFinanceToTaiChinh(txRes, null, null);
+                ketQua = LazadaClient.parseFinanceToTaiChinh(txRes, null, lzdItemNodes);
+                if (ketQua != null && ketQua.getTienHangNiemYet() != null && ketQua.getTienHangNiemYet().compareTo(BigDecimal.ZERO) > 0) {
+                    lzdNiemYet = ketQua.getTienHangNiemYet();
+                }
+                daChuaDonGia = lzdItemNodes != null
+                        ? suaDonGiaSanChoDonCuLazada(don, lzdItemNodes, kenh, lzdNiemYet)
+                        : suaDonGiaSanChoDonCu(don, Map.of(), Map.of(), lzdNiemYet);
                 if (ketQua != null && ketQua.getTienHangNiemYet() == null) {
                     ketQua.setTienHangNiemYet(don.getTienHang());
                 }
@@ -3413,7 +3514,10 @@ public class OmnichannelOrderSyncJob {
                     updated++;
                 }
             } else {
-                boolean daChuaDonGia = suaDonGiaHeThongChoDonCu(don);
+                var cuTc = TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
+                boolean daChuaDonGia = cuTc != null && cuTc.getTienHangNiemYet() != null
+                        && cuTc.getTienHangNiemYet().compareTo(BigDecimal.ZERO) > 0
+                        && suaDonGiaSanChoDonCu(don, Map.of(), Map.of(), cuTc.getTienHangNiemYet());
                 if (daChuaDonGia) {
                     don.setNgayCapNhat(Instant.now());
                     donBanHangRepository.save(don);
@@ -3616,6 +3720,7 @@ public class OmnichannelOrderSyncJob {
             }
             String rawSub = orderNode.path("total_line_items_price").asText("").trim();
             BigDecimal subtotal = !rawSub.isEmpty() ? soTien(rawSub) : soTien(orderNode.path("current_subtotal_price").asText("0.00"));
+            suaDonGiaSanChoDonCuShopify(don, orderNode, kenh, subtotal);
             BigDecimal ship = soTien(orderNode.path("total_shipping_price_set").path("shop_money").path("amount").asText("0.00"));
             String rawCurTotal = orderNode.path("current_total_price").asText("").trim();
             BigDecimal totalPrice = !rawCurTotal.isEmpty() ? soTien(rawCurTotal) : soTien(orderNode.path("total_price").asText("0.00"));
@@ -3626,11 +3731,69 @@ public class OmnichannelOrderSyncJob {
         }
     }
 
-    static BigDecimal resolveDonGiaHeThong(BienTheSanPham bt, BigDecimal giaSanFallback) {
-        if (bt != null && bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
-            return bt.getGiaBan();
+    static BigDecimal resolveDonGiaSan(BigDecimal giaSan, BienTheSanPham btFallback) {
+        if (giaSan != null && giaSan.compareTo(BigDecimal.ZERO) > 0) {
+            return giaSan;
         }
-        return giaSanFallback != null ? giaSanFallback : BigDecimal.ZERO;
+        if (btFallback != null && btFallback.getGiaBan() != null && btFallback.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+            return btFallback.getGiaBan();
+        }
+        return BigDecimal.ZERO;
+    }
+
+    static BigDecimal parseLazadaDecimal(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return BigDecimal.ZERO;
+        }
+        String raw = node.asText("").replace(",", "").trim();
+        if (raw.isEmpty()) {
+            return BigDecimal.ZERO;
+        }
+        try {
+            return new BigDecimal(raw);
+        } catch (NumberFormatException e) {
+            return BigDecimal.ZERO;
+        }
+    }
+
+    static BigDecimal chiaChanDonGia(BigDecimal tongTien, BigDecimal soLuong) {
+        if (tongTien == null || tongTien.compareTo(BigDecimal.ZERO) <= 0
+                || soLuong == null || soLuong.compareTo(BigDecimal.ZERO) <= 0) {
+            return null;
+        }
+        BigDecimal donGia = tongTien.divide(soLuong, 2, RoundingMode.HALF_UP);
+        return donGia.multiply(soLuong).compareTo(tongTien) == 0 ? donGia : null;
+    }
+
+    static BigDecimal resolveShopifyLineItemUnitPrice(JsonNode itemNode) {
+        if (itemNode == null || itemNode.isMissingNode() || itemNode.isNull()) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal price = soTien(itemNode.path("price").asText("0.00"));
+        if (price.compareTo(BigDecimal.ZERO) > 0) {
+            return price;
+        }
+        return soTien(itemNode.path("price_set").path("shop_money").path("amount").asText("0.00"));
+    }
+
+    static BigDecimal resolveTikTokLineItemUnitPrice(TikTokOrderItemDto it, TikTokOrderDto order) {
+        if (it == null) {
+            return BigDecimal.ZERO;
+        }
+        BigDecimal origPrice = parseTikTokDecimal(it.getOriginalPrice());
+        if (origPrice.compareTo(BigDecimal.ZERO) > 0) {
+            return origPrice;
+        }
+        if (order != null && order.getLineItems() != null && order.getLineItems().size() == 1) {
+            BigDecimal tienHangSan = order.layTienHangNiemYet();
+            BigDecimal sl = (it.getQuantity() != null && it.getQuantity() > 0)
+                    ? BigDecimal.valueOf(it.getQuantity()) : BigDecimal.ONE;
+            BigDecimal chia = chiaChanDonGia(tienHangSan, sl);
+            if (chia != null) {
+                return chia;
+            }
+        }
+        return parseTikTokDecimal(it.getSalePrice());
     }
 
     static BigDecimal clampGiamGia(BigDecimal giamGia, BigDecimal thanhTien) {
@@ -3652,7 +3815,10 @@ public class OmnichannelOrderSyncJob {
         return niemYet.subtract(giamGiaShop).max(BigDecimal.ZERO);
     }
 
-    boolean suaDonGiaHeThongChoDonCu(DonBanHang don) {
+    boolean suaDonGiaSanChoDonCu(DonBanHang don,
+                                 Map<String, BigDecimal> donGiaTheoSku,
+                                 Map<Integer, BigDecimal> donGiaTheoBienTheId,
+                                 BigDecimal tienHangNiemYetSan) {
         if (don == null || don.getId() == null || don.getKenhBanHang() == null || chiTietDonBanHangRepository == null) {
             return false;
         }
@@ -3660,32 +3826,203 @@ public class OmnichannelOrderSyncJob {
         if (tt == null || !ITrangThaiDonBanHang.DANG_GIU_HANG.contains(tt)) {
             return false;
         }
+        boolean coMapSku = donGiaTheoSku != null && !donGiaTheoSku.isEmpty();
+        boolean coMapBt = donGiaTheoBienTheId != null && !donGiaTheoBienTheId.isEmpty();
+        boolean coNiemYet = tienHangNiemYetSan != null && tienHangNiemYetSan.compareTo(BigDecimal.ZERO) > 0;
+        if (!coMapSku && !coMapBt && !coNiemYet) {
+            return false;
+        }
         List<ChiTietDonBanHang> chiTiets = chiTietDonBanHangRepository.findByDonBanHangId(don.getId());
         if (chiTiets == null || chiTiets.isEmpty()) {
             return false;
         }
-        boolean daSuaDong = false;
-        BigDecimal tongTienHangHeThong = BigDecimal.ZERO;
+        boolean daSua = false;
+        BigDecimal tongTienHangSan = BigDecimal.ZERO;
         for (ChiTietDonBanHang ct : chiTiets) {
             if (ct == null) continue;
             BienTheSanPham bt = ct.getBienTheSanPham();
-            BigDecimal soLuong = ct.getSoLuongDat() != null ? ct.getSoLuongDat() : BigDecimal.ONE;
-            BigDecimal donGiaChuan = resolveDonGiaHeThong(bt, ct.getDonGia());
-            if (bt != null && bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0
-                    && (ct.getDonGia() == null || ct.getDonGia().compareTo(donGiaChuan) != 0)) {
-                ct.setDonGia(donGiaChuan);
-                ct.setTienGiamGia(clampGiamGia(ct.getTienGiamGia(), donGiaChuan.multiply(soLuong)));
-                chiTietDonBanHangRepository.save(ct);
-                daSuaDong = true;
+            BigDecimal soLuong = (ct.getSoLuongDat() != null && ct.getSoLuongDat().compareTo(BigDecimal.ZERO) > 0)
+                    ? ct.getSoLuongDat() : BigDecimal.ONE;
+            BigDecimal donGiaSan = null;
+            if (bt != null && bt.getId() != null && coMapBt) {
+                donGiaSan = donGiaTheoBienTheId.get(bt.getId());
             }
-            tongTienHangHeThong = tongTienHangHeThong.add(donGiaChuan.multiply(soLuong));
+            if ((donGiaSan == null || donGiaSan.compareTo(BigDecimal.ZERO) <= 0)
+                    && bt != null && bt.getMaSku() != null && !bt.getMaSku().isBlank() && coMapSku) {
+                donGiaSan = donGiaTheoSku.get(bt.getMaSku().trim().toUpperCase(Locale.ROOT));
+            }
+            if ((donGiaSan == null || donGiaSan.compareTo(BigDecimal.ZERO) <= 0)
+                    && chiTiets.size() == 1 && coNiemYet) {
+                donGiaSan = chiaChanDonGia(tienHangNiemYetSan, soLuong);
+            }
+            if (donGiaSan != null && donGiaSan.compareTo(BigDecimal.ZERO) > 0) {
+                if (ct.getDonGia() == null || ct.getDonGia().compareTo(donGiaSan) != 0) {
+                    ct.setDonGia(donGiaSan);
+                    ct.setTienGiamGia(clampGiamGia(ct.getTienGiamGia(), donGiaSan.multiply(soLuong)));
+                    chiTietDonBanHangRepository.save(ct);
+                    daSua = true;
+                }
+                tongTienHangSan = tongTienHangSan.add(donGiaSan.multiply(soLuong));
+            } else {
+                BigDecimal hienTai = ct.getDonGia() != null ? ct.getDonGia() : BigDecimal.ZERO;
+                tongTienHangSan = tongTienHangSan.add(hienTai.multiply(soLuong));
+            }
         }
-        if (tongTienHangHeThong.compareTo(BigDecimal.ZERO) > 0
-                && (don.getTienHang() == null || don.getTienHang().compareTo(tongTienHangHeThong) != 0)) {
-            don.setTienHang(tongTienHangHeThong);
-            return true;
+        BigDecimal tienHangChuan = coNiemYet ? tienHangNiemYetSan : tongTienHangSan;
+        if (tienHangChuan.compareTo(BigDecimal.ZERO) > 0
+                && (don.getTienHang() == null || don.getTienHang().compareTo(tienHangChuan) != 0)) {
+            don.setTienHang(tienHangChuan);
+            daSua = true;
         }
-        return daSuaDong;
+        return daSua;
+    }
+
+    private void themMappingBienTheTheoMaSan(Map<Integer, BigDecimal> target, KenhBanHang kenh,
+                                             String maSanPhamKenh, BigDecimal donGia) {
+        if (maSanPhamKenh == null || maSanPhamKenh.isBlank()
+                || donGia == null || donGia.compareTo(BigDecimal.ZERO) <= 0
+                || kenh == null || kenh.getId() == null || trangThaiDongBoSanPhamRepository == null) {
+            return;
+        }
+        trangThaiDongBoSanPhamRepository.findByKenhBanHangIdAndMaSanPhamKenh(kenh.getId(), maSanPhamKenh.trim())
+                .map(TrangThaiDongBoSanPham::getBienTheSanPham)
+                .map(BienTheSanPham::getId)
+                .ifPresent(btId -> target.putIfAbsent(btId, donGia));
+    }
+
+    private boolean suaDonGiaSanChoDonCuShopify(DonBanHang don, JsonNode orderNode, KenhBanHang kenh, BigDecimal subtotalSan) {
+        if (don == null || don.getId() == null || don.getKenhBanHang() == null
+                || don.getTrangThai() == null || !ITrangThaiDonBanHang.DANG_GIU_HANG.contains(don.getTrangThai())) {
+            return false;
+        }
+        JsonNode lineItems = orderNode != null ? orderNode.path("line_items") : null;
+        boolean coLines = lineItems != null && lineItems.isArray() && !lineItems.isEmpty();
+        if (!coLines && (subtotalSan == null || subtotalSan.compareTo(BigDecimal.ZERO) <= 0)) {
+            return false;
+        }
+        Map<String, BigDecimal> skuMap = new HashMap<>();
+        Map<Integer, BigDecimal> btMap = new HashMap<>();
+        if (coLines) {
+            for (JsonNode itemNode : lineItems) {
+                BigDecimal p = resolveShopifyLineItemUnitPrice(itemNode);
+                if (p.compareTo(BigDecimal.ZERO) <= 0) continue;
+                String sku = itemNode.path("sku").asText("").trim();
+                if (!sku.isBlank()) {
+                    skuMap.putIfAbsent(sku.toUpperCase(Locale.ROOT), p);
+                }
+                String variantId = itemNode.path("variant_id").asText("").trim();
+                if (sku.isBlank() && !variantId.isBlank()) {
+                    themMappingBienTheTheoMaSan(btMap, kenh, variantId, p);
+                }
+            }
+        }
+        return suaDonGiaSanChoDonCu(don, skuMap, btMap, subtotalSan);
+    }
+
+    private boolean suaDonGiaSanChoDonCuTikTok(DonBanHang don, TikTokOrderDto order, KenhBanHang kenh, BigDecimal tienHangSan) {
+        if (don == null || don.getId() == null || don.getKenhBanHang() == null
+                || don.getTrangThai() == null || !ITrangThaiDonBanHang.DANG_GIU_HANG.contains(don.getTrangThai())) {
+            return false;
+        }
+        Map<String, BigDecimal> skuMap = new HashMap<>();
+        Map<Integer, BigDecimal> btMap = new HashMap<>();
+        if (order != null && order.getLineItems() != null) {
+            for (TikTokOrderItemDto it : order.getLineItems()) {
+                if (it == null) continue;
+                BigDecimal p = resolveTikTokLineItemUnitPrice(it, order);
+                if (p.compareTo(BigDecimal.ZERO) <= 0) continue;
+                String sellerSku = it.getSellerSku() != null ? it.getSellerSku().trim() : "";
+                String skuId = it.getSkuId() != null ? it.getSkuId().trim() : "";
+                if (!sellerSku.isBlank()) {
+                    skuMap.putIfAbsent(sellerSku.toUpperCase(Locale.ROOT), p);
+                    themMappingBienTheTheoMaSan(btMap, kenh, sellerSku, p);
+                }
+                if (!skuId.isBlank()) {
+                    skuMap.putIfAbsent(skuId.toUpperCase(Locale.ROOT), p);
+                }
+            }
+        }
+        return suaDonGiaSanChoDonCu(don, skuMap, btMap, tienHangSan);
+    }
+
+    private boolean suaDonGiaSanChoDonCuLazada(DonBanHang don, List<JsonNode> itemNodes, KenhBanHang kenh, BigDecimal tienHangSan) {
+        if (don == null || don.getId() == null || don.getKenhBanHang() == null
+                || don.getTrangThai() == null || !ITrangThaiDonBanHang.DANG_GIU_HANG.contains(don.getTrangThai())) {
+            return false;
+        }
+        Map<String, BigDecimal> skuMap = new HashMap<>();
+        Map<Integer, BigDecimal> btMap = new HashMap<>();
+        if (itemNodes != null) {
+            for (JsonNode it : itemNodes) {
+                if (it == null) continue;
+                BigDecimal p = parseLazadaDecimal(it.get("item_price"));
+                if (p.compareTo(BigDecimal.ZERO) <= 0) {
+                    p = parseLazadaDecimal(it.get("paid_price"));
+                }
+                if (p.compareTo(BigDecimal.ZERO) <= 0) continue;
+                String sellerSku = it.path("seller_sku").asText("").trim();
+                String shopSku = it.path("shop_sku").asText("").trim();
+                String sku = it.path("sku").asText("").trim();
+                if (!sellerSku.isBlank()) {
+                    skuMap.putIfAbsent(sellerSku.toUpperCase(Locale.ROOT), p);
+                    themMappingBienTheTheoMaSan(btMap, kenh, sellerSku, p);
+                }
+                if (!shopSku.isBlank()) {
+                    skuMap.putIfAbsent(shopSku.toUpperCase(Locale.ROOT), p);
+                    themMappingBienTheTheoMaSan(btMap, kenh, shopSku, p);
+                }
+                if (!sku.isBlank()) {
+                    skuMap.putIfAbsent(sku.toUpperCase(Locale.ROOT), p);
+                }
+            }
+        }
+        return suaDonGiaSanChoDonCu(don, skuMap, btMap, tienHangSan);
+    }
+
+    private boolean suaDonGiaSanChoDonCuShopee(DonBanHang don, ShopeeOrderDto order, KenhBanHang kenh, BigDecimal tienHangSan) {
+        if (don == null || don.getId() == null || don.getKenhBanHang() == null
+                || don.getTrangThai() == null || !ITrangThaiDonBanHang.DANG_GIU_HANG.contains(don.getTrangThai())) {
+            return false;
+        }
+        Map<String, BigDecimal> skuMap = new HashMap<>();
+        Map<Integer, BigDecimal> btMap = new HashMap<>();
+        if (order != null && order.getItemList() != null) {
+            for (ShopeeOrderDto.ShopeeOrderItemDto it : order.getItemList()) {
+                if (it == null) continue;
+                int qty = (it.getModelQuantityPurchased() != null && it.getModelQuantityPurchased() > 0)
+                        ? it.getModelQuantityPurchased() : 1;
+                BigDecimal p = (it.getModelOriginalPrice() != null && it.getModelOriginalPrice() > 0)
+                        ? BigDecimal.valueOf(it.getModelOriginalPrice()) : BigDecimal.ZERO;
+                if (p.compareTo(BigDecimal.ZERO) <= 0
+                        && order.getItemList().size() == 1
+                        && tienHangSan != null && tienHangSan.compareTo(BigDecimal.ZERO) > 0) {
+                    BigDecimal chia = chiaChanDonGia(tienHangSan, BigDecimal.valueOf(qty));
+                    if (chia != null) {
+                        p = chia;
+                    }
+                }
+                if (p.compareTo(BigDecimal.ZERO) <= 0 && it.getModelDiscountedPrice() != null) {
+                    p = BigDecimal.valueOf(it.getModelDiscountedPrice());
+                }
+                if (p.compareTo(BigDecimal.ZERO) <= 0) continue;
+                String modelSku = it.getModelSku() != null ? it.getModelSku().trim() : "";
+                String itemSku = it.getItemSku() != null ? it.getItemSku().trim() : "";
+                if (!modelSku.isBlank()) {
+                    skuMap.putIfAbsent(modelSku.toUpperCase(Locale.ROOT), p);
+                }
+                if (!itemSku.isBlank()) {
+                    skuMap.putIfAbsent(itemSku.toUpperCase(Locale.ROOT), p);
+                }
+                if (it.getItemId() != null) {
+                    String strItemId = String.valueOf(it.getItemId());
+                    if (it.getModelId() != null && it.getModelId() > 0) {
+                        themMappingBienTheTheoMaSan(btMap, kenh, strItemId + "_" + it.getModelId(), p);
+                    }
+                    themMappingBienTheTheoMaSan(btMap, kenh, strItemId, p);
+                }
+            }
+        }
+        return suaDonGiaSanChoDonCu(don, skuMap, btMap, tienHangSan);
     }
 
     private static int mapLazadaOrderStatus(JsonNode orderNode) {
