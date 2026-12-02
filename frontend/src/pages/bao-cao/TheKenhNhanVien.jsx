@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import { formatCurrency, formatCurrencyCompact, formatNumber, formatPercent } from "@/utils/formatters";
 import { dongKenh, dongNhanVien } from "./tinhBaoCaoDoanhThu";
 import { t } from "@/i18n";
+import { GiaiThichKenh, GiaiThichNhanVien, KemGiaiThich } from "./GiaiThichDoanhThu";
 
 /*
  * Hai thẻ dưới biểu đồ của Báo cáo doanh thu (FO-090, phương án A chốt 05/11/2026): Theo kênh bán, Theo nhân viên.
@@ -61,6 +62,7 @@ export function TheTheoKenh({ data, loading, loi, onTaiLai, className }) {
       loading={loading && !data}
       onRetry={onTaiLai}
       right={dong.length ? <span className="text-[13px] text-bo-muted">{coDon.length} {t("kênh có đơn")}</span> : null}
+      scope={<KemGiaiThich><GiaiThichKenh /></KemGiaiThich>}
       title={t("Theo kênh bán")}
     >
       <ul className={cn("m-0 list-none py-1", LE)}>
@@ -108,7 +110,12 @@ export function TheTheoNhanVien({ data, loading, loi, onTaiLai, className }) {
       error={Boolean(loi)}
       loading={loading && !data}
       onRetry={onTaiLai}
-      right={dong.length ? <span className="text-[13px] text-bo-muted">{t("Người lập đơn")}</span> : null}
+      right={(
+        <span className="inline-flex items-center gap-1">
+          {dong.length ? <span className="text-[13px] text-bo-muted">{t("Người lập đơn")}</span> : null}
+          <GiaiThichNhanVien />
+        </span>
+      )}
       title={t("Theo nhân viên")}
     >
       <ul className={cn("m-0 list-none py-1", LE)}>
