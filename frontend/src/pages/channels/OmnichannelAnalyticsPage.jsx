@@ -47,6 +47,19 @@ function chuanHoaGianHangVaSan(it) {
   return { tenGianHang, tenSan };
 }
 
+function tinhTyTrongPos(it) {
+  const raw = it?.rPos ?? it?.rpos;
+  if (raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw))) {
+    return Math.max(0, Math.min(1, Number(raw)));
+  }
+  const total = Number(it?.totalSoldN ?? 0);
+  const pos = Number(it?.posSoldN ?? 0);
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(pos) && pos >= 0) {
+    return Math.max(0, Math.min(1, pos / total));
+  }
+  return 0;
+}
+
 /**
  * Nút "i" cạnh tiêu đề (chốt 23/11): báo cáo đo mọi lần gọi API sàn (OmnichannelTelemetryInterceptor, cả đẩy tồn,
  * lấy đơn, sản phẩm) nên không nói "tỷ lệ cập nhật tồn". Nút áp dụng gợi ý chỉ hiện cho quản trị viên (isAdmin),
@@ -465,6 +478,7 @@ export default function OmnichannelAnalyticsPage() {
                   );
                   const { tenGianHang, tenSan } = chuanHoaGianHangVaSan(it);
                   const abc = it.abcClass || "C";
+                  const tyTrongPos = tinhTyTrongPos(it);
                   return (
                     <tr key={it.mappingId} className="hover:bg-bo-surface-subtle/60">
                       <td className="px-3 py-2 text-center">
@@ -514,8 +528,8 @@ export default function OmnichannelAnalyticsPage() {
                         {formatNumber(it.posSoldN)} / {formatNumber(it.totalSoldN)}
                       </td>
                       <td className="px-2.5 py-2 text-right tabular-nums">
-                        <span className={cn("font-medium", it.rPos >= 0.3 ? "text-amber-700" : "text-bo-heading")}>
-                          {Math.round(it.rPos * 100)}%
+                        <span className={cn("font-medium", tyTrongPos >= 0.3 ? "text-amber-700" : "text-bo-heading")}>
+                          {Math.round(tyTrongPos * 100)}%
                         </span>
                       </td>
                       <td className="px-2.5 py-2 text-right">
