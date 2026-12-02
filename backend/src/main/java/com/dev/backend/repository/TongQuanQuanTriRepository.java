@@ -27,13 +27,14 @@ import java.util.Map;
  *   <li>Mốc vào là GIỜ VIỆT NAM. Bảng sự kiện doanh thu đổi mọi cột thời gian sang giờ Việt Nam (cột {@code tg}) rồi mới
  *       so, vì có cột do ứng dụng ghi (ngày giao, ngày lập phiếu trả, ngày nhập) lẫn cột MySQL tự điền (ngày cập nhật đơn).
  *       Mốc truyền cho {@code tg} là chuỗi giờ Việt Nam; mốc truyền cho cột gốc (lọc sớm) đổi qua {@code mocUngDung}.</li>
- *   <li>Doanh thu = tiền hàng của đơn không gồm phí vận chuyển và thuế GTGT: tong_cong − phi_van_chuyen − tien_thue_gtgt.
- *       Đơn sàn không lưu thuế GTGT nên giữ nguyên tiền hàng.</li>
+ *   <li>Doanh thu = tổng cộng của đơn: GỒM thuế GTGT và phí giao (đơn sàn: tiền sàn trả về), vì giá vốn là giá mua đã gồm
+ *       thuế. Sổ kế toán (lô xuất AMIS) ghi số chưa thuế. Doanh thu theo dòng hàng (nhóm hàng, bán chạy) chia
+ *       tong_cong − phi_van_chuyen theo tiền dòng, nên cộng các dòng thấp hơn doanh thu đúng bằng phí giao.</li>
  *   <li>Ghi nhận lúc XUẤT ĐỦ HÀNG: đơn trạng thái 3, 5, 6 theo ngày giao (POS: lúc bán); chưa có ngày giao thì lấy ngày phiếu
  *       xuất hoàn tất cuối. Đơn bị hoàn (6) vẫn là doanh thu ở ngày xuất; phần hoàn trừ ở ngày hoàn.</li>
  *   <li>Đơn sàn hoàn: ngày hoàn = ngày nhập phiếu PN-RET đã hoàn tất của phiếu xuất của đơn; chưa có phiếu thì lấy ngày cập
  *       nhật đơn. Trừ cả đơn, cộng lại toàn bộ giá vốn (hàng hoàn sàn không ghi lỗi).</li>
- *   <li>Khách trả tại quầy: trừ ở ngày lập phiếu trả, ở kho bán; tiền trả bỏ phần GTGT theo tỷ lệ của đơn gốc; giá vốn cộng lại
+ *   <li>Khách trả tại quầy: trừ ở ngày lập phiếu trả, ở kho bán; trừ nguyên tiền hoàn (gồm thuế); giá vốn cộng lại
  *       chỉ phần hàng còn bán được (dòng tinh_trang = 'dat').</li>
  *   <li>Kho ảo KHO_TRANSIT không là kho bán; hàng nằm ở đó là hàng đang chuyển.</li>
  * </ul>
@@ -146,7 +147,8 @@ public class TongQuanQuanTriRepository {
                            COALESCE(d.ngay_giao_hang,
                                     (SELECT MAX(p.ngay_xuat) FROM phieu_xuat_kho p
                                       WHERE p.don_ban_hang_id = d.id AND p.trang_thai = 3))      AS ngay_gn,
-                           (CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END)                            AS gross,
+                           d.tong_cong                                                            AS gross,
+                           d.tong_cong - COALESCE(d.phi_van_chuyen, 0)                            AS hang,
                            COALESCE(d.tien_thue_gtgt, 0)                                          AS vat,
                            {LA_POS_D}                                                             AS la_pos
                     FROM don_ban_hang d
@@ -157,7 +159,8 @@ public class TongQuanQuanTriRepository {
                 ),
                 hoan AS (
                     SELECT d.id, d.kho_xuat_id, d.kenh_ban_id, d.nguoi_tao_id,
-                           (CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END) AS gross,
+                           d.tong_cong                                 AS gross,
+                           d.tong_cong - COALESCE(d.phi_van_chuyen, 0) AS hang,
                            COALESCE(d.tien_thue_gtgt, 0)               AS vat,
                            {GIA_VON_D}                                 AS von,
                            COALESCE(
@@ -185,7 +188,7 @@ public class TongQuanQuanTriRepository {
                 su_kien AS (
                     SELECT 'ban' AS loai, don.id AS don_id, DATE_ADD(don.ngay_gn, INTERVAL :lech MINUTE) AS tg,
                            don.kho_xuat_id AS kho_id, don.kenh_ban_id, don.la_pos, don.nguoi_tao_id,
-                           don.gross AS gross, don.vat AS vat, don.gross - don.vat AS dt,
+                           don.gross AS gross, don.vat AS vat, don.gross AS dt,
                            {GIA_VON_DON} AS von, 0 AS von_tra_tot, 0 AS von_tra_loi,
                            1 AS don_xuat, 0 AS don_tra,
                            CASE WHEN don.trang_thai = 6{TRA_HET_DON} THEN 1 ELSE 0 END AS bi_hoan
@@ -193,7 +196,7 @@ public class TongQuanQuanTriRepository {
                     WHERE don.ngay_gn >= :tuLoc AND don.ngay_gn < :denLoc
                     UNION ALL
                     SELECT 'hoan', hoan.id, hoan.tg, hoan.kho_xuat_id, hoan.kenh_ban_id, 0, hoan.nguoi_tao_id,
-                           -hoan.gross, -hoan.vat, -(hoan.gross - hoan.vat), 0, hoan.von, 0, 0, 1, 0
+                           -hoan.gross, -hoan.vat, -hoan.gross, 0, hoan.von, 0, 0, 1, 0
                     FROM hoan
                     WHERE hoan.tg >= :tuVn AND hoan.tg < :denVn
                 """);
@@ -204,7 +207,7 @@ public class TongQuanQuanTriRepository {
                                {LA_POS_D}, d.nguoi_tao_id,
                                -pth.tong_tien_hoan,
                                -pth.tong_tien_hoan * {TY_LE_VAT},
-                               -pth.tong_tien_hoan * (1 - {TY_LE_VAT}),
+                               -pth.tong_tien_hoan,
                                0,
                                (SELECT COALESCE(SUM(l.so_luong * l.gia_von), 0) FROM chi_tiet_phieu_tra_hang c
                                   JOIN chi_tiet_phieu_tra_hang_lo l ON l.chi_tiet_phieu_tra_hang_id = c.id
@@ -235,7 +238,6 @@ public class TongQuanQuanTriRepository {
                 .replace("{SO_PX_PN_RET}", SO_PX_PN_RET);
     }
 
-    /** Phần thuế GTGT trong tiền hàng của đơn gốc (0 khi đơn không ghi thuế). */
     /**
      * Số phiếu xuất trong ghi chú phiếu nhập hàng hoàn PN-RET (bí danh pn): "Nhập hoàn trả từ phiếu xuất: PX… (Đơn: …)".
      * Lấy đúng số phiếu (tới dấu cách, "(" hoặc xuống dòng) rồi so bằng: so theo phần đầu thì PX1 khớp cả phiếu của PX12.
@@ -246,6 +248,7 @@ public class TongQuanQuanTriRepository {
     /** Phiếu nhập hàng hoàn pn thuộc phiếu xuất px. */
     static final String KHOP_PN_RET = "pn.ghi_chu LIKE 'Nhập hoàn trả từ phiếu xuất: %' AND " + SO_PX_PN_RET + " = px.so_phieu_xuat";
 
+    /** Phần thuế GTGT đã ghi trên đơn gốc d trong tiền hàng (0 khi đơn không ghi thuế); chỉ để tách cột thuế xem thêm. */
     static final String TY_LE_VAT =
             "COALESCE(COALESCE(d.tien_thue_gtgt, 0) / NULLIF((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END), 0), 0)";
 
@@ -324,22 +327,22 @@ public class TongQuanQuanTriRepository {
      * ====================================================================== */
 
     /**
-     * Dòng hàng của mỗi sự kiện: số cái và doanh thu chia từ doanh thu đơn theo tiền dòng (sau giảm giá dòng), để tổng các
-     * dòng bằng doanh thu đơn. Hoàn sàn: mọi dòng của đơn, âm. Trả tại quầy: dòng phiếu trả, tiền trả bỏ phần GTGT.
+     * Dòng hàng của mỗi sự kiện: số cái và doanh thu chia từ tiền hàng của đơn (tổng cộng − phí giao, gồm thuế) theo tiền
+     * dòng (sau giảm giá dòng). Hoàn sàn: mọi dòng của đơn, âm. Trả tại quầy: dòng phiếu trả, nguyên tiền hoàn của dòng.
      */
     String cteDong() {
         StringBuilder sb = new StringBuilder("""
                 , dong AS (
                     SELECT DATE_ADD(don.ngay_gn, INTERVAL :lech MINUTE) AS tg, ct.bien_the_san_pham_id AS bt,
                            ct.so_luong_dat AS sl,
-                           COALESCE((ct.so_luong_dat * ct.don_gia - COALESCE(ct.tien_giam_gia, 0)) * (don.gross - don.vat)
+                           COALESCE((ct.so_luong_dat * ct.don_gia - COALESCE(ct.tien_giam_gia, 0)) * don.hang
                              / NULLIF(SUM(ct.so_luong_dat * ct.don_gia - COALESCE(ct.tien_giam_gia, 0)) OVER (PARTITION BY don.id), 0), 0) AS dt
                     FROM don
                     JOIN chi_tiet_don_ban_hang ct ON ct.don_ban_hang_id = don.id
                     WHERE don.ngay_gn >= :tuLoc AND don.ngay_gn < :denLoc
                     UNION ALL
                     SELECT hoan.tg, ct.bien_the_san_pham_id, -ct.so_luong_dat,
-                           -COALESCE((ct.so_luong_dat * ct.don_gia - COALESCE(ct.tien_giam_gia, 0)) * (hoan.gross - hoan.vat)
+                           -COALESCE((ct.so_luong_dat * ct.don_gia - COALESCE(ct.tien_giam_gia, 0)) * hoan.hang
                              / NULLIF(SUM(ct.so_luong_dat * ct.don_gia - COALESCE(ct.tien_giam_gia, 0)) OVER (PARTITION BY hoan.id), 0), 0)
                     FROM hoan
                     JOIN chi_tiet_don_ban_hang ct ON ct.don_ban_hang_id = hoan.id
@@ -349,7 +352,7 @@ public class TongQuanQuanTriRepository {
             sb.append("""
                         UNION ALL
                         SELECT DATE_ADD(pth.ngay_tao, INTERVAL :lech MINUTE), c.bien_the_san_pham_id, -c.so_luong,
-                               -c.thanh_tien_hoan * (1 - {TY_LE_VAT})
+                               -c.thanh_tien_hoan
                         FROM phieu_tra_hang pth
                         JOIN chi_tiet_phieu_tra_hang c ON c.phieu_tra_hang_id = pth.id
                         JOIN don_ban_hang d            ON d.id = pth.don_ban_hang_id
@@ -438,7 +441,7 @@ public class TongQuanQuanTriRepository {
 
     static final String SQL_CHO_XUAT = """
             SELECT COUNT(*) AS so_don,
-                   COALESCE(SUM((CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc WHERE kb_tc.id = d.kenh_ban_id AND UPPER(kb_tc.ma_kenh) IN ('SHOPEE', 'SHOPEE_OFFICIAL', 'TIKTOK', 'TIKTOK_SHOP', 'LAZADA')) THEN d.tong_cong ELSE d.tong_cong - COALESCE(d.phi_van_chuyen, 0) END) - COALESCE(d.tien_thue_gtgt, 0)), 0) AS tien
+                   COALESCE(SUM(d.tong_cong), 0) AS tien
             FROM don_ban_hang d
             WHERE d.loai_chung_tu = 'don_ban_hang' AND d.trang_thai IN (0, 1, 2, 7, 8)
               AND d.ngay_dat_hang >= :tu AND d.ngay_dat_hang < :den
