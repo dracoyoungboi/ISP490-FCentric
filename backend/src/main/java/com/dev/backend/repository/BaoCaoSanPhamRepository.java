@@ -25,8 +25,9 @@ import java.util.Set;
  *   ở ngày xuất). Ngày tính là ngay_giao_hang, khoảng [tu, den + 1 ngày).
  * - Hàng khách trả tại quầy và đơn sàn bị hoàn trừ khỏi số bán, doanh thu, giá vốn ở kỳ chứa ngày trả / ngày hoàn
  *   (traQuayTheoBienThe), như màn Tổng quan: số của kỳ đã qua không đổi.
- * - Doanh thu hàng của dòng: doanh thu đơn (tổng cộng − phí vận chuyển − thuế GTGT, như Báo cáo doanh thu và Tổng quan)
- *   chia cho các dòng theo tiền dòng sau giảm giá, nên tổng các dòng bằng doanh thu đơn. Đơn sàn không ghi thuế GTGT.
+ * - Doanh thu hàng của dòng: tiền hàng của đơn (tổng cộng − phí vận chuyển, GỒM thuế GTGT như Báo cáo doanh thu và Tổng
+ *   quan) chia cho các dòng theo tiền dòng sau giảm giá. Doanh thu đơn còn có phí giao nên cộng các dòng thấp hơn Báo cáo
+ *   doanh thu đúng bằng phí giao.
  * - Giá vốn chỉ cộng dòng phiếu xuất hoàn tất CÓ LÔ (dòng gốc không lô của phiếu qua nhặt hàng là số cần xuất).
  * - Khả dụng: tồn khả dụng các lô ở kho đang hoạt động, bỏ Kho Trung Chuyển, trừ hàng đang giữ cho đơn bán chưa xuất và
  *   phiếu chuyển kho (giuHangTheoBienThe) — như tồn đẩy lên sàn.
@@ -102,16 +103,12 @@ public class BaoCaoSanPhamRepository {
     private static final String TIEN_DONG = "(COALESCE(ct.thanh_tien, ct.so_luong_dat * ct.don_gia) - COALESCE(ct.tien_giam_gia, 0))";
 
     /**
-     * Doanh thu của dòng đơn (cần đủ mọi dòng của đơn trong truy vấn): doanh thu đơn không phí vận chuyển, không thuế GTGT,
-     * chia theo tiền dòng. Dùng hàm cửa sổ nên phải tính trong bảng dẫn xuất rồi mới gom.
+     * Doanh thu của dòng đơn (cần đủ mọi dòng của đơn trong truy vấn): tiền hàng của đơn (tổng cộng − phí vận chuyển, gồm
+     * thuế GTGT) chia theo tiền dòng. Dùng hàm cửa sổ nên phải tính trong bảng dẫn xuất rồi mới gom.
      */
     static final String DT_DONG = "COALESCE(" + TIEN_DONG
-            + " * (dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0) - COALESCE(dbh.tien_thue_gtgt, 0))"
+            + " * (dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0))"
             + " / NULLIF(SUM(" + TIEN_DONG + ") OVER (PARTITION BY dbh.id), 0), 0)";
-
-    /** Phần thuế GTGT trong tiền hàng của đơn dbh (0 khi đơn không ghi thuế). */
-    static final String TY_LE_VAT =
-            "COALESCE(COALESCE(dbh.tien_thue_gtgt, 0) / NULLIF(dbh.tong_cong - COALESCE(dbh.phi_van_chuyen, 0), 0), 0)";
 
     /**
      * Điều kiện kênh của đơn dbh. Kênh POS: đơn từ quầy không gắn kênh khác (kênh sàn được ưu tiên như bảng theo kênh ở
@@ -212,7 +209,7 @@ public class BaoCaoSanPhamRepository {
             FROM (
                 SELECT c.bien_the_san_pham_id AS bt_id, bt.san_pham_id AS sp_id, DATE(pth.ngay_tao) AS ngay,
                        c.so_luong             AS so_luong,
-                       c.thanh_tien_hoan * (1 - {TY_LE_VAT}) AS tien_hoan,
+                       c.thanh_tien_hoan      AS tien_hoan,
                        CASE WHEN c.tinh_trang = 'dat' THEN COALESCE((
                                SELECT SUM(l.so_luong * l.gia_von) FROM chi_tiet_phieu_tra_hang_lo l
                                WHERE l.chi_tiet_phieu_tra_hang_id = c.id), 0) ELSE 0 END AS gia_von_dat,
@@ -225,7 +222,7 @@ public class BaoCaoSanPhamRepository {
                 WHERE pth.ngay_tao >= :tu AND pth.ngay_tao < :den
                   AND (:tatCa = 1 OR pth.kho_ban_id IN (:khoIds))
                   AND
-            """.replace("{TEN_KENH}", TEN_KENH).replace("{TY_LE_VAT}", TY_LE_VAT) + DIEU_KIEN_KENH + """
+            """.replace("{TEN_KENH}", TEN_KENH) + DIEU_KIEN_KENH + """
                 UNION ALL
                 SELECT ct.bien_the_san_pham_id, bt.san_pham_id, DATE({NGAY_HOAN_SAN}), ct.so_luong_dat, {DT_DONG},
                        COALESCE((SELECT SUM(ctpx.so_luong_xuat * ctpx.gia_von)
@@ -248,7 +245,7 @@ public class BaoCaoSanPhamRepository {
     /**
      * Hàng trả về theo ngày trả trong [tu, den], theo kênh của đơn gốc:
      * - khách trả tại quầy, theo ngày lập phiếu trả, tính cho cửa hàng BÁN (kho_ban_id) — như Báo cáo doanh thu
-     *   (GBR-RET-06): giảm số bán, doanh thu hàng (tiền hoàn từng dòng, bỏ phần thuế GTGT) và giá vốn phần hàng Đạt (quay
+     *   (GBR-RET-06): giảm số bán, doanh thu hàng (nguyên tiền hoàn từng dòng, gồm thuế GTGT) và giá vốn phần hàng Đạt (quay
      *   lại kho); hàng Lỗi vẫn giữ giá vốn (tổn thất);
      * - đơn sàn bị hoàn (trạng thái 6), theo ngày hoàn (NGAY_HOAN_SAN), tính cho kho xuất: mọi dòng của đơn, doanh thu dòng
      *   như lúc bán, giá vốn hàng đã xuất (hàng hoàn sàn không ghi lỗi nên cộng lại cả).
