@@ -24,6 +24,7 @@ import org.springframework.http.HttpStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -1134,7 +1135,7 @@ class OmnichannelOrderSyncJobTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("Tự chữa đơn TTS bị 0đ giả + sai đơn giá 65.500 -> khôi phục 80.000 hệ thống và TAM_TINH")
+    @org.junit.jupiter.api.DisplayName("Tự chữa đơn TTS bị 0đ giả + lệch đơn giá hệ thống 90.000 -> khôi phục đúng 80.000 tiền hàng trên sàn và TAM_TINH")
     void tuChuaDonTikTokBiKhongDongGiaVaSaiDonGia() throws Exception {
         var ttKenh = KenhBanHang.builder().id(9).maKenh("TIKTOK").tenKenh("TikTok Shop")
                 .clientId("real_app_key").shopCipher("CIPHER_REAL").build();
@@ -1162,7 +1163,15 @@ class OmnichannelOrderSyncJobTest {
                           "total_amount": "65500",
                           "shipping_fee": "0",
                           "shipping_fee_platform_discount": "19700"
-                        }
+                        },
+                        "line_items": [
+                          {
+                            "seller_sku": "AP2611201-CL001-L-MS-8691",
+                            "original_price": "80000",
+                            "sale_price": "65500",
+                            "quantity": 1
+                          }
+                        ]
                       }
                     ]
                   }
@@ -1186,10 +1195,10 @@ class OmnichannelOrderSyncJobTest {
                 .thenReturn(emptyStmtJson);
 
         var bt = com.dev.backend.entities.BienTheSanPham.builder()
-                .id(501).maSku("AP2611201-CL001-L-MS-8691").giaBan(new BigDecimal("80000")).build();
+                .id(501).maSku("AP2611201-CL001-L-MS-8691").giaBan(new BigDecimal("90000")).build();
         var ctCu = com.dev.backend.entities.ChiTietDonBanHang.builder()
                 .id(9001).bienTheSanPham(bt).soLuongDat(BigDecimal.ONE)
-                .donGia(new BigDecimal("65500")).tienGiamGia(BigDecimal.ZERO).build();
+                .donGia(new BigDecimal("90000")).tienGiamGia(BigDecimal.ZERO).build();
 
         var tagGiaKhong = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
                 .kenh("TIKTOK_SHOP")
@@ -1201,7 +1210,7 @@ class OmnichannelOrderSyncJobTest {
         DonBanHang donCu = DonBanHang.builder()
                 .id(8801).soDonHang("TTS-587503708150203794").maDonHangKenh("587503708150203794")
                 .kenhBanHang(ttKenh).trangThai(8)
-                .tienHang(new BigDecimal("80000")).phiVanChuyen(BigDecimal.ZERO).tongCong(BigDecimal.ZERO)
+                .tienHang(new BigDecimal("90000")).phiVanChuyen(BigDecimal.ZERO).tongCong(BigDecimal.ZERO)
                 .ghiChu(com.dev.backend.utils.TaiChinhDonSanHelper.upsert("Đơn TikTok", tagGiaKhong))
                 .build();
         when(chiTietDonBanHangRepository.findByDonBanHangId(8801)).thenReturn(List.of(ctCu));
@@ -1217,8 +1226,8 @@ class OmnichannelOrderSyncJobTest {
     }
 
     @Test
-    @org.junit.jupiter.api.DisplayName("Lazada: đơn mới đã hủy tạo ở trạng thái DA_HUY = 0đ và đơn giá dòng dùng giá hệ thống")
-    void lazadaDonMoiDaHuyVaDonGiaHeThong() throws Exception {
+    @org.junit.jupiter.api.DisplayName("Lazada: đơn mới đã hủy tạo ở trạng thái DA_HUY = 0đ và đơn giá dòng lấy theo tiền hàng trên sàn (có dấu phẩy)")
+    void lazadaDonMoiDaHuyVaDonGiaTheoSan() throws Exception {
         var lzdKenh = KenhBanHang.builder().id(10).maKenh("LAZADA").tenKenh("Lazada").build();
         var lzdClientMock = mock(com.dev.backend.services.lazada.LazadaClient.class);
         job.setLazadaClient(lzdClientMock);
@@ -1226,15 +1235,15 @@ class OmnichannelOrderSyncJobTest {
         var lzdOrder = mapper.createObjectNode();
         lzdOrder.put("order_id", "888");
         lzdOrder.put("order_number", "888");
-        lzdOrder.put("price", "65000");
-        lzdOrder.put("shipping_fee", "15000");
+        lzdOrder.put("price", "65,000.00");
+        lzdOrder.put("shipping_fee", "15,000.00");
         lzdOrder.putArray("statuses").add("canceled");
         var lzdItems = mapper.createObjectNode().put("code", "0");
         lzdItems.putArray("data").addObject()
                 .put("seller_sku", "SKU-SYS")
                 .put("name", "Áo")
-                .put("item_price", "65000")
-                .put("paid_price", "65000")
+                .put("item_price", "65,000.00")
+                .put("paid_price", "65,000.00")
                 .put("quantity", "1");
         when(lzdClientMock.getOrderItems(anyString(), anyString(), anyString(), eq("888"))).thenReturn(lzdItems);
         var btSys = com.dev.backend.entities.BienTheSanPham.builder().id(702).maSku("SKU-SYS").giaBan(new BigDecimal("95000")).build();
@@ -1247,10 +1256,93 @@ class OmnichannelOrderSyncJobTest {
         DonBanHang saved = captor.getAllValues().stream().filter(d -> "LZD-888".equals(d.getSoDonHang())).reduce((a, b) -> b).orElseThrow();
         assertEquals(4, saved.getTrangThai());
         assertEquals(0, BigDecimal.ZERO.compareTo(saved.getTongCong()));
-        assertEquals(0, new BigDecimal("95000").compareTo(saved.getTienHang()));
+        assertEquals(0, new BigDecimal("65000").compareTo(saved.getTienHang()));
 
         var ctCaptor = org.mockito.ArgumentCaptor.forClass(com.dev.backend.entities.ChiTietDonBanHang.class);
         verify(chiTietDonBanHangRepository).save(ctCaptor.capture());
-        assertEquals(0, new BigDecimal("95000").compareTo(ctCaptor.getValue().getDonGia()));
+        assertEquals(0, new BigDecimal("65000").compareTo(ctCaptor.getValue().getDonGia()));
+    }
+
+    @Test
+    @org.junit.jupiter.api.DisplayName("Shopify, Shopee, TikTok: lấy đơn giá chi tiết theo tiền hàng trên sàn khi khác giá hệ thống & tự chữa đơn cũ đang mở")
+    void bonSanLayDonGiaTheoSanVaTuChuaDonCu() throws Exception {
+        // 1. Shopify mới (giaBan 300k, sàn 250k x 2 = 500k) -> donGia = 250k, tienHang = 500k
+        var shopifyKenh = KenhBanHang.builder().id(1).maKenh("SHOPIFY").tenKenh("Shopify").build();
+        var btShopify = BienTheSanPham.builder().id(801).maSku("SHPF-1").giaBan(new BigDecimal("300000")).build();
+        when(bienTheSanPhamRepository.findByMaSkuIgnoreCase("SHPF-1")).thenReturn(Optional.of(btShopify));
+        when(donBanHangRepository.findByKenhBanHangIdAndMaDonHangKenh(1, "7001")).thenReturn(Optional.empty());
+        when(donBanHangRepository.findBySoDonHang("SHP-7001")).thenReturn(Optional.empty());
+        String shopifyJson = """
+                {
+                  "id": 7001,
+                  "order_number": 7001,
+                  "financial_status": "paid",
+                  "total_line_items_price": "500000.00",
+                  "current_total_price": "500000.00",
+                  "total_shipping_price_set": { "shop_money": { "amount": "0.00" } },
+                  "customer": { "first_name": "An", "last_name": "Le", "phone": "0901112233" },
+                  "line_items": [
+                    { "sku": "SHPF-1", "variant_id": 11, "quantity": 2, "price": "250000.00", "title": "Áo Shopify" }
+                  ]
+                }
+                """;
+        assertTrue(job.processSingleOrder(mapper.readTree(shopifyJson), shopifyKenh));
+        var ctCaptor = ArgumentCaptor.forClass(com.dev.backend.entities.ChiTietDonBanHang.class);
+        verify(chiTietDonBanHangRepository).save(ctCaptor.capture());
+        assertEquals(0, new BigDecimal("250000").compareTo(ctCaptor.getValue().getDonGia()));
+
+        // Shopify cũ bị lưu nhầm 300k/cái, tổng 600k -> tự chữa về 250k và 500k
+        var ctShopifyCu = com.dev.backend.entities.ChiTietDonBanHang.builder()
+                .id(8001).bienTheSanPham(btShopify).soLuongDat(BigDecimal.valueOf(2))
+                .donGia(new BigDecimal("300000")).tienGiamGia(BigDecimal.ZERO).build();
+        var donShopifyCu = DonBanHang.builder()
+                .id(8010).soDonHang("SHP-7001").maDonHangKenh("7001").kenhBanHang(shopifyKenh)
+                .trangThai(1).tienHang(new BigDecimal("600000")).tongCong(new BigDecimal("500000")).build();
+        when(donBanHangRepository.findByKenhBanHangIdAndMaDonHangKenh(1, "7001")).thenReturn(Optional.of(donShopifyCu));
+        when(chiTietDonBanHangRepository.findByDonBanHangId(8010)).thenReturn(List.of(ctShopifyCu));
+        assertFalse(job.processSingleOrder(mapper.readTree(shopifyJson), shopifyKenh));
+        assertEquals(0, new BigDecimal("250000").compareTo(ctShopifyCu.getDonGia()));
+        assertEquals(0, new BigDecimal("500000").compareTo(donShopifyCu.getTienHang()));
+
+        // 2. Shopee mới (giaBan 150k, model_original_price 120k, model_discounted_price 100k) -> donGia = 120k, giamGia = 20k
+        var shpKenh = KenhBanHang.builder().id(8).maKenh("SHOPEE_OFFICIAL").tenKenh("Shopee").build();
+        var btShp = BienTheSanPham.builder().id(802).maSku("SHP-SKU-1").giaBan(new BigDecimal("150000")).build();
+        when(bienTheSanPhamRepository.findByMaSkuIgnoreCase("SHP-SKU-1")).thenReturn(Optional.of(btShp));
+        when(donBanHangRepository.findBySoDonHang("SHP-SHP99")).thenReturn(Optional.empty());
+        var shpOrder = com.dev.backend.dto.response.customize.ShopeeOrderDto.builder()
+                .orderSn("SHP99").orderStatus("READY_TO_SHIP").paymentMethod("ShopeePay").totalAmount(100000.0)
+                .itemList(List.of(com.dev.backend.dto.response.customize.ShopeeOrderDto.ShopeeOrderItemDto.builder()
+                        .itemId(99L).modelSku("SHP-SKU-1").modelOriginalPrice(120000.0)
+                        .modelDiscountedPrice(100000.0).modelQuantityPurchased(1).build()))
+                .build();
+        assertTrue(job.processSingleShopeeOrder(shpOrder, shpKenh, null));
+        var ctShpCaptor = ArgumentCaptor.forClass(com.dev.backend.entities.ChiTietDonBanHang.class);
+        verify(chiTietDonBanHangRepository, times(3)).save(ctShpCaptor.capture());
+        var savedShpCt = ctShpCaptor.getAllValues().get(2);
+        assertEquals(0, new BigDecimal("120000").compareTo(savedShpCt.getDonGia()));
+        assertEquals(0, new BigDecimal("20000").compareTo(savedShpCt.getTienGiamGia()));
+
+        // 3. TikTok mới khi original_price trống nhưng payment.original_total_product_price = 80k -> suy ra donGia = 80k
+        var ttKenh = KenhBanHang.builder().id(9).maKenh("TIKTOK").tenKenh("TikTok Shop").build();
+        var btTt = BienTheSanPham.builder().id(803).maSku("TT-SKU-1").giaBan(new BigDecimal("90000")).build();
+        when(bienTheSanPhamRepository.findByMaSkuIgnoreCase("TT-SKU-1")).thenReturn(Optional.of(btTt));
+        when(donBanHangRepository.findBySoDonHang("TTS-TT99")).thenReturn(Optional.empty());
+        var ttOrder = new com.dev.backend.dto.response.customize.TikTokOrderDto();
+        ttOrder.setId("TT99");
+        ttOrder.setStatus("AWAITING_SHIPMENT");
+        ttOrder.setPayment(com.dev.backend.dto.response.customize.TikTokPaymentDto.builder()
+                .originalTotalProductPrice("80000").platformDiscount("14500").totalAmount("65500").build());
+        ttOrder.setLineItems(List.of(com.dev.backend.dto.response.customize.TikTokOrderItemDto.builder()
+                .sellerSku("TT-SKU-1").salePrice("65500").originalPrice(null).quantity(1).build()));
+        assertTrue(job.processSingleTikTokOrder(ttOrder, ttKenh));
+        var ctTtCaptor = ArgumentCaptor.forClass(com.dev.backend.entities.ChiTietDonBanHang.class);
+        verify(chiTietDonBanHangRepository, times(4)).save(ctTtCaptor.capture());
+        assertEquals(0, new BigDecimal("80000").compareTo(ctTtCaptor.getAllValues().get(3).getDonGia()));
+
+        // 4. Fallback sang giá hệ thống khi sàn trả <= 0 & không đụng đơn đã hoàn thành (trangThai = 5)
+        assertEquals(0, new BigDecimal("90000").compareTo(OmnichannelOrderSyncJob.resolveDonGiaSan(BigDecimal.ZERO, btTt)));
+        var donHoanThanh = DonBanHang.builder()
+                .id(8099).soDonHang("SHP-DONE").kenhBanHang(shpKenh).trangThai(5).tienHang(new BigDecimal("150000")).build();
+        assertFalse(job.suaDonGiaSanChoDonCu(donHoanThanh, Map.of("SHP-SKU-1", new BigDecimal("120000")), Map.of(), new BigDecimal("120000")));
     }
 }
