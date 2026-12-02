@@ -732,6 +732,10 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         com.dev.backend.dto.response.customize.TaiChinhDonSanDto taiChinhSan = duocXemTaiChinhSan(currentUser)
                 ? com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null)
                 : null;
+        if (com.dev.backend.utils.TaiChinhDonSanHelper.laQuyetToanGiaKhongDong(taiChinhSan, don.getTrangThai())) {
+            taiChinhSan.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH);
+            taiChinhSan.setDoanhThuThucNhan(null);
+        }
 
         return DonBanHangDetailResponse.builder()
                 .donBanHang(donDto)
@@ -780,17 +784,17 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
         }
         Instant now = Instant.now();
         Instant last = lamMoiTaiChinhCooldown.get(id);
-        boolean daChot = com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToan(don.getGhiChu());
-        long minSeconds = daChot ? 180L : 30L;
+        boolean daChot = com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToanThucSu(don.getGhiChu(), don.getTrangThai());
+        long minSeconds = daChot ? 60L : 15L;
         if (last != null && Duration.between(last, now).getSeconds() < minSeconds) {
             throw new com.dev.backend.i18n.LoiTrangThaiException(
                     ThongDiep.of("banHang.doiSoatChoCooldown"));
         }
-        lamMoiTaiChinhCooldown.put(id, now);
-        if (omnichannelOrderSyncJob != null) {
-            return omnichannelOrderSyncJob.lamMoiTaiChinhMotDon(don);
-        }
-        return com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto ketQua = omnichannelOrderSyncJob != null
+                ? omnichannelOrderSyncJob.lamMoiTaiChinhMotDon(don)
+                : com.dev.backend.utils.TaiChinhDonSanHelper.extract(don.getGhiChu()).orElse(null);
+        lamMoiTaiChinhCooldown.put(id, Instant.now());
+        return ketQua;
     }
 
     /** Chuyển đổi DonBanHang sang DTO kèm metadata vận đơn, trạng thái quyết toán sàn và làm sạch tag tài chính. */
@@ -818,14 +822,20 @@ public class DonBanHangService extends BaseServiceImpl<DonBanHang, Integer> {
 
         if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(don.getTrangThai())) {
             dto.setTrangThaiQuyetToanSan("DA_HUY");
-        } else if (com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToan(ghiChu)) {
+        } else if (com.dev.backend.utils.TaiChinhDonSanHelper.isDaQuyetToanThucSu(ghiChu, don.getTrangThai())) {
             dto.setTrangThaiQuyetToanSan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
         } else if (don.getKenhBanHang() != null
                 && OmnichannelOrderSyncJob.isShopify(don.getKenhBanHang().getMaKenh())
                 && "da_thanh_toan".equalsIgnoreCase(don.getTrangThaiThanhToan())) {
             dto.setTrangThaiQuyetToanSan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
         } else {
-            dto.setTrangThaiQuyetToanSan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH);
+            String ttTrongTag = com.dev.backend.utils.TaiChinhDonSanHelper.extract(ghiChu)
+                    .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto::getTrangThaiQuyetToan)
+                    .orElse(null);
+            dto.setTrangThaiQuyetToanSan(
+                    com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_UOC_TINH_SAN.equals(ttTrongTag)
+                            ? com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_UOC_TINH_SAN
+                            : com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH);
         }
 
         if (ShopeeWaybillMetadataHelper.isFakeShopeeTracking(dto.getMaVanDon(), orderSn)) {
