@@ -29,7 +29,7 @@ export const PHUONG_THUC_HUY = "huy"; // chỉ để giữ nhất quán cấu tr
  * - Đơn thường / POS: luôn hiển thị tongCong.
  * - Đơn sàn đã hủy (trangThai = 4 hoặc DA_HUY): hiển thị 0 đ.
  * - Đơn sàn đã quyết toán (DA_QUYET_TOAN): hiển thị tongCong.
- * - Đơn sàn chưa có tiền thực nhận từ sàn (TAM_TINH / null): hiển thị "—".
+ * - Đơn sàn chưa chốt quyết toán (TAM_TINH / UOC_TINH_SAN / null): hiển thị "—".
  */
 export function hienThiThucNhanDon(don, formatMoney, { taiChinhSan } = {}) {
   if (!don) return "—";

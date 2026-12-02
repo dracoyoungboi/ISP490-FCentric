@@ -5,8 +5,8 @@ import { formatCurrency } from "@/utils/formatters";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-function DongChiTiet({ nhan, soTien, nhanManh = false, mauTien }) {
-  if (soTien == null || Number(soTien) === 0) return null;
+function DongChiTiet({ nhan, soTien, nhanManh = false, mauTien, hienKhiKhong = false }) {
+  if (soTien == null || (!hienKhiKhong && Number(soTien) === 0)) return null;
   const giaTri = Number(soTien);
   const chu = giaTri < 0 ? `-${formatCurrency(Math.abs(giaTri))}` : formatCurrency(giaTri);
   return (
@@ -24,6 +24,7 @@ function DongChiTiet({ nhan, soTien, nhanManh = false, mauTien }) {
 export default function GoiYThucNhanSan({ tenKenh, taiChinh, daHuy = false, onLamMoi, dangLamMoi = false }) {
   const [mo, setMo] = useState(false);
   const daQuyetToan = !daHuy && taiChinh?.trangThaiQuyetToan === "DA_QUYET_TOAN";
+  const laUocTinhSan = !daHuy && taiChinh?.trangThaiQuyetToan === "UOC_TINH_SAN";
   const dsPhuPhi = Array.isArray(taiChinh?.danhSachPhuPhi) ? taiChinh.danhSachPhuPhi : [];
   const dsThue = Array.isArray(taiChinh?.danhSachThue) ? taiChinh.danhSachThue : [];
 
@@ -91,6 +92,7 @@ export default function GoiYThucNhanSan({ tenKenh, taiChinh, daHuy = false, onLa
                 <DongChiTiet
                   nhan={t("Doanh thu thực nhận")}
                   soTien={0}
+                  hienKhiKhong
                   nhanManh
                   mauTien="text-bo-heading"
                 />
@@ -98,9 +100,23 @@ export default function GoiYThucNhanSan({ tenKenh, taiChinh, daHuy = false, onLa
                 <DongChiTiet
                   nhan={t("Doanh thu thực nhận")}
                   soTien={taiChinh.doanhThuThucNhan}
+                  hienKhiKhong
                   nhanManh
                   mauTien="text-bo-heading"
                 />
+              ) : laUocTinhSan ? (
+                <>
+                  <DongChiTiet
+                    nhan={t("Thực nhận ước tính")}
+                    soTien={taiChinh.doanhThuThucNhan}
+                    hienKhiKhong
+                    nhanManh
+                    mauTien="text-bo-heading"
+                  />
+                  <p className="mt-1 text-[11px] leading-4 text-bo-muted">
+                    {t("Ước tính từ {{tenKenh}} trước khi đơn hoàn thành. Số thực nhận chính thức sẽ hiển thị sau khi sàn chốt.", { tenKenh })}
+                  </p>
+                </>
               ) : (
                 <>
                   <div className="flex items-baseline justify-between gap-3 py-0.5 font-semibold text-bo-heading">
