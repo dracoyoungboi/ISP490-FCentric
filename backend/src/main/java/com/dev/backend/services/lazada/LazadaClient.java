@@ -364,9 +364,16 @@ public class LazadaClient {
         java.math.BigDecimal tienHangNiemYet = java.math.BigDecimal.ZERO;
         if (itemNodes != null) {
             for (JsonNode item : itemNodes) {
-                java.math.BigDecimal p = parseLzdDecimal(item.has("item_price") ? item.get("item_price") : item.get("paid_price"));
-                if (p != null) {
-                    tienHangNiemYet = tienHangNiemYet.add(p);
+                java.math.BigDecimal p = parseLzdDecimal(item.get("item_price"));
+                if (p == null || p.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                    p = parseLzdDecimal(item.get("paid_price"));
+                }
+                if (p != null && p.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    java.math.BigDecimal qty = parseLzdDecimal(item.get("quantity"));
+                    if (qty == null || qty.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                        qty = java.math.BigDecimal.ONE;
+                    }
+                    tienHangNiemYet = tienHangNiemYet.add(p.multiply(qty));
                 }
             }
         }
