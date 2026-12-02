@@ -5,21 +5,25 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Luật nghiệp vụ trong câu SQL của Tổng quan quản trị (đặc tả bản 2): doanh thu bỏ thuế GTGT và phí vận chuyển, đơn hoàn
- * trừ ở ngày hoàn, trả tại quầy chỉ cộng lại giá vốn hàng còn bán được, các lỗi đếm cũ của Cần xử lý đã sửa (mục 9).
+ * Luật nghiệp vụ trong câu SQL của Tổng quan quản trị: doanh thu gồm thuế GTGT và phí giao (chốt 02/12/2026), đơn hoàn
+ * trừ ở ngày hoàn, trả tại quầy trừ nguyên tiền hoàn và chỉ cộng lại giá vốn hàng còn bán được, các lỗi đếm cũ của Cần xử
+ * lý đã sửa (mục 9).
  */
 class TongQuanQuanTriSqlTest {
 
     @Test
-    void doanhThu_khongGomThueVaPhiShip_ghiNhanDon356() {
+    void doanhThu_gomThueVaPhiGiao_ghiNhanDon356() {
         String ty = TongQuanQuanTriRepository.TY_LE_VAT;
-        assertTrue(ty.contains("d.tien_thue_gtgt") && ty.contains("d.phi_van_chuyen"));
+        assertTrue(ty.contains("d.tien_thue_gtgt") && ty.contains("d.phi_van_chuyen"), "tỷ lệ thuế chỉ để tách cột thuế xem thêm");
         String sql = new TongQuanQuanTriRepositoryProbe().cteSuKien();
-        assertTrue(sql.contains("d.tong_cong - COALESCE(d.phi_van_chuyen, 0)"), "tiền hàng bỏ phí vận chuyển");
-        assertTrue(sql.contains("CASE WHEN EXISTS (SELECT 1 FROM kenh_ban_hang kb_tc")
-                && sql.contains("'SHOPEE'") && sql.contains("'TIKTOK'") && sql.contains("'LAZADA'"),
-                "đơn 3 sàn TMĐT giữ nguyên tong_cong thực nhận, không trừ trùng phi_van_chuyen");
-        assertTrue(sql.contains("don.gross - don.vat AS dt"), "doanh thu bỏ thuế GTGT");
+        assertTrue(sql.contains("d.tong_cong                                                            AS gross"),
+                "tiền đơn = tổng cộng, gồm thuế GTGT và phí giao, mọi kênh");
+        assertTrue(sql.contains("d.tong_cong - COALESCE(d.phi_van_chuyen, 0)                            AS hang"),
+                "tiền hàng (chia theo dòng) = tổng cộng − phí giao, cả đơn sàn");
+        assertTrue(sql.contains("don.gross AS dt"), "doanh thu gồm thuế GTGT");
+        assertTrue(sql.contains("-hoan.gross, -hoan.vat, -hoan.gross"), "đơn hoàn trừ nguyên tổng cộng");
+        assertFalse(sql.contains("don.gross - don.vat"), "không còn bỏ thuế khỏi doanh thu");
+        assertFalse(sql.contains("(1 - COALESCE(COALESCE(d.tien_thue_gtgt"), "trả tại quầy không bỏ phần thuế");
         assertTrue(sql.contains("d.trang_thai IN (3, 5, 6)"), "đơn bị hoàn vẫn là doanh thu ở ngày xuất");
         assertTrue(sql.contains("d.trang_thai = 6"), "phần hoàn trừ riêng");
         assertTrue(sql.contains("so_phieu_nhap LIKE 'PN-RET%'") && sql.contains("DATE_ADD(d.ngay_cap_nhat, INTERVAL :lechCsdl MINUTE)"),
@@ -28,6 +32,11 @@ class TongQuanQuanTriSqlTest {
                 "trả tại quầy: cộng lại giá vốn phần còn bán được, phần lỗi tách riêng");
         assertTrue(sql.contains("pth.kho_ban_id"), "trả tại quầy trừ ở kho bán");
         assertFalse(sql.contains("{"), "đã thay hết chỗ giữ");
+
+        String dong = new TongQuanQuanTriRepositoryProbe().cteDong();
+        assertTrue(dong.contains("* don.hang") && dong.contains("* hoan.hang"),
+                "nhóm hàng, bán chạy chia tiền hàng (gồm thuế, không phí giao) theo tiền dòng");
+        assertTrue(dong.contains("-c.thanh_tien_hoan\n"), "dòng trả tại quầy trừ nguyên tiền hoàn của dòng");
     }
 
     @Test

@@ -31,6 +31,7 @@ import {
   thoiDiemNgan,
   vachGio,
   vachTron,
+  vachTronAm,
   viecChungDong,
 } from "./soLieuVaiTro.js";
 
@@ -492,4 +493,42 @@ test("bán hàng: ô số không dẫn đi đâu (báo cáo, danh sách đơn c�
   };
   assert.deepEqual(theSoBanHang(cs, BAY_GIO).map((x) => x.to), [null, null, null, null]);
   assert.deepEqual(theSoBanHang(null, BAY_GIO), []);
+});
+
+test("bán hàng: doanh thu đã trừ hàng trả — dòng phụ, nút i, số âm", () => {
+  const cs = {
+    doanhThu: { homNay: 120000, cungGioTruoc: 100000, bayNgay: bay([0, -11000, 0, 0, 0, 0, 120000]), soChungTu: 2 },
+    daTruHangTra: 120000,
+    donHomNay: { soDon: 2, taiQuay: 2, cungGioTruoc: 1, bayNgay: bay([0, 0, 0, 0, 0, 0, 2]) },
+    trungBinhDon: { homNay: 120000, bayNgayTruoc: 100000, bayNgay: bay([0, 0, 0, 0, 0, 0, 120000]) },
+    donCuaToi: { tong: 0, canChuY: 0, giaTri: 0 },
+  };
+  const the = theSoBanHang(cs, BAY_GIO);
+  assert.equal(gon(the[0].phu2.chu), "đã trừ hàng trả 120.000 ₫");
+  assert.equal(gon(the[0].phu2.giaiThich.doan[1]), "Hôm nay: bán 240.000 ₫ − trả 120.000 ₫ = 120.000 ₫.");
+  assert.ok(the[0].giaiThich.doan.length >= 2);
+  assert.ok(the[2].giaiThich, "Trung bình mỗi đơn có nút i");
+  assert.equal(theSoBanHang({ ...cs, daTruHangTra: 0 }, BAY_GIO)[0].phu2, null, "không có hàng trả thì không có dòng phụ");
+  assert.equal(theSoBanHang({ ...cs, daTruHangTra: undefined }, BAY_GIO)[0].phu2, null, "máy chủ cũ không trả số này");
+  const am = theSoBanHang({ ...cs, doanhThu: { ...cs.doanhThu, homNay: -11000 } }, BAY_GIO)[0];
+  assert.equal(gon(`${am.so} ${am.donVi}`).replace("−", "-"), "-11.000 ₫");
+
+  // Trục Y mở xuống số âm, luôn có vạch 0
+  assert.deepEqual(vachTronAm(0, 800000), vachTron(800000));
+  const v = vachTronAm(-163200, 152200);
+  assert.ok(v[0] <= -163200 && v[v.length - 1] >= 152200);
+  assert.ok(v.includes(0));
+
+  // Giờ có hàng trả: đường cộng dồn đi xuống, số cùng giờ tuần trước vẫn kẹp trong đoạn đầu giờ – cuối giờ
+  const nay = Array(16).fill(0);
+  nay[9] = 240000;
+  nay[15] = -120000;
+  const truoc = Array(24).fill(0);
+  truoc[9] = 300000;
+  truoc[15] = -200000;
+  const s = diemTheoGio({ gioHienTai: 15, homNay: nay, tuanTruoc: truoc }, BAY_GIO, 150000);
+  const bg = s.ds.find((d) => d.bayGio);
+  assert.equal(bg.nay, 120000);
+  assert.equal(bg.truoc, 150000);
+  assert.equal(diemTheoGio({ gioHienTai: 15, homNay: nay, tuanTruoc: truoc }, BAY_GIO, 50000).ds.find((d) => d.bayGio).truoc, 100000);
 });
