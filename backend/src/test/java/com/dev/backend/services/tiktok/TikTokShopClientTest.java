@@ -892,5 +892,81 @@ class TikTokShopClientTest {
         assertNotNull(dtoV1);
         assertEquals("DA_QUYET_TOAN", dtoV1.getTrangThaiQuyetToan());
         assertEquals(0, new java.math.BigDecimal("91000").compareTo(dtoV1.getDoanhThuThucNhan()));
+
+        // 3. Payload Finance v202501 của đơn CHƯA quyết toán (sku_transactions rỗng, tổng cấp data = "0") -> phải trả null
+        String unsettledV202501 = """
+                {
+                  "code": 0,
+                  "message": "Success",
+                  "data": {
+                    "sku_transactions": [],
+                    "settlement_amount": "0",
+                    "revenue_amount": "0",
+                    "fee_and_tax_amount": "0",
+                    "shipping_cost_amount": "0"
+                  }
+                }
+                """;
+        assertNull(TikTokShopClient.parseStatementToTaiChinh(new ObjectMapper().readTree(unsettledV202501), null));
+
+        // 4. Multi-SKU v202501 cộng gộp phí trùng mã và không bỏ sót khoản phí mới
+        String multiSkuV202501 = """
+                {
+                  "code": 0,
+                  "data": {
+                    "sku_transactions": [
+                      {
+                        "statement_id": "ST-1",
+                        "settlement_amount": "30000",
+                        "revenue_amount": "40000",
+                        "fee_tax_breakdown": {
+                          "fee": {
+                            "platform_commission_amount": "-2000",
+                            "seller_order_processing_fee_amount": "-1500"
+                          }
+                        }
+                      },
+                      {
+                        "statement_id": "ST-1",
+                        "settlement_amount": "34000",
+                        "revenue_amount": "40000",
+                        "fee_tax_breakdown": {
+                          "fee": {
+                            "platform_commission_amount": "-2500"
+                          }
+                        }
+                      }
+                    ]
+                  }
+                }
+                """;
+        var dtoMulti = TikTokShopClient.parseStatementToTaiChinh(new ObjectMapper().readTree(multiSkuV202501), null);
+        assertNotNull(dtoMulti);
+        assertEquals(0, new java.math.BigDecimal("64000").compareTo(dtoMulti.getDoanhThuThucNhan()));
+        assertEquals(0, new java.math.BigDecimal("-6000").compareTo(dtoMulti.getTongPhuPhiSan()));
+        assertEquals(2, dtoMulti.getDanhSachPhuPhi().size());
+    }
+
+    @Test
+    void buildProvisionalTaiChinhFromOrder_khongDungSubTotalKhachTraLamDoanhThuThucNhan() {
+        var order = com.dev.backend.dto.response.customize.TikTokOrderDto.builder()
+                .id("587503708150203794")
+                .status("AWAITING_COLLECTION")
+                .payment(com.dev.backend.dto.response.customize.TikTokPaymentDto.builder()
+                        .originalTotalProductPrice("80000")
+                        .platformDiscount("14500")
+                        .sellerDiscount("0")
+                        .subTotal("65500")
+                        .totalAmount("65500")
+                        .shippingFee("0")
+                        .shippingFeePlatformDiscount("19700")
+                        .build())
+                .build();
+        var tamTinh = TikTokShopClient.buildProvisionalTaiChinhFromOrder(order);
+        assertEquals("TAM_TINH", tamTinh.getTrangThaiQuyetToan());
+        assertNull(tamTinh.getDoanhThuThucNhan());
+        assertEquals(0, new java.math.BigDecimal("80000").compareTo(tamTinh.getTienHangNiemYet()));
+        assertEquals(0, new java.math.BigDecimal("14500").compareTo(tamTinh.getTroGiaSan()));
+        assertEquals(0, new java.math.BigDecimal("65500").compareTo(tamTinh.getTongKhachTra()));
     }
 }

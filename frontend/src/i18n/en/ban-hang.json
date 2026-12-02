@@ -998,5 +998,8 @@
   "Để riêng hàng lỗi, không đặt vào khu đang kiểm kê.": "Keep faulty items separate, away from areas being counted.",
   "Bỏ món đang kiểm kê khỏi phiếu để hoàn tiền các món còn lại.": "Remove items under stock take to refund the rest.",
   "Kệ {{ma}} đang kiểm kê, chọn kệ khác.": "Shelf {{ma}} is being counted. Choose another shelf.",
-  "Sàn chưa quyết toán doanh thu thực nhận. Bấm Đồng bộ ngay hoặc Cập nhật đối soát khi sàn đã chốt.": "The marketplace has not settled net payout yet. Click Sync now or Refresh settlement once settled."
+  "Sàn chưa quyết toán doanh thu thực nhận. Bấm Đồng bộ ngay hoặc Cập nhật đối soát khi sàn đã chốt.": "The marketplace has not settled net payout yet. Click Sync now or Refresh settlement once settled.",
+  "Thực nhận ước tính": "Estimated payout",
+  "Ước tính từ {{tenKenh}} trước khi đơn hoàn thành. Số thực nhận chính thức sẽ hiển thị sau khi sàn chốt.": "Estimated from {{tenKenh}} before completion. Final payout will appear once settled.",
+  "Đơn hàng chưa được sàn quyết toán.": "This order has not been settled by the marketplace yet."
 }

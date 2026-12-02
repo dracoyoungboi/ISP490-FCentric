@@ -293,11 +293,22 @@ public class DonBanHangController {
     public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.TaiChinhDonSanDto>> lamMoiTaiChinhSan(
             @PathVariable Integer id
     ) {
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto ketQua = donBanHangService.lamMoiTaiChinhSan(id);
+        String msgKey;
+        if (ketQua != null && com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN
+                .equals(ketQua.getTrangThaiQuyetToan())) {
+            msgKey = "banHang.daCapNhatDoiSoatSan";
+        } else if (ketQua != null && com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_UOC_TINH_SAN
+                .equals(ketQua.getTrangThaiQuyetToan())) {
+            msgKey = "banHang.daCapNhatUocTinhSan";
+        } else {
+            msgKey = "banHang.sanChuaQuyetToanDon";
+        }
         return ResponseEntity.ok(
                 ResponseData.<com.dev.backend.dto.response.customize.TaiChinhDonSanDto>builder()
                         .status(HttpStatus.OK.value())
-                        .data(donBanHangService.lamMoiTaiChinhSan(id))
-                        .message(ThongDiep.dich("banHang.daCapNhatDoiSoatSan"))
+                        .data(ketQua)
+                        .message(ThongDiep.dich(msgKey))
                         .error(null)
                         .build()
         );

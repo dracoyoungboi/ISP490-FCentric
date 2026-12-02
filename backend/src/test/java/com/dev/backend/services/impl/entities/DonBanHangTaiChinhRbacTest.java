@@ -193,4 +193,29 @@ class DonBanHangTaiChinhRbacTest {
         var extracted = TaiChinhDonSanHelper.extract(donSan.getGhiChu()).orElseThrow();
         assertEquals(0, BigDecimal.ZERO.compareTo(extracted.getDoanhThuThucNhan()));
     }
+
+    @Test
+    void toDtoCoThongTinSan_khacPhucDonQuyetToanGiaKhongDongThanhTamTinh() {
+        DonBanHangRepository repo = mock(DonBanHangRepository.class);
+        DonBanHangMapper mapper = mock(DonBanHangMapper.class);
+        DonBanHangService service = new DonBanHangService(repo);
+        ReflectionTestUtils.setField(service, "repository", repo);
+        ReflectionTestUtils.setField(service, "donBanHangMapper", mapper);
+
+        TaiChinhDonSanDto giaKhong = TaiChinhDonSanDto.builder()
+                .kenh("TIKTOK_SHOP")
+                .trangThaiQuyetToan(TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN)
+                .tienHangNiemYet(new BigDecimal("80000"))
+                .doanhThuThucNhan(BigDecimal.ZERO)
+                .build();
+        String noteGia = TaiChinhDonSanHelper.upsert("Đơn TTS #5875", giaKhong);
+        DonBanHang don = DonBanHang.builder()
+                .id(77).soDonHang("TTS-5875").maDonHangKenh("5875")
+                .kenhBanHang(KenhBanHang.builder().id(2).maKenh("TIKTOK").build())
+                .trangThai(8).tienHang(new BigDecimal("80000")).tongCong(BigDecimal.ZERO).ghiChu(noteGia).build();
+        when(mapper.toDto(don)).thenReturn(DonBanHangDto.builder().id(77).soDonHang("TTS-5875").ghiChu(noteGia).build());
+
+        DonBanHangDto dto = service.toDtoCoThongTinSan(don);
+        assertEquals("TAM_TINH", dto.getTrangThaiQuyetToanSan());
+    }
 }

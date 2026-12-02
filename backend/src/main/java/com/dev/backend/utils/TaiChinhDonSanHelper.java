@@ -1,8 +1,10 @@
 package com.dev.backend.utils;
 
+import com.dev.backend.constant.variables.ITrangThaiDonBanHang;
 import com.dev.backend.dto.response.customize.TaiChinhDonSanDto;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.Optional;
@@ -59,6 +61,76 @@ public final class TaiChinhDonSanHelper {
         return extract(ghiChu)
                 .map(dto -> TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN.equalsIgnoreCase(dto.getTrangThaiQuyetToan()))
                 .orElse(false);
+    }
+
+    /**
+     * Nhận diện bản ghi từng bị đánh dấu nhầm {@code DA_QUYET_TOAN} với {@code doanhThuThucNhan == 0}
+     * trong khi đơn chưa hủy và không phát sinh bất kỳ phụ phí, thuế hay hoàn trả nào
+     * (do Finance API trả {@code sku_transactions: []} và các trường tổng bằng {@code "0"}).
+     */
+    public static boolean laQuyetToanGiaKhongDong(TaiChinhDonSanDto dto, Integer trangThaiDon) {
+        if (dto == null || !TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN.equalsIgnoreCase(dto.getTrangThaiQuyetToan())) {
+            return false;
+        }
+        if (Integer.valueOf(ITrangThaiDonBanHang.DA_HUY).equals(trangThaiDon)) {
+            return false;
+        }
+        if (dto.getDoanhThuThucNhan() == null || dto.getDoanhThuThucNhan().compareTo(BigDecimal.ZERO) != 0) {
+            return false;
+        }
+        boolean khongPhuPhi = (dto.getDanhSachPhuPhi() == null || dto.getDanhSachPhuPhi().isEmpty())
+                && isNullOrZero(dto.getTongPhuPhiSan());
+        boolean khongThue = (dto.getDanhSachThue() == null || dto.getDanhSachThue().isEmpty())
+                && isNullOrZero(dto.getTongThueSan());
+        boolean khongHoanTra = isNullOrZero(dto.getTienHoanTra());
+        return khongPhuPhi && khongThue && khongHoanTra;
+    }
+
+    public static boolean isDaQuyetToanThucSu(String ghiChu, Integer trangThaiDon) {
+        return extract(ghiChu)
+                .map(dto -> TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN.equalsIgnoreCase(dto.getTrangThaiQuyetToan())
+                        && !laQuyetToanGiaKhongDong(dto, trangThaiDon))
+                .orElse(false);
+    }
+
+    /**
+     * Giữ lại các thông tin nền từ lần quét đơn trước (trợ giá sàn, giảm giá shop, tổng khách trả, tiền hàng niêm yết)
+     * khi bản đối soát tài chính mới không mang theo payload đơn hàng gốc.
+     */
+    public static TaiChinhDonSanDto mergeGiuMetadataCu(TaiChinhDonSanDto cu, TaiChinhDonSanDto moi) {
+        if (moi == null) {
+            return cu;
+        }
+        if (cu == null) {
+            return moi;
+        }
+        if ((moi.getKenh() == null || moi.getKenh().isBlank()) && cu.getKenh() != null) {
+            moi.setKenh(cu.getKenh());
+        }
+        if ((moi.getTienHangNiemYet() == null || moi.getTienHangNiemYet().compareTo(BigDecimal.ZERO) <= 0)
+                && cu.getTienHangNiemYet() != null && cu.getTienHangNiemYet().compareTo(BigDecimal.ZERO) > 0) {
+            moi.setTienHangNiemYet(cu.getTienHangNiemYet());
+        }
+        if (moi.getGiamGiaShop() == null && cu.getGiamGiaShop() != null) {
+            moi.setGiamGiaShop(cu.getGiamGiaShop());
+        }
+        if (moi.getTroGiaSan() == null && cu.getTroGiaSan() != null) {
+            moi.setTroGiaSan(cu.getTroGiaSan());
+        }
+        if (moi.getPhiVanChuyenNguoiMua() == null && cu.getPhiVanChuyenNguoiMua() != null) {
+            moi.setPhiVanChuyenNguoiMua(cu.getPhiVanChuyenNguoiMua());
+        }
+        if (moi.getTroGiaVanChuyenSan() == null && cu.getTroGiaVanChuyenSan() != null) {
+            moi.setTroGiaVanChuyenSan(cu.getTroGiaVanChuyenSan());
+        }
+        if (moi.getTongKhachTra() == null && cu.getTongKhachTra() != null) {
+            moi.setTongKhachTra(cu.getTongKhachTra());
+        }
+        return moi;
+    }
+
+    private static boolean isNullOrZero(BigDecimal val) {
+        return val == null || val.compareTo(BigDecimal.ZERO) == 0;
     }
 
     public static String stripFromNote(String ghiChu) {

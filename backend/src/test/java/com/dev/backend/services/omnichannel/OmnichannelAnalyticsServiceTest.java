@@ -242,5 +242,18 @@ class OmnichannelAnalyticsServiceTest {
         assertTrue(sqlCaptor.getValue().contains("UPPER(kb.ma_kenh) IN (:channelCodes)"));
         assertEquals(List.of("SHOPEE", "SHOPEE_OFFICIAL"), paramsCaptor.getValue().getValue("channelCodes"));
     }
+
+    @Test
+    void itemDto_serializeJsonGiuDungTenTruongRPos() throws Exception {
+        var item = com.dev.backend.dto.omnichannel.OmnichannelSyncRecommendationDto.ItemDto.builder()
+                .maSku("SKU-1")
+                .rPos(0.55d)
+                .build();
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var node = mapper.readTree(mapper.writeValueAsString(item));
+        assertTrue(node.has("rPos"));
+        assertEquals(0.55d, node.get("rPos").asDouble(), 1e-6);
+        assertFalse(node.has("rpos"));
+    }
 }
 

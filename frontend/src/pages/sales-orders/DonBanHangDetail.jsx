@@ -120,7 +120,11 @@ function ChiTietDonBanHang({ id }) {
     setDangLamMoiTaiChinh(true);
     try {
       const res = await donBanHangService.lamMoiTaiChinhSan(id);
-      toast.success(res?.message || t("Đã cập nhật dữ liệu đối soát từ sàn."));
+      if (res?.data?.trangThaiQuyetToan === "DA_QUYET_TOAN") {
+        toast.success(res?.message || t("Đã cập nhật dữ liệu đối soát từ sàn."));
+      } else {
+        toast.info(res?.message || t("Đơn hàng chưa được sàn quyết toán."));
+      }
       q.reload();
     } catch (err) {
       toast.error(getApiErrorMessage(err, t("Không thể cập nhật dữ liệu đối soát từ sàn.")));

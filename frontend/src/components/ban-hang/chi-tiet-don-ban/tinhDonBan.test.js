@@ -515,4 +515,8 @@ test("hienThiThucNhanDon: đơn sàn chưa quyết toán hiện gạch ngang, đ
     hienThiThucNhanDon(don({ ...shopify, trangThai: 5, tongCong: 51200, trangThaiQuyetToanSan: "DA_QUYET_TOAN" }), fmt),
     "51.200 ₫",
   );
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 1, tongCong: 86904, trangThaiQuyetToanSan: "UOC_TINH_SAN" }), fmt),
+    "—",
+  );
 });
