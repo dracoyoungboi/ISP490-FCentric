@@ -22,6 +22,7 @@ import { khoService, getMineKhoList } from "@/services/khoService";
 import { baoCaoSanPhamService } from "@/services/baoCaoSanPhamService";
 import { MAU2 } from "@/pages/dashboard/admin/tong-quan-moi/mau";
 import GiaiThich from "@/pages/dashboard/admin/tong-quan-moi/GiaiThich";
+import NutGiaiThich, { ChuKemNut } from "@/components/shared/NutGiaiThich";
 import NutXuatExcel from "@/components/shared/NutXuatExcel";
 import useCoQuyenXuatBaoCao from "@/hooks/useCoQuyenXuatBaoCao";
 import { cn } from "@/lib/utils";
@@ -319,7 +320,14 @@ function ChiTietMoRong({ p, bc }) {
         <MaTran p={p} />
       </div>
       <div className="min-w-0">
-        <h3 className="mb-2.5 text-xs font-semibold text-bo-muted">{t("Theo kênh bán")}</h3>
+        <h3 className="mb-2.5 text-xs font-semibold text-bo-muted">
+          <ChuKemNut chu={t("Theo kênh bán")}>
+            <NutGiaiThich label={t("Cách tính tỷ lệ theo kênh")} tieuDe={t("Theo kênh bán")} className="-my-1 size-6">
+              <p>{t("Phần trăm là tỷ lệ số lượng bán của từng kênh trong số bán của sản phẩm, đã trừ hàng trả về của kênh đó.")}</p>
+              <p className="mt-1.5 text-bo-muted">{t("Rê chuột vào tên kênh để xem số bán và doanh thu gồm thuế GTGT, sau giảm giá, không gồm phí giao. Đơn sàn tính theo tiền sàn trả về.")}</p>
+            </NutGiaiThich>
+          </ChuKemNut>
+        </h3>
         <TyTrongKenh ds={p.theoKenh ?? []} />
         <p className="mt-4 text-xs text-bo-muted">
           {N(p.soDon) ? t("{{soDon}} đơn · ", { soDon: formatNumber(p.soDon), count: N(p.soDon) }) : ""}
@@ -339,13 +347,88 @@ function ChiTietMoRong({ p, bc }) {
   );
 }
 
-function SummaryItem({ label, value, valueClass = "text-bo-foreground" }) {
+/** them: chữ phụ / nút "i" đứng ngay sau số (cùng một khối, để trên điện thoại vẫn dồn về bên phải). */
+function SummaryItem({ label, value, valueClass = "text-bo-foreground", them }) {
   return (
-    <div className="flex items-baseline gap-2 max-md:justify-between">
+    <div className="flex items-center gap-2 max-md:justify-between">
       <span className="text-[10px] font-bold uppercase tracking-wide text-bo-muted">{label}:</span>
-      <span className={cn("text-sm font-bold tabular-nums", valueClass)}>{value}</span>
+      <span className="inline-flex items-center gap-2">
+        <span className={cn("text-sm font-bold tabular-nums", valueClass)}>{value}</span>
+        {them}
+      </span>
     </div>
   );
+}
+
+/** Bảng số nhỏ trong hộp giải thích: mỗi dòng [nhãn, số, là dòng kết quả]. */
+function BangSo({ dong }) {
+  return (
+    <div className="mt-2.5 rounded-lg bg-bo-surface-subtle px-3 py-2 tabular-nums">
+      {dong.map(([nhan, so, ketQua]) => (
+        <div key={nhan} className={cn("flex justify-between gap-4 py-0.5", ketQua && "mt-1 border-t border-bo-border pt-1.5 font-semibold")}>
+          <span className={ketQua ? undefined : "text-bo-muted"}>{nhan}</span>
+          <span className="whitespace-nowrap text-right">{so}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Nút "i" ở đầu cột Đã bán, Doanh thu, Lợi nhuận gộp và ở dòng tổng (Doanh thu, Hoàn). Số trong hộp là số của các dòng
+ * đang xem (tab, tìm kiếm), cùng số với dòng tổng. Doanh thu gồm thuế GTGT, không gồm phí giao (máy chủ chia
+ * tổng cộng đơn − phí giao theo tiền dòng); máy chủ không trả số phí giao nên hộp không ghi số phí cụ thể.
+ */
+function giaiThichCot({ tong, tongDoanhThuKy, coGiaVon }) {
+  const nut = "-my-1 size-6";
+  const amis = <p className="mt-1.5 text-bo-muted">{t("Sổ kế toán trên AMIS ghi doanh thu chưa thuế; số chưa thuế xem ở màn Xuất dữ liệu kế toán.")}</p>;
+  return {
+    sl: (
+      <NutGiaiThich label={t("Cách tính Đã bán")} tieuDe={t("Đã bán")} className={nut}>
+        <p>{t("Số cái đã giao trong kỳ (đơn đã xuất đủ hàng, tính theo ngày giao), đã trừ hàng khách trả tại quầy và đơn sàn bị hoàn về trong kỳ.")}</p>
+        <BangSo dong={[
+          [t("Đã giao trong kỳ"), formatNumber(tong.soLuong + tong.soLuongHoan)],
+          [t("Trả về trong kỳ (cột Hoàn)"), `− ${formatNumber(tong.soLuongHoan)}`],
+          [t("Đã bán"), formatNumber(tong.soLuong), true],
+        ]} />
+        <p className="mt-2.5 text-bo-muted">{t("Hàng trả về trừ vào ngày trả, nên kỳ chỉ có hàng trả (hàng bán ở kỳ trước) thì số bán có thể âm.")}</p>
+      </NutGiaiThich>
+    ),
+    dt: (
+      <NutGiaiThich label={t("Cách tính Doanh thu")} tieuDe={t("Doanh thu")} className={nut}>
+        <p>{t("Tiền hàng khách trả cho sản phẩm sau giảm giá, gồm thuế GTGT, không gồm phí giao. Đơn sàn tính theo tiền sàn trả về (đã trừ phí sàn). Hàng khách trả trừ đúng số tiền đã hoàn, vào ngày trả.")}</p>
+        {coGiaVon ? <p className="mt-1.5 text-bo-muted">{t("Tính gồm thuế vì giá vốn cũng là giá mua gồm thuế, nên lợi nhuận gộp và biên đúng.")}</p> : null}
+        {amis}
+        {tongDoanhThuKy > 0 ? (
+          <p className="mt-1.5">{t("Dòng nhỏ “… doanh thu” là phần của sản phẩm trong tổng doanh thu các sản phẩm ({{tong}}), cộng lại đủ 100%.", { tong: formatCurrency(tongDoanhThuKy) })}</p>
+        ) : null}
+      </NutGiaiThich>
+    ),
+    ln: coGiaVon ? (
+      <NutGiaiThich label={t("Cách tính Lợi nhuận gộp")} tieuDe={t("Lợi nhuận gộp")} className={nut}>
+        <p>{t("Doanh thu trừ giá vốn hàng đã xuất. Hàng khách trả loại Đạt quay lại kho nên trừ giá vốn; hàng Lỗi vẫn giữ giá vốn (tổn thất).")}</p>
+        <BangSo dong={[
+          [t("Doanh thu"), formatCurrency(tong.doanhThu)],
+          [t("Giá vốn"), `− ${formatCurrency(tong.doanhThu - tong.loiNhuan)}`],
+          [t("Lợi nhuận gộp"), formatCurrency(tong.loiNhuan), true],
+        ]} />
+        <p className="mt-2.5">{t("Biên = Lợi nhuận gộp ÷ Doanh thu. Doanh thu và giá vốn đều gồm thuế nên hai bên cùng một cách tính, biên không bị kéo thấp.")}</p>
+      </NutGiaiThich>
+    ) : null,
+    tongDt: (
+      <NutGiaiThich label={t("Vì sao khác Báo cáo doanh thu")} tieuDe={t("Vì sao thấp hơn Báo cáo doanh thu")} className={nut}>
+        <p>{t("Doanh thu ở đây chỉ là tiền hàng, gồm thuế GTGT. Phí giao khách trả không thuộc sản phẩm nào nên không chia vào sản phẩm.")}</p>
+        <p className="mt-1.5">{t("Doanh thu các sản phẩm cộng phí giao của các đơn trong kỳ bằng Doanh thu ở Báo cáo doanh thu và Tổng quan, nên số ở đây thấp hơn đúng bằng phí giao.")}</p>
+        {amis}
+        <p className="mt-2.5 text-bo-muted">{t("So cùng kỳ, cùng kho, cùng kênh, ở tab Tất cả và không tìm kiếm. Hàng khách trả tại quầy không hoàn phí giao.")}</p>
+      </NutGiaiThich>
+    ),
+    hoan: (
+      <NutGiaiThich label={t("Cách tính Hoàn")} tieuDe={t("Hoàn")} className={nut}>
+        <p>{t("Số cái khách trả tại quầy (theo ngày lập phiếu trả, tính cho cửa hàng bán) và đơn sàn bị hoàn về (theo ngày hàng hoàn nhập kho) trong kỳ. Số này đã trừ khỏi Đã bán, Doanh thu và giá vốn.")}</p>
+      </NutGiaiThich>
+    ),
+  };
 }
 const Vach = () => <span className="h-4 w-px bg-bo-border max-md:hidden" aria-hidden="true" />;
 
@@ -496,6 +579,11 @@ export default function BaoCaoSanPham() {
   // Nhân viên bán hàng: máy chủ không gửi giá vốn / lợi nhuận (coGiaVon = false) nên bỏ cột Lợi nhuận gộp (FO-090)
   const coGiaVon = bc?.coGiaVon !== false;
   const cot = coGiaVon ? [["sl", t("Đã bán")], ["dt", t("Doanh thu")], ["ln", t("Lợi nhuận gộp")]] : [["sl", t("Đã bán")], ["dt", t("Doanh thu")]];
+  const gt = giaiThichCot({
+    tong: { soLuong: cong("soLuong"), soLuongHoan: cong("soLuongHoan"), doanhThu: cong("doanhThu"), loiNhuan: cong("loiNhuan") },
+    tongDoanhThuKy: N(bc?.tong?.doanhThu),
+    coGiaVon,
+  });
   const capNhat = { thoiDiem: kq.luc, dangTai: kq.loading, loi: kq.loi, taiLai: () => setLan((n) => n + 1) };
 
   return (
@@ -539,7 +627,8 @@ export default function BaoCaoSanPham() {
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 max-md:grid max-md:gap-y-1">
                 <SummaryItem label={t("Đã bán")} value={formatNumber(cong("soLuong"))} />
                 <Vach />
-                <SummaryItem label={t("Doanh thu")} value={formatCurrency(cong("doanhThu"))} valueClass="text-bo-success" />
+                <SummaryItem label={t("Doanh thu")} value={formatCurrency(cong("doanhThu"))} valueClass="text-bo-success"
+                  them={<><span className="text-xs text-bo-muted">{t("gồm thuế GTGT")}</span>{gt.tongDt}</>} />
                 <Vach />
                 {coGiaVon ? (
                   <>
@@ -547,7 +636,7 @@ export default function BaoCaoSanPham() {
                     <Vach />
                   </>
                 ) : null}
-                <SummaryItem label={t("Hoàn")} value={formatNumber(cong("soLuongHoan"))} valueClass={cong("soLuongHoan") ? "text-bo-danger" : "text-bo-foreground"} />
+                <SummaryItem label={t("Hoàn")} value={formatNumber(cong("soLuongHoan"))} valueClass={cong("soLuongHoan") ? "text-bo-danger" : "text-bo-foreground"} them={gt.hoan} />
                 <Vach />
                 <SummaryItem label={t("Kỳ")} value={t("{{tuNgay}} – {{denNgay}}, so với {{tuNgayTruoc}} – {{denNgayTruoc}}", { tuNgay: ngayVN(bc.tuNgay), denNgay: ngayVN(bc.denNgay), tuNgayTruoc: ngayVN(bc.tuNgayTruoc), denNgayTruoc: ngayVN(bc.denNgayTruoc) })} />
               </div>
@@ -618,10 +707,13 @@ export default function BaoCaoSanPham() {
                   <th scope="col" className={cn(TH, "text-left")}>{t("Sản phẩm")}</th>
                   {cot.map(([k, tt]) => (
                     <th key={k} scope="col" className={cn(TH, "text-right")} aria-sort={theo === k ? "descending" : "none"}>
-                      <button type="button" onClick={() => setTheo(k)} title={t("Xếp theo {{cot}}", { cot: tt.toLowerCase() })}
-                        className={cn("inline-flex cursor-pointer items-center gap-1 uppercase tracking-wide hover:text-bo-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bo-primary/30", theo === k && "text-bo-foreground")}>
-                        {theo === k ? <span aria-hidden="true">↓</span> : null}{tt}
-                      </button>
+                      <span className="inline-flex items-center justify-end gap-0.5">
+                        <button type="button" onClick={() => setTheo(k)} title={t("Xếp theo {{cot}}", { cot: tt.toLowerCase() })}
+                          className={cn("inline-flex cursor-pointer items-center gap-1 uppercase tracking-wide hover:text-bo-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bo-primary/30", theo === k && "text-bo-foreground")}>
+                          {theo === k ? <span aria-hidden="true">↓</span> : null}{tt}
+                        </button>
+                        {gt[k]}
+                      </span>
                     </th>
                   ))}
                   <th scope="col" className={cn(TH, "text-left")}>{t("Theo ngày")}</th>
@@ -685,7 +777,7 @@ export default function BaoCaoSanPham() {
               </tbody>
             </table>
             <p className="border-t border-[#eef1f5] px-5 py-3 text-xs text-bo-muted max-md:px-4">
-              {t("Tính theo ngày giao hàng, đơn đã xuất đủ hàng; hàng khách trả tại quầy và đơn sàn bị hoàn trừ vào ngày trả về, nên số của kỳ đã qua không đổi. Doanh thu đã trừ giảm giá, không gồm thuế GTGT và phí vận chuyển, khớp Báo cáo doanh thu và Tổng quan. Khả dụng là số hiện tại, đã trừ hàng đang giữ cho đơn chưa xuất và phiếu chuyển kho.")}
+              {t("Tính theo ngày giao hàng, đơn đã xuất đủ hàng; hàng khách trả tại quầy và đơn sàn bị hoàn trừ vào ngày trả về, nên số của kỳ đã qua không đổi. Doanh thu là tiền hàng sau giảm giá, gồm thuế GTGT, không gồm phí giao; cộng thêm phí giao thì bằng Doanh thu ở Báo cáo doanh thu và Tổng quan. Khả dụng là số hiện tại, đã trừ hàng đang giữ cho đơn chưa xuất và phiếu chuyển kho.")}
             </p>
           </>
         )}
