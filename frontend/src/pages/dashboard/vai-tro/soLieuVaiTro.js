@@ -4,7 +4,7 @@
 // Quy tắc đường dẫn: một số mở đúng một danh sách và đúng tab (?trangThai=) của hệ thống, để số trên Tổng quan
 // bằng số dòng trên trang. Trang chỉ xem một kho (Đơn chờ nhặt hàng, Phiếu nhặt hàng, Chuyển kho nội bộ…) tự lọc theo
 // kho làm việc; trang có tham số kho (Yêu cầu nhập hàng, Đơn mua hàng, Báo cáo tồn kho) được truyền ?kho=.
-import { bienDong, docNgay, formatSo, formatTienNgan, gioPhut, tachTien } from "../admin/tong-quan/tongQuanFormat.js";
+import { bienDong, docNgay, formatSo, formatTien, formatTienNgan, gioPhut, tachTien } from "../admin/tong-quan/tongQuanFormat.js";
 import { duongDanKemThamSo } from "../../../utils/thamSoDuongDan.js";
 import { t } from "../../../i18n/t.js";
 
@@ -120,6 +120,24 @@ export function vachTron(max) {
   const bac = 10 ** Math.floor(Math.log10(tho));
   const buoc = bac * [1, 2, 2.5, 5, 10].find((b) => b * bac >= tho);
   return [0, buoc, buoc * 2, buoc * 3, buoc * 4];
+}
+
+/**
+ * Vạch trục Y khi số có thể âm (doanh thu đã trừ hàng trả): min ≥ 0 thì như vachTron; có số âm thì bước tròn phủ từ
+ * dưới min đến trên max, luôn có vạch 0.
+ */
+export function vachTronAm(min, max) {
+  if (!(min < 0)) return vachTron(max);
+  const tren = Math.max(max, 0);
+  const tho = Math.max(tren - min, 4) / 4;
+  const bac = 10 ** Math.floor(Math.log10(tho));
+  const buoc = bac * [1, 2, 2.5, 5, 10].find((b) => b * bac >= tho);
+  const ds = [];
+  for (let v = Math.floor(min / buoc) * buoc; v < tren + buoc; v += buoc) {
+    ds.push(v);
+    if (v >= tren) break;
+  }
+  return ds;
 }
 
 /** Phần trăm làm tròn; null khi mẫu bằng 0. */
@@ -615,12 +633,18 @@ export function duongDanYeuCauNhap(d, khoTongId) {
 
 /* ============================== Nhân viên bán hàng ============================== */
 
+/**
+ * Doanh thu hôm nay gồm thuế GTGT và phí giao, đã trừ hàng khách trả và đơn hoàn trong ngày (cùng luật Báo cáo doanh
+ * thu), nên có thể âm. daTruHangTra > 0 thì thêm dòng phụ "đã trừ hàng trả …". Trung bình mỗi đơn không trừ hàng trả.
+ * `giaiThich`: { label, tieuDe, doan[], ghiChu } cho nút "i" (khung.jsx vẽ bằng NutGiaiThich).
+ */
 export function theSoBanHang(cs, thoiDiem) {
   if (!cs) return [];
   const dt = soTien(cs.doanhThu.homNay);
   const tb = cs.trungBinhDon;
   const tbTien = tb.homNay == null ? null : soTien(tb.homNay);
   const don = cs.donCuaToi;
+  const daTru = Number(cs.daTruHangTra) || 0;
   return [
     {
       key: "doanhThu",
@@ -629,6 +653,32 @@ export function theSoBanHang(cs, thoiDiem) {
       donVi: dt.donVi,
       bd: bdSoVoi(cs.doanhThu.homNay, cs.doanhThu.cungGioTruoc, t("so với cùng giờ tuần trước")),
       phu: t("{{soChungTu}} đơn đã giao", { soChungTu: formatSo(cs.doanhThu.soChungTu), count: cs.doanhThu.soChungTu }),
+      phu2: daTru > 0
+        ? {
+            chu: t("đã trừ hàng trả {{tien}}", { tien: formatTien(daTru) }),
+            giaiThich: {
+              label: t("Giải thích: Đã trừ hàng trả"),
+              tieuDe: t("Đã trừ hàng trả"),
+              doan: [
+                t("Tiền đã hoàn cho khách trả hàng hôm nay (gồm thuế), cộng đơn sàn bị hoàn hôm nay. Hàng trả trừ vào ngày trả, dù đơn bán từ ngày nào."),
+                t("Hôm nay: bán {{ban}} − trả {{tra}} = {{con}}.", {
+                  ban: formatTien(Number(cs.doanhThu.homNay) + daTru),
+                  tra: formatTien(daTru),
+                  con: formatTien(cs.doanhThu.homNay),
+                }),
+              ],
+            },
+          }
+        : null,
+      giaiThich: {
+        label: t("Giải thích: Doanh thu hôm nay"),
+        tieuDe: t("Doanh thu hôm nay"),
+        doan: [
+          t("Tổng tiền các đơn đã giao hôm nay, gồm thuế GTGT và phí giao, trừ hàng khách trả và đơn hoàn trong ngày. Cùng số với Báo cáo doanh thu lọc hôm nay."),
+          t("Tính gồm thuế vì giá vốn hàng cũng gồm thuế, nên lãi gộp đúng. Sổ kế toán trên AMIS ghi doanh thu chưa thuế."),
+        ],
+        ghiChu: t("Đơn sàn TMĐT tính theo số tiền sàn trả về cho cửa hàng."),
+      },
       xuHuong: duongXuHuong(cs.doanhThu.bayNgay, thoiDiem, formatTienNgan),
       to: null,
     },
@@ -650,6 +700,14 @@ export function theSoBanHang(cs, thoiDiem) {
       donVi: tbTien ? tbTien.donVi : "",
       bd: tb.homNay == null ? null : bdSoVoi(tb.homNay, tb.bayNgayTruoc, t("so với 7 ngày trước")),
       phu: tb.homNay == null ? t("Chưa có đơn giao hôm nay") : null,
+      giaiThich: {
+        label: t("Giải thích: Trung bình mỗi đơn"),
+        tieuDe: t("Trung bình mỗi đơn"),
+        doan: [
+          t("Tiền bán của các đơn đã giao (gồm thuế, phí giao) chia cho số đơn. Không trừ hàng trả, để số luôn phản ánh giá trị một lần mua."),
+          t("So với trung bình của 7 ngày trước hôm nay."),
+        ],
+      },
       xuHuong: duongXuHuong(tb.bayNgay, thoiDiem, formatTienNgan),
       to: null,
     },
@@ -701,8 +759,9 @@ export function diemTheoGio(tg, thoiDiem, cungGioTruoc = null) {
     const dauGio = cong(truoc, tg.gioHienTai);
     const cuoiGio = cong(truoc, tg.gioHienTai + 1);
     const noiSuy = dauGio + ((truoc[tg.gioHienTai] || 0) * phut) / 60;
-    // Số của máy chủ luôn nằm giữa đầu giờ và cuối giờ; kẹp lại để đường tuần trước không bao giờ đi xuống
-    const diem = { gio: x, truoc: cungGioTruoc == null ? noiSuy : Math.min(cuoiGio, Math.max(dauGio, cungGioTruoc)), nay: cong(nay, tg.gioHienTai + 1), bayGio: true };
+    // Số của máy chủ luôn nằm giữa đầu giờ và cuối giờ; kẹp lại cho khỏi lệch khỏi đoạn đó (giờ có hàng trả thì cuối
+    // giờ nhỏ hơn đầu giờ, đường đi xuống)
+    const diem = { gio: x, truoc: cungGioTruoc == null ? noiSuy : kep(cungGioTruoc, dauGio, cuoiGio), nay: cong(nay, tg.gioHienTai + 1), bayGio: true };
     const viTri = ds.findIndex((d) => d.gio > x);
     ds.splice(viTri < 0 ? ds.length : viTri, 0, diem);
   } else {
@@ -710,7 +769,7 @@ export function diemTheoGio(tg, thoiDiem, cungGioTruoc = null) {
     const d = ds.find((x) => x.gio === tg.gioHienTai);
     if (d) {
       d.nay = cong(nay, tg.gioHienTai + 1);
-      if (cungGioTruoc != null) d.truoc = Math.min(cong(truoc, tg.gioHienTai + 1), Math.max(d.truoc, cungGioTruoc));
+      if (cungGioTruoc != null) d.truoc = kep(cungGioTruoc, d.truoc, cong(truoc, tg.gioHienTai + 1));
       d.bayGio = true;
     }
   }
@@ -725,6 +784,9 @@ export function diemTheoGio(tg, thoiDiem, cungGioTruoc = null) {
     truocCaNgay: cong(truoc, 24),
   };
 }
+
+/** Kẹp v vào đoạn giữa a và b (a có thể lớn hơn b). */
+const kep = (v, a, b) => Math.min(Math.max(a, b), Math.max(Math.min(a, b), v));
 
 /** Vạch trục giờ: mỗi `buoc` giờ từ đầu đến cuối trục (hai đầu đã rơi vào vạch). */
 export function vachGio(dau, cuoi, buoc = 2) {
