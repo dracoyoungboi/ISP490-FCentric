@@ -3,6 +3,7 @@ package com.dev.backend.services.impl.multitable;
 import com.dev.backend.dto.response.TongQuanVaiTroResponse.TraTonBienThe;
 import com.dev.backend.dto.response.TongQuanVaiTroResponse.TraTonSanPham;
 import com.dev.backend.repository.TongQuanAdminRepository;
+import com.dev.backend.repository.TongQuanQuanTriRepository;
 import com.dev.backend.repository.TongQuanVaiTroRepository;
 import com.dev.backend.repository.TongQuanVaiTroRepository.BienTheTim;
 import com.dev.backend.repository.TongQuanVaiTroRepository.SanPhamTim;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.when;
 class TongQuanTraTonBanDuocTest {
 
     @Mock private TongQuanAdminRepository admin;
+    @Mock private TongQuanQuanTriRepository quanTri;
     @Mock private TongQuanVaiTroRepository repo;
     @Mock private KhaDungChuyenKhoService khaDungChuyenKhoService;
     @Mock private BanDuocTaiQuayService banDuocTaiQuayService;
@@ -36,7 +38,7 @@ class TongQuanTraTonBanDuocTest {
 
     @Test
     void taiKho_maDangBiGiu_dungSoBanDuoc_maKhacGiuSoSql() {
-        TongQuanVaiTroServiceImpl service = new TongQuanVaiTroServiceImpl(admin, repo, khaDungChuyenKhoService,
+        TongQuanVaiTroServiceImpl service = new TongQuanVaiTroServiceImpl(admin, quanTri, repo, khaDungChuyenKhoService,
                 banDuocTaiQuayService, jwtService);
         when(repo.timSanPham(anyString(), eq("áo"), anyInt())).thenReturn(List.of(new SanPhamTim(59, "SP59", "Áo")));
         when(repo.tonBienThe(1, List.of(59))).thenReturn(List.of(
