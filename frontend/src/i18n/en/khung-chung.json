@@ -330,7 +330,7 @@
   "Tên khách hàng tối đa 200 ký tự": "Customer name can be at most 200 characters",
   "Mã khách hàng tối đa 50 ký tự": "Customer code can be at most 50 characters",
   "Email tối đa 100 ký tự": "Email can be at most 100 characters",
-  "Email chưa đúng, VD: ten@congty.vn": "Invalid email, e.g. name@company.com",
+  "Email chưa đúng, VD: nguyenvana@gmail.com": "Invalid email, e.g. jane.doe@gmail.com",
   "Địa chỉ tối đa 500 ký tự": "Address can be at most 500 characters",
   "Email này đã thuộc khách hàng {{ai}}": "This email already belongs to customer {{ai}}",
   "Số này đã thuộc khách hàng {{ai}}": "This number already belongs to customer {{ai}}",
