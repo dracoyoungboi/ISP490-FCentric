@@ -516,6 +516,7 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         String soDienThoai = normalizePhone(request.getSoDienThoai());
         if (soDienThoai != null) {
             validatePhone(soDienThoai);
+            chanSoDienThoaiCuaNguoiKhac(soDienThoai, nguoiDung);
             nguoiDung.setSoDienThoai(soDienThoai);
         }
         nguoiDung = nguoiDungRepository.save(nguoiDung);
@@ -654,15 +655,7 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         // cho phép xóa số điện thoại: rỗng -> null (giống createInternalUserByAdmin)
         String soDienThoai = normalizePhone(request.getSoDienThoai());
         validatePhone(soDienThoai);
-        // Số điện thoại cũng dùng để đăng nhập: không cho trùng với tài khoản khác (giống lúc tạo người dùng)
-        if (soDienThoai != null && !soDienThoai.equals(nguoiDung.getSoDienThoai())) {
-            Integer toiId = nguoiDung.getId();
-            boolean trung = nguoiDungRepository.findAllBySoDienThoai(soDienThoai).stream()
-                    .anyMatch(khac -> !khac.getId().equals(toiId));
-            if (trung) {
-                throw new CommonException(ThongDiep.of("heThong.soDienThoaiDaDuocDung"));
-            }
-        }
+        chanSoDienThoaiCuaNguoiKhac(soDienThoai, nguoiDung);
         nguoiDung.setSoDienThoai(soDienThoai);
 
         nguoiDung = nguoiDungRepository.save(nguoiDung); // ngayCapNhat tự cập nhật (@Generated UPDATE)
@@ -937,6 +930,23 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
      * SĐT không UNIQUE: trùng nhiều tài khoản thì coi như không tìm thấy (trước đây
      * truy vấn OR ném lỗi 500).
      */
+    /**
+     * Số điện thoại cũng dùng để đăng nhập và nhận mã quên mật khẩu: một số chỉ thuộc một tài khoản.
+     * Hai tài khoản cùng số thì resolveAccount không chọn được ai, cả hai mất đăng nhập bằng SĐT.
+     * Giữ nguyên số đang có thì không kiểm (tài khoản cũ đã lỡ trùng vẫn lưu được phần khác của hồ sơ).
+     */
+    private void chanSoDienThoaiCuaNguoiKhac(String soDienThoai, NguoiDung nguoiDung) {
+        if (soDienThoai == null || soDienThoai.equals(nguoiDung.getSoDienThoai())) {
+            return;
+        }
+        Integer toiId = nguoiDung.getId();
+        boolean trung = nguoiDungRepository.findAllBySoDienThoai(soDienThoai).stream()
+                .anyMatch(khac -> !khac.getId().equals(toiId));
+        if (trung) {
+            throw new CommonException(ThongDiep.of("heThong.soDienThoaiDaDuocDung"));
+        }
+    }
+
     Optional<NguoiDung> resolveAccount(String rawIdentifier) {
         if (rawIdentifier == null || rawIdentifier.isBlank())
             return Optional.empty();
