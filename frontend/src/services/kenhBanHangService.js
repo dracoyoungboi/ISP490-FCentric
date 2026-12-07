@@ -260,6 +260,8 @@ const realApi = {
   /** Đợt gần nhất của kênh; null nếu chưa có đợt nào từ khi máy chủ khởi động. */
   layDongBoNgay: (maKenh) => apiClient.get(`${BASE}/${ma(maKenh)}/dong-bo-ngay`).then(data),
   dungDongBoNgay: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/dong-bo-ngay/dung`).then(data),
+  dongBoTatCaKenh: () => apiClient.post(`${BASE}/dong-bo-tat-ca`).then(data),
+  layTrangThaiDongBoTatCa: () => apiClient.get(`${BASE}/dong-bo-ngay/tat-ca`).then(data),
 };
 
 // ── Dữ liệu mẫu: dựng lại đúng hình dạng API thật từ kenhBanHangMock / kenhSanMock ──
@@ -607,6 +609,48 @@ const mockApi = {
     const hienTai = mockChupDongBo(maKenh);
     if (hienTai?.trangThai === "dang_chay" && hienTai.giaiDoan !== "lay_don") mockPhienDongBo[maMau(maKenh)].dungLuc = Date.now();
     return mockChupDongBo(maKenh);
+  },
+  async dongBoTatCaKenh() {
+    const ds = await mockApi.getDanhSachKetNoi();
+    const phienTheoKenh = {};
+    for (const k of ds) {
+      const maKenh = String(k?.maKenh ?? "").toUpperCase();
+      if (!maKenh) continue;
+      phienTheoKenh[maKenh] = await mockApi.batDauDongBoNgay(maKenh);
+    }
+    const keys = Object.keys(phienTheoKenh);
+    return {
+      dangChay: keys.length > 0,
+      tongKenh: keys.length,
+      kenhDangChay: keys.length,
+      kenhXong: 0,
+      kenhLoi: 0,
+      kenhBoQuaTamNgung: [],
+      phienTheoKenh,
+    };
+  },
+  async layTrangThaiDongBoTatCa() {
+    const phienTheoKenh = {};
+    let kenhDangChay = 0;
+    let kenhXong = 0;
+    let kenhLoi = 0;
+    for (const maKenh of Object.keys(mockPhienDongBo)) {
+      const chup = mockChupDongBo(maKenh);
+      if (!chup) continue;
+      phienTheoKenh[maKenh] = chup;
+      if (chup.trangThai === "dang_chay") kenhDangChay++;
+      else if (chup.trangThai === "loi") kenhLoi++;
+      else kenhXong++;
+    }
+    return {
+      dangChay: kenhDangChay > 0,
+      tongKenh: Object.keys(phienTheoKenh).length,
+      kenhDangChay,
+      kenhXong,
+      kenhLoi,
+      kenhBoQuaTamNgung: [],
+      phienTheoKenh,
+    };
   },
 };
 

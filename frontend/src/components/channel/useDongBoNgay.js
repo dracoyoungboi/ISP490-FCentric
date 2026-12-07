@@ -4,7 +4,7 @@ import { kenhBanHangService } from "@/services/kenhBanHangService";
 import { getApiErrorCode, getApiErrorMessage } from "@/utils/apiError";
 import { getCurrentUserId } from "@/utils/roles";
 import { DB_TRANG_THAI, dangChayDongBo, uocTinhConLaiMs } from "./tienDoDongBo";
-import { docBoNho, ghiBoNho, ngheBoNho, trangThaiDau } from "./boNhoDongBo";
+import { docBoNho, ghiBoNho, maBoNhoKenh, ngheBoNho, trangThaiDau } from "./boNhoDongBo";
 import { t } from "@/i18n";
 
 const CHU_KY_HOI_MS = 1000;
@@ -31,7 +31,7 @@ const MA_LOI_MAT_KET_NOI = new Set(["UY_QUYEN_HET_HAN", "KENH_CHUA_KET_NOI"]);
  */
 export default function useDongBoNgay(maKenh, { enabled = true, onXong, onMatKetNoi } = {}) {
   // Bộ nhớ theo kênh và người đăng nhập: đăng xuất rồi người khác vào cùng tab không thấy đợt của người trước
-  const maBoNho = useMemo(() => `${maKenh}@${getCurrentUserId() ?? ""}`, [maKenh]);
+  const maBoNho = useMemo(() => maBoNhoKenh(maKenh, getCurrentUserId()), [maKenh]);
   // Đọc bộ nhớ một lần lúc mở trang (useState chỉ dùng giá trị đầu)
   const [dau] = useState(() => trangThaiDau(docBoNho(maBoNho)));
   const [phien, setPhien] = useState(dau.phien);

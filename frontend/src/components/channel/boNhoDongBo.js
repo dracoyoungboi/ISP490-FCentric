@@ -16,6 +16,11 @@ const nguoiNghe = new Map();
 
 const khoa = (maKenh) => String(maKenh || "").trim().toUpperCase();
 
+/** Tạo khóa bộ nhớ thống nhất theo mã kênh và mã người dùng (Sidebar & trang chi tiết dùng chung). */
+export function maBoNhoKenh(maKenh, userId) {
+  return `${khoa(maKenh)}@${userId ?? ""}`;
+}
+
 export function docBoNho(maKenh) {
   return boNho.get(khoa(maKenh)) ?? RONG;
 }
