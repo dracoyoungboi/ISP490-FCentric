@@ -14,6 +14,7 @@ import com.dev.backend.services.tiktok.TikTokShopClient;
 import com.dev.backend.utils.ShopeeWaybillMetadataHelper;
 import com.dev.backend.dto.request.KenhBanHangCaiDatRequest;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
+import com.dev.backend.dto.request.TikTokPriceUpdateRequest;
 import com.dev.backend.dto.response.customize.*;
 import com.dev.backend.dto.response.entities.LienKetSanPhamDto;
 import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
@@ -86,6 +87,8 @@ import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
@@ -1746,7 +1749,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     curCache.productTitles().put(prodId, title);
                     curCache.productStatuses().put(prodId, "ACTIVATE");
                     CACHED_TIKTOK_PRODUCT_SIGNATURES.put(
-                            prodId, taoProductSignatureTikTok(title, v2CategoryId, warehouseId, mainImages, variants, anhBienTheMap));
+                            prodId, taoProductSignatureTikTok(
+                                    title, desc, v2CategoryId, warehouseId, mainImages, variants, anhBienTheMap, productAttributes));
                 }
                 if (res.getData().getSkus() != null) {
                     List<TikTokSkuDto.Inventory> initInv = (warehouseId != null && !warehouseId.isBlank())
@@ -1903,12 +1907,35 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         // Nạp trước bản đồ ảnh của từng biến thể (tránh N+1 query)
         Map<Integer, TepTin> anhBienTheMap = chuanBiBanDoAnhBienThe(variants);
 
-        // 2. Smart Content Signature Check: Phát hiện thay đổi Tiêu đề, Danh mục, Kho bán hàng, Ảnh chính và Ảnh biến thể
+        // 2. Smart Content Signature Check (lưu bền vững DB): tiêu đề, mô tả, danh mục, kho, thuộc tính & biến thể/giá/ảnh
         String v2CategoryId = xacDinhTikTokV2CategoryId(appKey, appSecret, token, cipher, title, desc, sp);
-        String productSignature = taoProductSignatureTikTok(title, v2CategoryId, warehouseId, mainImages, variants, anhBienTheMap);
-        String lastSignature = CACHED_TIKTOK_PRODUCT_SIGNATURES.get(prodId);
-        if (!chuyenKho && lastSignature != null && lastSignature.equals(productSignature)) {
-            log.info("[TIKTOK-UPDATE] Sản phẩm [{}] (ID: {}) không có thay đổi về tiêu đề, danh mục, kho bán hàng và hình ảnh. Bỏ qua gọi API PUT để tránh kích hoạt kiểm duyệt sàn và bảo vệ Quota.",
+        List<TikTokProductCreateRequest.ProductAttribute> productAttributes =
+                chuanBiProductAttributesTikTok(appKey, appSecret, token, cipher, v2CategoryId, sp);
+        String productSignature = taoProductSignatureTikTok(
+                title, desc, v2CategoryId, warehouseId, mainImages, variants, anhBienTheMap, productAttributes);
+
+        String lastSignature = null;
+        boolean coBanGhiDirty = false;
+        if (existingByBtId != null) {
+            for (BienTheSanPham bt : variants) {
+                TrangThaiDongBoSanPham rec = bt.getId() != null ? existingByBtId.get(bt.getId()) : null;
+                if (rec != null) {
+                    if (Boolean.TRUE.equals(rec.getInfoDirty())
+                            || Boolean.TRUE.equals(rec.getPriceDirty())
+                            || Boolean.TRUE.equals(rec.getImageDirty())) {
+                        coBanGhiDirty = true;
+                    }
+                    if (lastSignature == null && rec.getInfoSignature() != null && !rec.getInfoSignature().isBlank()) {
+                        lastSignature = rec.getInfoSignature().trim();
+                    }
+                }
+            }
+        }
+        if (lastSignature == null) {
+            lastSignature = CACHED_TIKTOK_PRODUCT_SIGNATURES.get(prodId);
+        }
+        if (!chuyenKho && !coBanGhiDirty && lastSignature != null && lastSignature.equals(productSignature)) {
+            log.info("[TIKTOK-UPDATE] Sản phẩm [{}] (ID: {}) không có thay đổi nội dung/giá/ảnh. Bỏ qua gọi API PUT để tránh kiểm duyệt lại và bảo vệ Quota.",
                     title, prodId);
             return false;
         }
@@ -2033,8 +2060,6 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             return false;
         }
 
-        List<TikTokProductCreateRequest.ProductAttribute> productAttributes =
-                chuanBiProductAttributesTikTok(appKey, appSecret, token, cipher, v2CategoryId, sp);
         TikTokProductCreateRequest.SizeChart sizeChart =
                 chuanBiSizeChartTikTok(sp, appKey, appSecret, token, cipher);
 
@@ -2070,7 +2095,29 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 TikTokProductCreateResponse res = getTikTokShopClient().editProduct(appKey, appSecret, token, cipher, prodId, req);
                 if (res != null && res.getCode() == 0) {
                     log.info("[TIKTOK-UPDATE] Cập nhật thành công sản phẩm [{}] (ProductId: {}) trên TikTok Shop!", title, prodId);
+                    Instant nowSig = Instant.now();
                     CACHED_TIKTOK_PRODUCT_SIGNATURES.put(prodId, productSignature);
+                    if (existingByBtId != null) {
+                        List<TrangThaiDongBoSanPham> updatedRows = new ArrayList<>();
+                        for (BienTheSanPham bt : variants) {
+                            TrangThaiDongBoSanPham rec = bt.getId() != null ? existingByBtId.get(bt.getId()) : null;
+                            if (rec != null && !Boolean.FALSE.equals(rec.getChoPhepDongBo())) {
+                                rec.setInfoSignature(productSignature);
+                                rec.setLastInfoSyncAt(nowSig);
+                                rec.setInfoDirty(false);
+                                rec.setPriceDirty(false);
+                                rec.setImageDirty(false);
+                                rec.setChiTietLoi(null);
+                                if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+                                    rec.setGiaBanSan(bt.getGiaBan());
+                                }
+                                updatedRows.add(rec);
+                            }
+                        }
+                        if (!updatedRows.isEmpty()) {
+                            trangThaiDongBoSanPhamRepository.saveAll(updatedRows);
+                        }
+                    }
                     TikTokCatalogCache curCache = tikTokCatalogCacheRef.get();
                     if (curCache == null) {
                         curCache = catalog;
@@ -2159,25 +2206,149 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         }
     }
 
-    private static String taoProductSignatureTikTok(
+    static String taoProductSignatureTikTok(
             String title,
+            String desc,
             String v2CategoryId,
             String warehouseId,
             List<TikTokProductCreateRequest.ImageUri> mainImages,
             List<BienTheSanPham> variants,
-            Map<Integer, TepTin> anhBienTheMap) {
-        String mainImagesSig = mainImages.stream()
+            Map<Integer, TepTin> anhBienTheMap,
+            List<TikTokProductCreateRequest.ProductAttribute> productAttributes) {
+        String mainImagesSig = mainImages == null ? "" : mainImages.stream()
                 .map(TikTokProductCreateRequest.ImageUri::getUri)
                 .filter(Objects::nonNull)
                 .collect(Collectors.joining(","));
-        String variantImagesSig = variants.stream()
+        String variantSig = variants == null ? "" : variants.stream()
+                .sorted(Comparator.comparing(bt -> bt.getMaSku() != null ? bt.getMaSku().trim() : ""))
                 .map(bt -> {
-                    TepTin t = anhBienTheMap.get(bt.getId());
-                    return bt.getMaSku() + ":" + (t != null && t.getTenLuuTru() != null ? t.getTenLuuTru() : "none");
+                    TepTin t = anhBienTheMap != null && bt.getId() != null ? anhBienTheMap.get(bt.getId()) : null;
+                    String sku = bt.getMaSku() != null ? bt.getMaSku().trim() : "";
+                    String gia = bt.getGiaBan() != null ? bt.getGiaBan().setScale(2, RoundingMode.HALF_UP).toPlainString() : "0.00";
+                    String mau = bt.getMauSac() != null && bt.getMauSac().getTenMau() != null ? bt.getMauSac().getTenMau().trim() : "";
+                    String size = bt.getSize() != null && bt.getSize().getTenSize() != null ? bt.getSize().getTenSize().trim() : "";
+                    String cl = bt.getChatLieu() != null && bt.getChatLieu().getTenChatLieu() != null ? bt.getChatLieu().getTenChatLieu().trim() : "";
+                    String img = t != null && t.getTenLuuTru() != null ? t.getTenLuuTru().trim() : "none";
+                    return sku + ":" + gia + ":" + mau + ":" + size + ":" + cl + ":" + img;
                 })
-                .collect(Collectors.joining(","));
+                .collect(Collectors.joining(";"));
+        String attrSig = productAttributes == null ? "" : productAttributes.stream()
+                .sorted(Comparator.comparing(a -> a.getId() != null ? a.getId() : ""))
+                .map(a -> (a.getId() != null ? a.getId() : "") + "=" + (a.getValues() == null ? "" : a.getValues().stream()
+                        .map(v -> (v.getId() != null ? v.getId() : "") + ":" + (v.getName() != null ? v.getName().trim() : ""))
+                        .collect(Collectors.joining(","))))
+                .collect(Collectors.joining(";"));
         String wh = warehouseId != null ? warehouseId.trim() : "";
-        return title.trim() + "||" + v2CategoryId + "||" + wh + "||" + mainImagesSig + "||" + variantImagesSig;
+        String rawTitle = title != null ? title.trim() : "";
+        String rawDesc = desc != null ? desc.trim() : "";
+        String rawCat = v2CategoryId != null ? v2CategoryId.trim() : "";
+        String canonical = rawTitle + "||" + rawDesc + "||" + rawCat + "||" + wh + "||" + mainImagesSig + "||" + attrSig + "||" + variantSig;
+        return sha256Hex(canonical);
+    }
+
+    private static String sha256Hex(String raw) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest((raw != null ? raw : "").getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (Exception e) {
+            return Integer.toHexString(raw != null ? raw.hashCode() : 0);
+        }
+    }
+
+    private void capNhatGiaLenTikTok(
+            KenhBanHang kenh,
+            List<TrangThaiDongBoSanPham> dongCanDoiGia,
+            String appKey,
+            String appSecret,
+            String token,
+            String cipher,
+            TikTokCatalogCache catalog) {
+        if (dongCanDoiGia == null || dongCanDoiGia.isEmpty() || catalog == null) {
+            return;
+        }
+        Map<String, List<TrangThaiDongBoSanPham>> byProdId = new LinkedHashMap<>();
+        Map<Integer, String> skuIdByDongId = new HashMap<>();
+        for (TrangThaiDongBoSanPham tt : dongCanDoiGia) {
+            BienTheSanPham bt = tt.getBienTheSanPham();
+            if (bt == null || bt.getGiaBan() == null || bt.getGiaBan().compareTo(BigDecimal.ZERO) <= 0) continue;
+            if (Boolean.FALSE.equals(tt.getChoPhepDongBo())) continue;
+
+            String skuId = (tt.getMaSanPhamKenh() != null && tt.getMaSanPhamKenh().matches("\\d+"))
+                    ? tt.getMaSanPhamKenh().trim()
+                    : (bt.getMaSku() != null ? catalog.skuToSkuId().get(bt.getMaSku().trim().toLowerCase(Locale.ROOT)) : null);
+            if (skuId == null || !skuId.matches("\\d+")) continue;
+
+            String prodId = catalog.skuToProductId().get(skuId.toLowerCase(Locale.ROOT));
+            if (prodId == null && bt.getMaSku() != null) {
+                prodId = catalog.skuToProductId().get(bt.getMaSku().trim().toLowerCase(Locale.ROOT));
+            }
+            if (prodId == null || prodId.isBlank()) continue;
+
+            byProdId.computeIfAbsent(prodId, k -> new ArrayList<>()).add(tt);
+            skuIdByDongId.put(tt.getId(), skuId);
+        }
+
+        List<TrangThaiDongBoSanPham> toSave = new ArrayList<>();
+        Instant now = Instant.now();
+        String tenKenh = kenh != null && kenh.getTenKenh() != null ? kenh.getTenKenh() : "TikTok Shop";
+        for (Map.Entry<String, List<TrangThaiDongBoSanPham>> entry : byProdId.entrySet()) {
+            String prodId = entry.getKey();
+            List<TrangThaiDongBoSanPham> groupRows = entry.getValue();
+            List<TikTokPriceUpdateRequest.SkuPriceItem> items = new ArrayList<>();
+            for (TrangThaiDongBoSanPham tt : groupRows) {
+                String skuId = skuIdByDongId.get(tt.getId());
+                String amount = tt.getBienTheSanPham().getGiaBan().setScale(0, RoundingMode.HALF_UP).toPlainString();
+                items.add(TikTokPriceUpdateRequest.SkuPriceItem.builder()
+                        .id(skuId)
+                        .price(TikTokPriceUpdateRequest.PriceValue.builder()
+                                .amount(amount)
+                                .currency("VND")
+                                .build())
+                        .build());
+            }
+            if (items.isEmpty()) continue;
+
+            TikTokPriceUpdateRequest req = TikTokPriceUpdateRequest.builder().skus(items).build();
+            try {
+                JsonNode res = getTikTokShopClient().updateProductPrices(appKey, appSecret, token, cipher, prodId, req);
+                int errCode = res != null ? res.path("code").asInt(-1) : -1;
+                String errMsg = res != null ? res.path("message").asText("") : "Phản hồi rỗng";
+                if (errCode == 0) {
+                    for (TrangThaiDongBoSanPham tt : groupRows) {
+                        tt.setGiaBanSan(tt.getBienTheSanPham().getGiaBan());
+                        tt.setPriceDirty(false);
+                        tt.setChiTietLoi(null);
+                        tt.setNgayDongBoCuoi(now);
+                        toSave.add(tt);
+                    }
+                } else {
+                    KetQuaGuiTon kqLoi = phanLoaiLoiTikTok(errCode, errMsg, null);
+                    String lyDo = ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenh, kqLoi.lyDo());
+                    for (TrangThaiDongBoSanPham tt : groupRows) {
+                        tt.setPriceDirty(true);
+                        tt.setTrangThaiDongBo("that_bai");
+                        tt.setChiTietLoi(lyDo);
+                        tt.setNgayDongBoCuoi(now);
+                        toSave.add(tt);
+                    }
+                }
+            } catch (Exception e) {
+                int errCode = trichXuatMaLoiTikTok(-1, e.getMessage());
+                KetQuaGuiTon kqLoi = phanLoaiLoiTikTok(errCode, e.getMessage(), null);
+                String lyDo = ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenh, kqLoi.lyDo());
+                for (TrangThaiDongBoSanPham tt : groupRows) {
+                    tt.setPriceDirty(true);
+                    tt.setTrangThaiDongBo("that_bai");
+                    tt.setChiTietLoi(lyDo);
+                    tt.setNgayDongBoCuoi(now);
+                    toSave.add(tt);
+                }
+            }
+        }
+        if (!toSave.isEmpty()) {
+            trangThaiDongBoSanPhamRepository.saveAll(toSave);
+        }
     }
 
     private void capNhatCacheSauEditProductTikTok(
@@ -3145,6 +3316,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soTaoMoiTrenTikTok = 0;
         int soCapNhatTrenTikTok = 0;
         Map<String, String> cdnCache = new HashMap<>();
+        Set<Integer> spDaDongBoOkIds = new HashSet<>();
 
         if (activeVariants != null && !activeVariants.isEmpty()) {
             Map<SanPhamQuanAo, List<BienTheSanPham>> spGroupMap = activeVariants.stream()
@@ -3172,19 +3344,33 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     }
                 }
 
-                if (!variantsCanTao.isEmpty()) {
+                if (!variantsCanTao.isEmpty() && variantsDaCo.isEmpty()) {
                     Map<String, String> createdMap = taoSanPhamLenTikTok(
                             kenh, sp, variantsCanTao, appKey, appSecret, token, cipher, warehouseId, cdnCache);
                     if (!createdMap.isEmpty()) {
                         soTaoMoiTrenTikTok++;
                         tiktokSkuMap.putAll(createdMap);
+                        if (sp.getId() != null) spDaDongBoOkIds.add(sp.getId());
                     }
                 } else if (!variantsDaCo.isEmpty()) {
-                    // Sản phẩm đã có mặt trên TikTok Shop -> Đồng bộ cập nhật thông tin mới nhất (tiêu đề, mô tả, phân loại)
+                    // Chống xé đôi sản phẩm: nếu sản phẩm đã có trên TikTok và phát sinh biến thể mới -> gộp qua editProduct
+                    List<BienTheSanPham> tatCaBienTheHopLe = new ArrayList<>(variantsDaCo);
+                    for (BienTheSanPham btMoi : variantsCanTao) {
+                        if (!tatCaBienTheHopLe.contains(btMoi)) {
+                            tatCaBienTheHopLe.add(btMoi);
+                        }
+                    }
                     boolean updated = capNhatSanPhamLenTikTok(
-                            kenh, sp, variantsDaCo, appKey, appSecret, token, cipher, warehouseId, cdnCache, catalog, existingByBtId);
+                            kenh, sp, tatCaBienTheHopLe, appKey, appSecret, token, cipher, warehouseId, cdnCache, catalog, existingByBtId);
                     if (updated) {
                         soCapNhatTrenTikTok++;
+                        if (sp.getId() != null) spDaDongBoOkIds.add(sp.getId());
+                        TikTokCatalogCache latestCache = tikTokCatalogCacheRef.get();
+                        if (latestCache != null && latestCache.skuToSkuId() != null) {
+                            tiktokSkuMap.putAll(latestCache.skuToSkuId());
+                        } else if (catalog.skuToSkuId() != null) {
+                            tiktokSkuMap.putAll(catalog.skuToSkuId());
+                        }
                     }
                 }
             }
@@ -3194,12 +3380,18 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soDaGhep = 0;
         int soKhongKhop = 0;
         Instant now = Instant.now();
+        TikTokCatalogCache cacheMoiNhat = tikTokCatalogCacheRef.get() != null ? tikTokCatalogCacheRef.get() : catalog;
 
         if (activeVariants != null) {
             for (BienTheSanPham bt : activeVariants) {
                 if (bt.getMaSku() == null || bt.getMaSku().isBlank()) continue;
                 String norm = bt.getMaSku().trim().toLowerCase(Locale.ROOT);
                 String tiktokSkuId = tiktokSkuMap.get(norm);
+                String prodId = (cacheMoiNhat != null && cacheMoiNhat.skuToProductId() != null)
+                        ? cacheMoiNhat.skuToProductId().get(norm)
+                        : null;
+                String sig = prodId != null ? CACHED_TIKTOK_PRODUCT_SIGNATURES.get(prodId) : null;
+                boolean vuaDongBo = bt.getSanPham() != null && spDaDongBoOkIds.contains(bt.getSanPham().getId());
 
                 // Ưu tiên 1: Tra cứu theo biến thể FCentric đã tồn tại để tránh vi phạm uk_bien_the_kenh
                 TrangThaiDongBoSanPham record = existingByBtId.get(bt.getId());
@@ -3219,6 +3411,18 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     if (!dangNgung && (!"that_bai".equalsIgnoreCase(record.getTrangThaiDongBo()) || record.getChiTietLoi() == null)) {
                         record.setTrangThaiDongBo("thanh_cong");
                         record.setChiTietLoi(null);
+                    }
+                    if (!dangNgung && vuaDongBo) {
+                        if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+                            record.setGiaBanSan(bt.getGiaBan());
+                        }
+                        if (sig != null && !sig.isBlank()) {
+                            record.setInfoSignature(sig);
+                        }
+                        record.setInfoDirty(false);
+                        record.setPriceDirty(false);
+                        record.setImageDirty(false);
+                        record.setLastInfoSyncAt(now);
                     }
                     record.setNgayDongBoCuoi(now);
                     if (tiktokSkuId != null && tiktokSkuId.matches("\\d+")) {
@@ -3240,6 +3444,18 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     moi.setTrangThaiDongBo("thanh_cong");
                     moi.setChiTietLoi(null);
                     moi.setNgayDongBoCuoi(now);
+                    if (vuaDongBo) {
+                        if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+                            moi.setGiaBanSan(bt.getGiaBan());
+                        }
+                        if (sig != null && !sig.isBlank()) {
+                            moi.setInfoSignature(sig);
+                        }
+                        moi.setInfoDirty(false);
+                        moi.setPriceDirty(false);
+                        moi.setImageDirty(false);
+                        moi.setLastInfoSyncAt(now);
+                    }
                     trangThaiDongBoSanPhamRepository.save(moi);
                     existingByBtId.put(bt.getId(), moi);
                     existingBySkuSan.put(tiktokSkuId.toLowerCase(Locale.ROOT), moi);
@@ -3250,14 +3466,24 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             }
         }
 
-        // 5. Đẩy tồn ban đầu cho các SKU đã ghép (có Delta Sync bảo vệ quota)
+        // 5. Đẩy tồn ban đầu cho các SKU đã ghép (dùng đúng quy tắc tồn đã lưu + Delta Sync bảo vệ quota)
         int soTonKhoDaDay = 0;
+        DayTonKenhRequest quyTac = quyTacDaLuu(kenh.getMaKenh());
         List<TrangThaiDongBoSanPham> canLuu = new ArrayList<>();
         List<TrangThaiDongBoSanPham> updatedList = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId());
         for (TrangThaiDongBoSanPham tt : updatedList) {
-            if (tt.getBienTheSanPham() != null && "thanh_cong".equalsIgnoreCase(tt.getTrangThaiDongBo())) {
+            if (tt.getBienTheSanPham() != null
+                    && !Boolean.FALSE.equals(tt.getChoPhepDongBo())
+                    && "thanh_cong".equalsIgnoreCase(tt.getTrangThaiDongBo())) {
                 try {
-                    int soDay = tinhSoTonDay(khaDungToanChuoi(tt.getBienTheSanPham().getId()), BigDecimal.valueOf(100), 0, 0);
+                    BigDecimal khaDung = tinhKhaDungTheoKhoKenh(kenh.getMaKenh(), tt.getBienTheSanPham().getId());
+                    int soDay = tinhSoTonDayVoiSkuBuffer(
+                            khaDung,
+                            quyTac.getTyLeDayTon(),
+                            quyTac.getTonDem(),
+                            quyTac.getNguongVe0(),
+                            tt.getBufferPercent(),
+                            resolveEffectiveRtThreshold(tt));
                     // Delta Sync: Bỏ qua nếu số tồn khả dụng không đổi và đã đẩy thành công trước đó (bảo vệ quota)
                     if (tt.getSoLuongDaDay() != null && tt.getSoLuongDaDay().equals(soDay)) {
                         continue;
