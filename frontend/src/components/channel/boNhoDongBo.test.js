@@ -1,6 +1,6 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { docBoNho, ghiBoNho, ngheBoNho, trangThaiDau, xoaBoNho } from "./boNhoDongBo.js";
+import { docBoNho, ghiBoNho, maBoNhoKenh, ngheBoNho, trangThaiDau, xoaBoNho } from "./boNhoDongBo.js";
 
 const dangChay = { maPhien: "p1", trangThai: "dang_chay", giaiDoan: "day_ton" };
 const daXong = { maPhien: "p1", trangThai: "xong", giaiDoan: "lay_don" };
@@ -109,4 +109,21 @@ test("thôi nghe hai lần không lỗi", () => {
   thoi();
   ghiBoNho("K", { daXem: "x" });
   assert.equal(docBoNho("K").daXem, "x");
+});
+
+test("maBoNhoKenh đồng bộ hai chiều giữa Sidebar và trang kênh qua ngheBoNho", () => {
+  const keySidebar = maBoNhoKenh("shopify", 42);
+  const keyTrang = maBoNhoKenh("SHOPIFY", 42);
+  assert.equal(keySidebar, "SHOPIFY@42");
+  assert.equal(keySidebar, keyTrang);
+
+  const nhan = [];
+  const huy = ngheBoNho(keyTrang, (muc) => nhan.push(muc.phien?.maPhien));
+  try {
+    ghiBoNho(keySidebar, { phien: dangChay, theoDoi: "p1" });
+    assert.deepEqual(nhan, ["p1"]);
+    assert.equal(docBoNho(keyTrang).theoDoi, "p1");
+  } finally {
+    huy();
+  }
 });
