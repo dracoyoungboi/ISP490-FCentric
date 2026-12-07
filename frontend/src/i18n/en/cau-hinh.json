@@ -539,7 +539,6 @@
   "Như trên, thêm quản lý của kho gửi hàng trên phiếu (làm việc tại kho đó). Họ chọn Giao bù thì phiếu giao bù chờ Quản lý Kho tổng duyệt.": "As above, plus managers of the transfer order's sending warehouse (working at that warehouse). If they choose Replacement delivery, the replacement transfer order waits for central warehouse manager approval.",
   "Chỉ Quản trị viên": "Administrators only",
   "Quản lý Kho tổng vẫn xem phiếu nhưng không xử lý được.": "Central warehouse managers can still view transfer orders but can't resolve them.",
-  "Báo thiếu hàng khi tồn khả dụng còn ": "Flag low stock when available qty is ",
   "{{so}} cái_one": "{{so}} pc",
   "{{so}} cái_other": "{{so}} pcs",
   " trở xuống.": " or less.",
@@ -830,5 +829,6 @@
   "ngày_don_vi": "days",
   "Nhà cung cấp báo giá được đến ": "Suppliers can quote until ",
   "hết ngày thứ {{so}} sau ngày gửi yêu cầu": "the end of day {{so}} after the request is sent",
-  ". Đổi số ngày chỉ áp dụng cho yêu cầu gửi sau; yêu cầu đã gửi giữ hạn đã ghi trong email nhà cung cấp nhận.": ". A new value applies only to requests sent afterwards; requests already sent keep the deadline in the supplier's email."
+  ". Đổi số ngày chỉ áp dụng cho yêu cầu gửi sau; yêu cầu đã gửi giữ hạn đã ghi trong email nhà cung cấp nhận.": ". A new value applies only to requests sent afterwards; requests already sent keep the deadline in the supplier's email.",
+  "Sản phẩm để trống tồn tối thiểu báo Sắp hết hàng khi còn bán được ": "Products with no minimum stock show Low stock when sellable qty is "
 }
