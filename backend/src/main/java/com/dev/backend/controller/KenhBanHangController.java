@@ -8,7 +8,10 @@ import com.dev.backend.entities.KenhBanHang;
 import com.dev.backend.constant.variables.IRoleType;
 import com.dev.backend.customizeanotation.RequireAuth;
 import com.dev.backend.dto.request.CapNhatLienKetRequest;
+import com.dev.backend.dto.request.CapNhatTrangThaiLienKetHangLoatRequest;
+import com.dev.backend.dto.request.DayChonLienKetRequest;
 import com.dev.backend.dto.request.DayTonKenhRequest;
+import com.dev.backend.dto.request.XoaLienKetHangLoatRequest;
 import com.dev.backend.dto.request.KenhBanHangCaiDatRequest;
 import com.dev.backend.dto.request.KenhCauHinhDongBoRequest;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
@@ -675,11 +678,13 @@ public class KenhBanHangController {
     @PostMapping("/{maKenh}/tu-dong-lien-ket")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
     @Operation(summary = "Tự động ghép nối SKU trùng nhau giữa FCentric và kênh bán")
-    public ResponseEntity<ResponseData<TuDongLienKetResultDto>> tuDongLienKet(@PathVariable String maKenh) {
+    public ResponseEntity<ResponseData<TuDongLienKetResultDto>> tuDongLienKet(
+            @PathVariable String maKenh,
+            @RequestParam(required = false, defaultValue = "false") boolean chiChuaLienKet) {
         return ResponseEntity.ok(
                 ResponseData.<TuDongLienKetResultDto>builder()
                         .status(HttpStatus.OK.value())
-                        .data(kenhBanHangDongBoService.tuDongLienKet(maKenh))
+                        .data(kenhBanHangDongBoService.tuDongLienKet(maKenh, chiChuaLienKet))
                         .message(ThongDiep.dich("kenhBan.tuDongLienKetSkuThanhCong"))
                         .build()
         );
@@ -745,6 +750,51 @@ public class KenhBanHangController {
                 ResponseData.<Void>builder()
                         .status(HttpStatus.OK.value())
                         .message(ThongDiep.dich("kenhBan.huyLienKetThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/lien-ket/day-chon")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Đồng bộ chọn lọc các SKU đã chọn (Đẩy tồn, Cập nhật giá bán, Thông tin & ảnh, hoặc Trọn bộ)")
+    public ResponseEntity<ResponseData<DayChonLienKetResultDto>> dayChonLienKet(
+            @PathVariable String maKenh,
+            @Valid @RequestBody DayChonLienKetRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<DayChonLienKetResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(dongBoNgayService.dayChon(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.dayChonLienKetThanhCong"))
+                        .build()
+        );
+    }
+
+    @PutMapping("/{maKenh}/lien-ket/trang-thai-hang-loat")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Bật hoặc ngừng đồng bộ hàng loạt cho các SKU đã chọn của kênh")
+    public ResponseEntity<ResponseData<CapNhatTrangThaiHangLoatResultDto>> capNhatTrangThaiHangLoat(
+            @PathVariable String maKenh,
+            @Valid @RequestBody CapNhatTrangThaiLienKetHangLoatRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<CapNhatTrangThaiHangLoatResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangDongBoService.capNhatTrangThaiLienKetHangLoat(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.capNhatTrangThaiHangLoatThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/lien-ket/xoa-hang-loat")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Hủy liên kết hàng loạt các SKU đã chọn khỏi gian hàng")
+    public ResponseEntity<ResponseData<Integer>> xoaLienKetHangLoat(
+            @PathVariable String maKenh,
+            @Valid @RequestBody XoaLienKetHangLoatRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<Integer>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangDongBoService.xoaLienKetHangLoat(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.xoaLienKetHangLoatThanhCong"))
                         .build()
         );
     }
