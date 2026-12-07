@@ -444,6 +444,31 @@ public class KenhBanHangController {
         throw new LoiCoMaException(HttpStatus.BAD_REQUEST, MaLoi.SAN_KHONG_HO_TRO, ThongDiep.of("kenhBan.sanKhongHoTro", maKenh));
     }
 
+    @PostMapping("/{maKenh}/suc-khoe/kiem-tra")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Kiểm tra sức khỏe kết nối gian hàng và khôi phục đồng bộ tự động nếu gian hàng đã mở lại")
+    public ResponseEntity<ResponseData<ShopifyConfigResponse>> kiemTraSucKhoeKenh(@PathVariable String maKenh) {
+        ShopifyConfigResponse ketNoi = kenhBanHangService.kiemTraVaKhoiPhucKenh(maKenh);
+        boolean khoeManh = ketNoi != null
+                && !Boolean.TRUE.equals(ketNoi.getTamNgungTuDong())
+                && !"bi_khoa".equals(ketNoi.getTrangThaiSucKhoe())
+                && !"loi_uy_quyen".equals(ketNoi.getTrangThaiSucKhoe())
+                && !"loi".equals(ketNoi.getTrangThaiKetNoi())
+                && !"het_han".equals(ketNoi.getTrangThaiKetNoi());
+        String tenSan = ketNoi != null && ketNoi.getTenKenh() != null ? ketNoi.getTenKenh() : maKenh;
+        String msg = khoeManh
+                ? ThongDiep.dich("kenhBan.kiemTraSucKhoeThanhCong", tenSan)
+                : ThongDiep.dich("kenhBan.kiemTraSucKhoeThatBai", tenSan,
+                ketNoi != null && ketNoi.getLyDoLoiKenh() != null ? ketNoi.getLyDoLoiKenh() : tenSan);
+        return ResponseEntity.ok(
+                ResponseData.<ShopifyConfigResponse>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(ketNoi)
+                        .message(msg)
+                        .build()
+        );
+    }
+
     @PostMapping("/{maKenh}/lam-moi-token")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
     @Operation(summary = "Cấp lại khóa truy cập bằng khóa làm mới; không được thì 424 LAM_MOI_KHOA_LOI")
