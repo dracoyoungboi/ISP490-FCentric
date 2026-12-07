@@ -38,6 +38,7 @@ import useSanHienTai from "@/components/channel/useSanHienTai";
 import {
   capNhatDongTrongTrang,
   conDongBo,
+  coThayDoiChoDay,
   dongCuaTrang,
   gioChungCuaNhom,
   laChoDay,
@@ -80,6 +81,23 @@ function NhanLechGia({ dong, tenSan, className }) {
       title={t("Lệch giá: FCentric {{giaBan}}đ vs {{tenSan}} {{giaBanSan}}đ", { giaBan: formatNumberOrDash(dong.giaBan), tenSan, giaBanSan: formatNumberOrDash(dong.giaBanSan) })}
     >
       {t("Lệch giá")}
+    </span>
+  );
+}
+
+/** Nhãn "Chờ đồng bộ" khi thay đổi thông tin / giá / ảnh ở FCentric chưa đẩy xong lên sàn. */
+function NhanChoDongBo({ dong, className }) {
+  const loai = [
+    dong?.infoDirty ? t("thông tin") : null,
+    dong?.priceDirty ? t("giá bán") : null,
+    dong?.imageDirty ? t("hình ảnh") : null,
+  ].filter(Boolean).join(", ");
+  return (
+    <span
+      className={`inline-flex items-center rounded bg-sky-50 px-1 py-0.2 text-[10.5px] font-medium text-sky-700 border border-sky-200${className ? ` ${className}` : ""}`}
+      title={t("Có thay đổi chưa đẩy: {{loai}}", { loai })}
+    >
+      {t("Chờ đồng bộ")}
     </span>
   );
 }
@@ -133,11 +151,11 @@ function gioDayTon(iso) {
  * Ô "Đã đẩy lên sàn": số sàn đã nhận ở lần đẩy thành công gần nhất. Dòng dưới: "→ sẽ đẩy N" (cam) khi đang chờ đẩy,
  * nếu không thì giờ đẩy — trong nhóm chỉ ghi khi khác giờ chung đã ghi ở hàng sản phẩm (`gioNhom`).
  */
-function OTonDaDay({ dong, seDay, vuaBat = false, gioNhom = null }) {
+function OTonDaDay({ dong, seDay, gioNhom = null }) {
   const SAN = useSanHienTai();
   if (!dangDongBo(dong)) return <span className="text-bo-muted">—</span>;
   const daDay = dong.soLuongDaDay;
-  const choDay = laChoDay(dong, seDay, vuaBat);
+  const choDay = laChoDay(dong, seDay);
   const gioRieng = coSo(daDay) && dong.ngayDayTonCuoi ? gioDayTon(dong.ngayDayTonCuoi) : null;
   const gio = gioRieng && gioRieng !== gioNhom ? gioRieng : null;
   const laShopify = String(SAN?.maKenh ?? "").toUpperCase() === "SHOPIFY";
@@ -231,8 +249,6 @@ export default function ChannelMappingsPage() {
   const [ngoaiLe, setNgoaiLe] = useState(() => new Set());
   // Đã bấm "Thu gọn tất cả" ở tab / lần tìm này: không tự mở nhóm nữa (kể cả trang sau) tới khi đổi tab hoặc từ khóa
   const [boTuMo, setBoTuMo] = useState(false);
-  // SKU vừa bật lại ở trang này mà chưa có lần đẩy nào sau đó: hiện "→ sẽ đẩy N"; tải lại bảng thì bỏ
-  const [vuaBat, setVuaBat] = useState(() => new Set());
   const [hoiNgung, setHoiNgung] = useState(null); // { tieuDe, dong: [...], xong? }
   const [hoiXoaLienKet, setHoiXoaLienKet] = useState(null); // { dong }
   const bangRef = useRef(null);
@@ -257,7 +273,6 @@ export default function ChannelMappingsPage() {
   const [tuTaiNgam, setTuTaiNgam] = useState(false);
   const taiLai = (ngam) => {
     setTuTaiNgam(ngam);
-    setVuaBat(new Set());
     ds.reload();
     tq.reload();
   };
@@ -398,27 +413,26 @@ export default function ChannelMappingsPage() {
       choPhepDongBo: bat,
     });
     capNhatDong(res);
+    return res;
   };
-  const doiVuaBat = (ids, them) =>
-    setVuaBat((cu) => {
-      const moi = new Set(cu);
-      ids.forEach((id) => (them ? moi.add(id) : moi.delete(id)));
-      return moi;
-    });
 
-  /** Bật lại một dòng (cả khi bấm Hoàn tác): bật xong là chờ đẩy, lần đồng bộ tới mới đổi số trên sàn. */
+  /** Bật lại một dòng (cả khi bấm Hoàn tác): chỉ nhắc đẩy tồn ở lần tới khi số tồn thực sự khác sàn. */
   const batLai = (dong, hoanTac = false) => {
     if (dongBoDangChay) return baoDangDongBo();
     return chay(
       "bat-tat",
       async () => {
         try {
-          await doiDongBo(dong, true);
-          doiVuaBat([dong.id], true);
+          const res = await doiDongBo(dong, true);
+          const dongMoi = res || { ...dong, trangThaiLienKet: "da_lien_ket", choPhepDongBo: true };
+          const canDayTon = laChoDay(dongMoi, soSeDay(dongMoi));
           tq.reload();
-          toast.success(hoanTac ? t("Đã bật lại {{maSku}}", { maSku: dong.maSku }) : t("Đã bật đồng bộ {{maSku}}", { maSku: dong.maSku }), {
-            description: t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }),
-          });
+          toast.success(
+            hoanTac ? t("Đã bật lại {{maSku}}", { maSku: dong.maSku }) : t("Đã bật đồng bộ {{maSku}}", { maSku: dong.maSku }),
+            canDayTon
+              ? { description: t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }) }
+              : undefined,
+          );
         } catch (error) {
           toast.error(getApiErrorMessage(error, t("Không bật lại được đồng bộ")));
         }
@@ -439,7 +453,6 @@ export default function ChannelMappingsPage() {
       async () => {
         try {
           await doiDongBo(dong, false);
-          doiVuaBat([dong.id], false);
           tq.reload();
           toast.success(t("Đã ngừng đồng bộ {{maSku}}", { maSku: dong.maSku }), {
             description: coSo(dong.soLuongDaDay)
@@ -477,22 +490,26 @@ export default function ChannelMappingsPage() {
     return chay("nhieu", async () => {
       const canDoi = dsDong.filter((dong) => dangDongBo(dong) !== bat && (!bat || dong.bienTheSanPhamId));
       const daDoi = [];
+      let coCanDay = false;
       let loi = 0;
       for (const dong of canDoi) {
         try {
-          await doiDongBo(dong, bat);
+          const res = await doiDongBo(dong, bat);
           daDoi.push(dong.id);
+          if (bat) {
+            const dongMoi = res || { ...dong, trangThaiLienKet: "da_lien_ket", choPhepDongBo: true };
+            if (laChoDay(dongMoi, soSeDay(dongMoi))) coCanDay = true;
+          }
         } catch {
           loi += 1;
         }
       }
-      doiVuaBat(daDoi, bat);
       tq.reload();
       xong?.();
       const cau = bat
         ? t("Đã bật đồng bộ {{so}} SKU", { so: formatNumberOrDash(daDoi.length), count: daDoi.length })
         : t("Đã ngừng đồng bộ {{so}} SKU", { so: formatNumberOrDash(daDoi.length), count: daDoi.length });
-      const ghiChu = bat && daDoi.length ? t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }) : undefined;
+      const ghiChu = bat && coCanDay ? t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }) : undefined;
       if (loi) toast.warning(cau, { description: t("{{loi}} SKU không đổi được, thử lại sau.", { loi: formatNumberOrDash(loi), count: Number(loi) || 0 }) });
       else toast.success(cau, ghiChu ? { description: ghiChu } : undefined);
     });
@@ -543,7 +560,6 @@ export default function ChannelMappingsPage() {
           break;
         }
       }
-      doiVuaBat(canDay.map((d) => d.id), false);
       tq.reload();
       setChon(new Set());
       const ghiChu = [conLoi ? t("{{conLoi}} SKU vẫn lỗi", { conLoi: formatNumberOrDash(conLoi), count: conLoi }) : null, boQua ? t("bỏ qua {{boQua}} SKU đang ngừng", { boQua: formatNumberOrDash(boQua), count: boQua }) : null]
@@ -564,7 +580,6 @@ export default function ChannelMappingsPage() {
         try {
           const res = await kenhBanHangService.thuLaiLienKet(dong.id);
           capNhatDong(res);
-          doiVuaBat([dong.id], false);
           tq.reload();
           if (res?.trangThaiLienKet === "loi") toast.error(t("Vẫn lỗi: {{chiTiet}}", { chiTiet: tDuLieu(res.chiTietLoi) || t("không đẩy được tồn kho") }));
           else toast.success(t("Đã đẩy lại tồn {{maSku}}", { maSku: dong.maSku }));
@@ -825,11 +840,12 @@ export default function ChannelMappingsPage() {
     // Máy tính bảng dọc (cảm ứng): cột SKU FCentric, Trạng thái đã ẩn, ghi thành dòng phụ dưới tên
     const dongPhuBang = (
       <div className={cn("hidden min-w-0 cam-ung:max-lg:block", trongNhom && "pl-[30px]")}>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <p className="truncate text-[12.5px] tabular-nums text-slate-500">
             {dong.maSku || "—"} · {SAN.ten} {dong.skuSan || "—"}
           </p>
           {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} className="shrink-0" /> : null}
+          {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} className="shrink-0" /> : null}
         </div>
         {dong.trangThaiLienKet !== "da_lien_ket" ? <div className="mt-1">{oTrangThai(dong, meta, dangXuLyDong)}</div> : null}
       </div>
@@ -871,16 +887,17 @@ export default function ChannelMappingsPage() {
           <p className="text-[13.5px] text-bo-foreground">
             <ToKhop text={dong.maSku || "—"} tu={tuKhoa} />
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <p className="text-[12.5px] tabular-nums text-slate-400">
               {SAN.ten} <ToKhop text={dong.skuSan || "—"} tu={tuKhoa} />
             </p>
             {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} /> : null}
+            {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} /> : null}
           </div>
         </td>
         <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-bo-foreground">{formatNumberOrDash(dong.soLuongKhaDung)}</td>
         <td className="whitespace-nowrap px-3 py-2.5 text-right">
-          <OTonDaDay dong={dong} seDay={soSeDay(dong)} vuaBat={vuaBat.has(dong.id)} gioNhom={gioNhom} />
+          <OTonDaDay dong={dong} seDay={soSeDay(dong)} gioNhom={gioNhom} />
         </td>
         <td className="px-3 py-2.5 cam-ung:max-lg:hidden">{oTrangThai(dong, meta, dangXuLyDong)}</td>
         <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
@@ -915,7 +932,7 @@ export default function ChannelMappingsPage() {
       soBat: g.dong.length - soNgung,
       tongKhaDung: g.dong.reduce((s, d) => s + (Number(d.soLuongKhaDung) || 0), 0),
       daDay: g.dong.filter((d) => dangDongBo(d) && coSo(d.soLuongDaDay)).map((d) => Number(d.soLuongDaDay)),
-      soChoDay: g.dong.filter((d) => laChoDay(d, soSeDay(d), vuaBat.has(d.id))).length,
+      soChoDay: g.dong.filter((d) => laChoDay(d, soSeDay(d))).length,
       batDuoc: g.dong.some((d) => dangDongBo(d) || d.bienTheSanPhamId),
     };
   };
@@ -1033,7 +1050,7 @@ export default function ChannelMappingsPage() {
     const dangXuLyDong = dangChay?.id === dong.id;
     const choPhepBat = dangDongBo(dong) || Boolean(dong.bienTheSanPhamId);
     const seDay = soSeDay(dong);
-    const choDay = laChoDay(dong, seDay, vuaBat.has(dong.id));
+    const choDay = laChoDay(dong, seDay);
     return (
       <li key={dong.id} className={cn("flex items-start", chon.has(dong.id) && "bg-bo-primary-soft/50", trongNhom && "pl-6")}>
         <label className="grid h-[52px] w-11 shrink-0 cursor-pointer place-items-center">
@@ -1058,11 +1075,12 @@ export default function ChannelMappingsPage() {
               </span>
             </span>
           )}
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate text-[12.5px] tabular-nums text-slate-500">
               <ToKhop text={dong.maSku || "—"} tu={tuKhoa} /> · {SAN.ten} <ToKhop text={dong.skuSan || "—"} tu={tuKhoa} />
             </span>
             {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} className="shrink-0" /> : null}
+            {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} className="shrink-0" /> : null}
           </span>
           <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] tabular-nums text-bo-muted">
             <span>
