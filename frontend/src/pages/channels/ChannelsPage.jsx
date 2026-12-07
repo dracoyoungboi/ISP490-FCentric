@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import PageContainer from "@/components/backoffice/PageContainer";
 import ListPageHeader from "@/components/shared/ListPageHeader";
 import MockModeNotice from "@/components/shared/MockModeNotice";
+import NutGiaiThich from "@/components/shared/NutGiaiThich";
 import ChannelLogo, { BieuTuongTaiQuay } from "@/components/channel/ChannelLogo";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { ngayThang } from "@/components/channel/ngay";
@@ -54,6 +55,16 @@ function DauCach() {
 // Tên sàn theo mã kênh, để thông báo kết quả Đồng bộ tất cả ghi tên sàn
 const TEN_THEO_KENH = Object.fromEntries(SAN_BAN_HANG.map((san) => [String(san.maKenh).toUpperCase(), san.ten]));
 
+/** Nút "i" cạnh tiêu đề trang: Đồng bộ tất cả chỉ chạy cho kênh online, dòng Bán hàng tại quầy không có gì để đồng bộ. */
+function GiaiThichDongBoTatCa() {
+  return (
+    <NutGiaiThich label={t("Đồng bộ tất cả chạy cho những kênh nào")} tieuDe={t('Nút "Đồng bộ tất cả"')}>
+      <p className="text-bo-muted">{t("Chỉ chạy cho các kênh online đã kết nối, bỏ qua kênh đang tạm ngưng tự động.")}</p>
+      <p className="mt-1.5 text-bo-muted">{t("Bán hàng tại quầy dùng thẳng tồn kho FCentric nên không cần đồng bộ.")}</p>
+    </NutGiaiThich>
+  );
+}
+
 /**
  * Danh sách gian hàng: mỗi sàn một dòng (KH mục B.2), bấm để mở trang quản lý của sàn hoặc bắt đầu kết nối.
  * Từ sm là bảng cột cố định (khung hẹp hơn bảng thì cuộn trong khung); dưới sm mỗi sàn một thẻ, không cuộn ngang.
@@ -68,7 +79,11 @@ export default function ChannelsPage() {
 
   return (
     <PageContainer>
-      <ListPageHeader title={t("Kênh bán hàng")} actions={hienNutDongBo ? <NutDongBoTatCa dongBo={dongBoTatCa} /> : null} />
+      <ListPageHeader
+        title={t("Kênh bán hàng")}
+        giaiThich={hienNutDongBo ? <GiaiThichDongBoTatCa /> : null}
+        actions={hienNutDongBo ? <NutDongBoTatCa dongBo={dongBoTatCa} /> : null}
+      />
       <div className="mt-4 space-y-4">
         <MockModeNotice show={isChannelMock} note={GHI_CHU_DU_LIEU_MAU_KENH} />
         <section className="overflow-hidden rounded-lg border border-bo-border bg-bo-surface shadow-sm">
