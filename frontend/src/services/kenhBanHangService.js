@@ -209,6 +209,10 @@ const realApi = {
 
   // ── Sản phẩm (Màn 7 - Liên kết & đưa sản phẩm lên sàn) ──
   taiSanPham: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/tai-san-pham`).then(data),
+  nhapSanPhamTuSan: (maKenh, payload) =>
+    apiClient.post(`${BASE}/${ma(maKenh)}/nhap-tu-san`, payload).then(data),
+  capNhatSanPhamTuSan: (maKenh, payload) =>
+    apiClient.post(`${BASE}/${ma(maKenh)}/cap-nhat-tu-san`, payload).then(data),
   dayVaLienKetSanPham: (maKenh, { chiChuaLienKet = false } = {}) =>
     apiClient.post(`${BASE}/${ma(maKenh)}/tu-dong-lien-ket`, null, chiChuaLienKet ? { params: { chiChuaLienKet: true } } : undefined).then(data),
   /**
@@ -513,6 +517,29 @@ const mockApi = {
     const chung = { soSku: res.soSku, soMoi: res.soMoi, soCapNhat: res.soCapNhat };
     if (laShopify(maKenh)) return chung;
     return { ...chung, soKhongKhop: res.soKhongKhop, skuKhongKhop: res.skuKhongKhop, soNgung: res.soNgung };
+  },
+  async nhapSanPhamTuSan(maKenh, payload) {
+    await mockKiemTraDaKetNoi(maKenh);
+    const sps = payload?.sanPhams ?? [];
+    const bts = sps.reduce((tong, sp) => tong + (sp.bienThes?.length ?? 0), 0);
+    return {
+      soSanPhamTaoMoi: sps.length,
+      soBienTheTaoMoi: bts,
+      soLienKetTaoMoi: bts,
+      soMauSacTaoMoi: 0,
+      soKichCoTaoMoi: 0,
+      soChatLieuTaoMoi: 0,
+      danhSachThuocTinhMoi: [],
+      soBoQua: 0,
+    };
+  },
+  async capNhatSanPhamTuSan(maKenh, payload) {
+    await mockKiemTraDaKetNoi(maKenh);
+    const mucs = payload?.mucs ?? [];
+    return {
+      soSanPhamCapNhat: mucs.filter((m) => m.capNhatTen).length,
+      soBienTheCapNhat: mucs.filter((m) => m.capNhatGia).length,
+    };
   },
   async dayVaLienKetSanPham(maKenh) {
     const k = String(maKenh ?? "").toUpperCase();

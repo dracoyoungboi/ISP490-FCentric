@@ -33,6 +33,7 @@ import { taiLaiKenhDaKetNoi } from "@/components/channel/kenhDaKetNoi";
 import { VUNG_CHAM_CONG_TAC } from "@/components/channel/KhuonCaiDat";
 import ThaoTacDongBo from "@/components/channel/ThaoTacDongBo";
 import CumThaoTacChonLoc from "@/components/channel/CumThaoTacChonLoc";
+import HopDoiChieuTaiSanPham from "@/components/channel/HopDoiChieuTaiSanPham";
 import ThanhNhacUyQuyen from "@/components/channel/ThanhNhacUyQuyen";
 import useDongBoNgay from "@/components/channel/useDongBoNgay";
 import useSanHienTai from "@/components/channel/useSanHienTai";
@@ -254,6 +255,12 @@ export default function ChannelMappingsPage() {
   const [hoiXoaLienKet, setHoiXoaLienKet] = useState(null); // { dong }
   const [hoiXoaNhieu, setHoiXoaNhieu] = useState(null); // { dsDong }
   const [hoiDayChon, setHoiDayChon] = useState(null); // { phamVi, dsDong, tenSpMau, soSpCha, soNgung }
+  const [doiChieuTai, setDoiChieuTai] = useState({
+    open: false,
+    key: 0,
+    sanPhamMoiTrenSan: [],
+    saiLechDaLienKet: [],
+  });
   const [headerBiAn, setHeaderBiAn] = useState(false);
   const headerAnchorRef = useRef(null);
   const bangRef = useRef(null);
@@ -398,6 +405,16 @@ export default function ChannelMappingsPage() {
         const kq = ketQuaTaiSanPham(res, SAN.ten);
         toast.success(kq.title, kq.message ? { description: kq.message } : undefined);
         taiLaiTatCa();
+        const coSpMoi = Array.isArray(res?.sanPhamMoiTrenSan) && res.sanPhamMoiTrenSan.length > 0;
+        const coSaiLech = Array.isArray(res?.saiLechDaLienKet) && res.saiLechDaLienKet.length > 0;
+        if (coSpMoi || coSaiLech) {
+          setDoiChieuTai((cu) => ({
+            open: true,
+            key: cu.key + 1,
+            sanPhamMoiTrenSan: res.sanPhamMoiTrenSan || [],
+            saiLechDaLienKet: res.saiLechDaLienKet || [],
+          }));
+        }
       } catch (error) {
         khiMatKetNoi(error);
         toast.error(getApiErrorMessage(error, t("Không tải được sản phẩm từ {{ten}}", { ten: SAN.ten })));
@@ -1662,6 +1679,19 @@ export default function ChannelMappingsPage() {
         confirmText={hoiDayChon?.phamVi === "TRON_BO" ? t("Đồng bộ trọn bộ") : t("Cập nhật ngay")}
         cancelText={t("Hủy bỏ")}
       />
+
+      {doiChieuTai.open ? (
+        <HopDoiChieuTaiSanPham
+          key={doiChieuTai.key}
+          open={doiChieuTai.open}
+          onOpenChange={(mo) => setDoiChieuTai((cu) => ({ ...cu, open: mo }))}
+          maKenh={SAN.maKenh}
+          tenSan={SAN.ten}
+          sanPhamMoiTrenSan={doiChieuTai.sanPhamMoiTrenSan}
+          saiLechDaLienKet={doiChieuTai.saiLechDaLienKet}
+          onHoanTat={taiLaiTatCa}
+        />
+      ) : null}
 
       {/* Sticky Floating Pill ở đáy màn hình: chỉ xuất hiện khi đã cuộn khuất Header hoặc trên thiết bị di động */}
       {daChon.length > 0 && (headerBiAn || laDienThoai) ? (
