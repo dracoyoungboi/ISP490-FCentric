@@ -90,13 +90,16 @@ export default function ChannelsPage() {
           <div className="w-full sm:overflow-x-auto">
             <table className="w-full text-sm max-sm:block sm:min-w-[960px] sm:table-fixed cam-ung:sm:max-lg:min-w-0 cam-ung:sm:max-lg:table-auto">
               <colgroup className="max-sm:hidden cam-ung:sm:max-lg:hidden">
-                <col />
-                <col className="w-[176px]" />
-                <col className="w-[212px]" />
-                <col className="w-[148px]" />
+                {/* Dưới 1536px: Gian hàng lấy phần còn lại, các cột khác cố định. Từ 1536px chia theo tỉ lệ để mọi cột
+                    cùng giãn, không dồn hết phần dư vào Gian hàng; ở 1536px các cột vẫn xấp xỉ bản cố định, chữ
+                    "Tồn kho, đơn hàng · mỗi 5 phút" và thẻ "Hết hạn ủy quyền" nằm một dòng. */}
+                <col className="2xl:w-[32%]" />
+                <col className="w-[176px] 2xl:w-[14%]" />
+                <col className="w-[212px] 2xl:w-[19%]" />
+                <col className="w-[148px] 2xl:w-[12%]" />
                 {/* Đủ chỗ cho tên bước đang chạy và "34/78 SKU · 44%" */}
-                <col className="w-[184px]" />
-                <col className="w-[100px]" />
+                <col className="w-[184px] 2xl:w-[15%]" />
+                <col className="w-[100px] 2xl:w-[8%]" />
               </colgroup>
               <thead className="max-sm:hidden">
                 <tr className="border-b border-bo-border bg-bo-surface-subtle">
