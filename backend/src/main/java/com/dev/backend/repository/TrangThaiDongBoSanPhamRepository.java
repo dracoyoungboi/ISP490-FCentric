@@ -186,5 +186,18 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
             @Param("kenhBanId") Integer kenhBanId,
             @Param("sanPhamIds") Collection<Integer> sanPhamIds
     );
+
+    /** Lấy toàn bộ liên kết của 1 sản phẩm kèm kênh, biến thể và thuộc tính để đánh dấu dirty / tự động đẩy ngầm. */
+    @Query("""
+        SELECT t FROM TrangThaiDongBoSanPham t
+        JOIN FETCH t.kenhBanHang k
+        JOIN FETCH t.bienTheSanPham bt
+        JOIN FETCH bt.sanPham sp
+        LEFT JOIN FETCH bt.mauSac
+        LEFT JOIN FETCH bt.size
+        LEFT JOIN FETCH bt.chatLieu
+        WHERE sp.id = :sanPhamId
+    """)
+    List<TrangThaiDongBoSanPham> findBySanPhamIdWithDetails(@Param("sanPhamId") Integer sanPhamId);
 }
 

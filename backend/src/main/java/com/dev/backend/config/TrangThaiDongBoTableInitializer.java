@@ -22,6 +22,11 @@ public class TrangThaiDongBoTableInitializer implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         themCotNeuChuaTonTai("so_luong_da_day", "INT DEFAULT NULL");
         themCotNeuChuaTonTai("ngay_day_ton_cuoi", "DATETIME DEFAULT NULL");
+        themCotNeuChuaTonTai("info_dirty", "TINYINT(1) NOT NULL DEFAULT 0");
+        themCotNeuChuaTonTai("price_dirty", "TINYINT(1) NOT NULL DEFAULT 0");
+        themCotNeuChuaTonTai("image_dirty", "TINYINT(1) NOT NULL DEFAULT 0");
+        themCotNeuChuaTonTai("info_signature", "VARCHAR(128) NULL");
+        themCotNeuChuaTonTai("last_info_sync_at", "DATETIME(6) NULL");
         nangCapKieuCotKenhBanHang();
         nangCapCotSangText("cau_hinh_he_thong", "gia_tri");
         themCotBangLichSuThayDoi("ma_doi_tuong", "VARCHAR(100) NULL");
