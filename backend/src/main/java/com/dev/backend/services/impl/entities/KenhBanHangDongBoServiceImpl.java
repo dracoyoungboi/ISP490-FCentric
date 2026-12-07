@@ -3892,9 +3892,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 : BigDecimal.ZERO;
         Integer soLuongSeDay = bienTheId != null && seDayTheoBienThe != null ? seDayTheoBienThe.get(bienTheId) : null;
 
-        BigDecimal giaBanSan = item.getGiaBanSan() != null ? item.getGiaBanSan() : (bt != null ? bt.getGiaBan() : null);
-        BigDecimal giaBan = bt != null ? bt.getGiaBan() : null;
-        Boolean lechGia = (item.getGiaBanSan() != null && giaBan != null) ? item.getGiaBanSan().compareTo(giaBan) != 0 : Boolean.FALSE;
+        BigDecimal giaBanSan = giaBanSanHienThi(item, bt);
+        Boolean lechGia = tinhCoLechGia(item, bt);
 
         String anhBienThe = (bienTheId != null && anhTheoBienThe != null) ? anhTheoBienThe.get(bienTheId) : null;
         String anhHienThi = (anhBienThe != null) ? anhBienThe : (sanPhamId != null && anhTheoSanPham != null ? anhTheoSanPham.get(sanPhamId) : null);
@@ -3925,7 +3924,22 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 .trangThaiLienKet(mapStatusToFrontend(item.getTrangThaiDongBo(), item.getChoPhepDongBo()))
                 .ngayDongBoCuoi(item.getNgayDongBoCuoi())
                 .chiTietLoi(item.getChiTietLoi())
+                .infoDirty(Boolean.TRUE.equals(item.getInfoDirty()))
+                .priceDirty(Boolean.TRUE.equals(item.getPriceDirty()))
+                .imageDirty(Boolean.TRUE.equals(item.getImageDirty()))
+                .lastInfoSyncAt(item.getLastInfoSyncAt())
                 .build();
+    }
+
+    private static BigDecimal giaBanSanHienThi(TrangThaiDongBoSanPham item, BienTheSanPham bt) {
+        return item.getGiaBanSan() != null ? item.getGiaBanSan() : (bt != null ? bt.getGiaBan() : null);
+    }
+
+    private static Boolean tinhCoLechGia(TrangThaiDongBoSanPham item, BienTheSanPham bt) {
+        BigDecimal giaBan = bt != null ? bt.getGiaBan() : null;
+        return (item.getGiaBanSan() != null && giaBan != null)
+                ? item.getGiaBanSan().compareTo(giaBan) != 0
+                : Boolean.FALSE;
     }
 
     private LienKetSanPhamDto toLienKetDto(TrangThaiDongBoSanPham item, Map<Integer, BigDecimal> khaDungTheoBienThe,
@@ -4180,9 +4194,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
         BienTheSanPham bt = saved.getBienTheSanPham();
         Integer sanPhamId = bt != null && bt.getSanPham() != null ? bt.getSanPham().getId() : null;
-        BigDecimal giaBanSanSaved = saved.getGiaBanSan() != null ? saved.getGiaBanSan() : (bt != null ? bt.getGiaBan() : null);
-        BigDecimal giaBanSaved = bt != null ? bt.getGiaBan() : null;
-        Boolean lechGiaSaved = (saved.getGiaBanSan() != null && giaBanSaved != null) ? saved.getGiaBanSan().compareTo(giaBanSaved) != 0 : Boolean.FALSE;
+        BigDecimal giaBanSanSaved = giaBanSanHienThi(saved, bt);
+        Boolean lechGiaSaved = tinhCoLechGia(saved, bt);
         boolean choPhep = saved.getChoPhepDongBo() == null || saved.getChoPhepDongBo();
         BigDecimal khaDung = (request.getBienTheSanPhamId() != null && bt != null && bt.getId() != null)
                 ? khaDungToanChuoi(bt.getId()) : null;
@@ -4217,6 +4230,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 .trangThaiLienKet(mapStatusToFrontend(saved.getTrangThaiDongBo(), saved.getChoPhepDongBo()))
                 .ngayDongBoCuoi(saved.getNgayDongBoCuoi())
                 .chiTietLoi(saved.getChiTietLoi())
+                .infoDirty(Boolean.TRUE.equals(saved.getInfoDirty()))
+                .priceDirty(Boolean.TRUE.equals(saved.getPriceDirty()))
+                .imageDirty(Boolean.TRUE.equals(saved.getImageDirty()))
+                .lastInfoSyncAt(saved.getLastInfoSyncAt())
                 .build();
     }
 
@@ -7188,12 +7205,14 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             Map.of(bt.getId(), tt))
                             .get(bt.getId())
                     : null;
+            boolean choPhepDongBo = tt.getChoPhepDongBo() == null || tt.getChoPhepDongBo();
             return LienKetSanPhamDto.builder()
                     .id(tt.getId())
                     .skuSan(tt.getMaSanPhamKenh())
                     .tenSanPhamSan(bt != null && bt.getSanPham() != null ? bt.getSanPham().getTenSanPham() : null)
                     .tenBienTheSan(bt != null ? buildVariantName(bt) : null)
-                    .giaBanSan(bt != null ? bt.getGiaBan() : null)
+                    .giaBanSan(giaBanSanHienThi(tt, bt))
+                    .lechGia(tinhCoLechGia(tt, bt))
                     .bienTheSanPhamId(bt != null ? bt.getId() : null)
                     .sanPhamId(sanPhamIdCuaDong)
                     .anhDaiDien(anhDaiDienCuaSanPham(sanPhamIdCuaDong))
@@ -7205,10 +7224,14 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     .soLuongDaDay(soDaDay(tt))
                     .soLuongSeDay(soLuongSeDay)
                     .ngayDayTonCuoi(tt.getNgayDayTonCuoi())
-                    .choPhepDongBo(true)
-                    .trangThaiLienKet(mapStatusToFrontend(tt.getTrangThaiDongBo(), true))
+                    .choPhepDongBo(choPhepDongBo)
+                    .trangThaiLienKet(mapStatusToFrontend(tt.getTrangThaiDongBo(), choPhepDongBo))
                     .ngayDongBoCuoi(tt.getNgayDongBoCuoi())
                     .chiTietLoi(tt.getChiTietLoi())
+                    .infoDirty(Boolean.TRUE.equals(tt.getInfoDirty()))
+                    .priceDirty(Boolean.TRUE.equals(tt.getPriceDirty()))
+                    .imageDirty(Boolean.TRUE.equals(tt.getImageDirty()))
+                    .lastInfoSyncAt(tt.getLastInfoSyncAt())
                     .build();
         } finally {
             if (daKhoa && khoa != null) {
