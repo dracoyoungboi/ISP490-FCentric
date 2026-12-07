@@ -10,6 +10,7 @@ import {
   phanTrangTheoSanPham,
   gioChungCuaNhom,
   conDongBo,
+  coThayDoiChoDay,
   laChoDay,
   nhomDangMo,
   tinhSoSeDay,
@@ -132,16 +133,27 @@ test("phanTrangTheoSanPham: tongSku là tổng SKU khớp lọc trên mọi tran
   assert.equal(phanTrangTheoSanPham([], ds, { page: 0, size: 20 }).tongSku, 0);
 });
 
-test("laChoDay: lệch số, vừa bật lại; dòng ngừng và dòng lỗi không tính", () => {
+test("laChoDay: lệch số hoặc chưa từng đẩy; dòng ngừng và dòng lỗi không tính", () => {
   const dang = { trangThaiLienKet: "da_lien_ket", soLuongDaDay: 5 };
   assert.equal(laChoDay(dang, 5), false);
   assert.equal(laChoDay(dang, 6), true);
   assert.equal(laChoDay(dang, null), false, "chưa tải quy tắc thì không đoán");
-  assert.equal(laChoDay(dang, 5, true), true, "vừa bật lại: chờ đẩy dù số trùng");
+  assert.equal(laChoDay(dang, 5, true), false, "vừa bật lại nhưng số tồn khớp thì không chờ đẩy");
   assert.equal(laChoDay({ trangThaiLienKet: "da_lien_ket", soLuongDaDay: null }, 0), true, "chưa đẩy lần nào");
   assert.equal(laChoDay({ trangThaiLienKet: "chua_lien_ket", soLuongDaDay: 5 }, 9, true), false);
   assert.equal(laChoDay({ trangThaiLienKet: "loi", soLuongDaDay: 5 }, 9), false);
   assert.equal(laChoDay({ trangThaiLienKet: "da_lien_ket", soLuongKhaDung: 135, soLuongDaDay: 122, soLuongSeDay: 122 }, 122), false);
+});
+
+test("coThayDoiChoDay: chỉ bật khi đang đồng bộ và có cờ dirty", () => {
+  assert.equal(coThayDoiChoDay(null), false);
+  assert.equal(coThayDoiChoDay(undefined), false);
+  assert.equal(coThayDoiChoDay({ trangThaiLienKet: "chua_lien_ket", infoDirty: true }), false);
+  assert.equal(coThayDoiChoDay({ trangThaiLienKet: "da_lien_ket", choPhepDongBo: false, infoDirty: true }), false);
+  assert.equal(coThayDoiChoDay({ trangThaiLienKet: "da_lien_ket", infoDirty: true }), true);
+  assert.equal(coThayDoiChoDay({ trangThaiLienKet: "da_lien_ket", priceDirty: true }), true);
+  assert.equal(coThayDoiChoDay({ trangThaiLienKet: "da_lien_ket", imageDirty: true }), true);
+  assert.equal(coThayDoiChoDay({ trangThaiLienKet: "da_lien_ket", infoDirty: false, priceDirty: false, imageDirty: false }), false);
 });
 
 test("gioChungCuaNhom: giờ gặp nhiều nhất, bỏ dòng ngừng và dòng chưa đẩy", () => {
