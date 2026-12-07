@@ -114,37 +114,30 @@ function canNhapKho(roles) {
     return roles.some(r => VAI_TRO_TAO_YEU_CAU_NHAP.includes(r));
 }
 
-// Kho Trung Chuyển (hàng đang đi đường) không xét tồn tối thiểu: còn hàng là "Đang vận chuyển", hết thì không có tình trạng
-// (null) — nên không vào tab Hết hàng / Sắp hết / Bình thường / Dư hàng và ô Cảnh báo
-function trangThaiTon(item, laTrungChuyen = false) {
-    const kha = Number(item.tongSoLuongKhaDung ?? item.onHand ?? 0);
-    if (laTrungChuyen) return kha > 0 ? "dang_van_chuyen" : null;
-    const min = Number(item.mucTonToiThieu ?? 0);
-    if (kha <= 0) return "het_hang";
-    if (min > 0 && kha <= min) return "thieu_hang";
-    if (min > 0 && kha <= min * 1.5) return "binh_thuong";
-    return "du_hang";
-}
+// Tình trạng tồn do máy chủ tính (luật chung với Tổng quan, Chi tiết kho, Báo cáo sản phẩm, tệp Excel): so số có thể bán
+// của mã ở kho với tồn tối thiểu. null: không xét (kho chưa từng nhập mã, mã ngừng kinh doanh, Kho Trung Chuyển đã hết)
+// — không vào tab Hết hàng / Sắp hết hàng / Còn hàng và ô Cảnh báo.
+const trangThaiTon = (item) => item.tinhTrang ?? null;
 
-// Tên tình trạng tồn; màu thẻ tra theo tên ở constants/trangThai ("Bình thường": biểu tượng xanh lá + chữ, không khung).
+// Tên tình trạng tồn; màu thẻ tra theo tên ở constants/trangThai ("Còn hàng": biểu tượng xanh lá + chữ, viền mảnh).
 // "Sắp hết hàng" (trước là "Thiếu hàng") để không trùng tên cờ "Thiếu hàng" của đơn kênh (đơn không giao được).
 // i18n-giu-nguyen: nhãn đưa vào StatusBadge (badge tự dịch lúc vẽ, tra màu theo tên Việt)
 const STATUS_CFG = {
     het_hang: { label: "Hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
     thieu_hang: { label: "Sắp hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
-    binh_thuong: { label: "Bình thường" }, // i18n-giu-nguyen: nhãn StatusBadge
-    du_hang: { label: "Dư hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
+    con_hang: { label: "Còn hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
     dang_van_chuyen: { label: "Đang vận chuyển" }, // i18n-giu-nguyen: nhãn StatusBadge
 };
 
-// Tab tình trạng tồn (bố cục A+G) — mã tab trên URL ?tinhTrang=, `key` là kết quả của trangThaiTon()
+// Tab tình trạng tồn (bố cục A+G) — mã tab trên URL ?tinhTrang=, `key` là tinhTrang máy chủ gửi
 const TRANG_THAI_FILTERS = [
     { value: "tat-ca", key: "tat_ca", label: t("Tất cả") },
     { value: "het-hang", key: "het_hang", label: t("Hết hàng") },
     { value: "thieu-hang", key: "thieu_hang", label: t("Sắp hết hàng") },
-    { value: "binh-thuong", key: "binh_thuong", label: t("Bình thường") },
-    { value: "du-hang", key: "du_hang", label: t("Dư hàng") },
+    { value: "con-hang", key: "con_hang", label: t("Còn hàng") },
 ];
+// Đường dẫn cũ (đã lưu, chia sẻ) trước khi gộp Bình thường và Dư hàng vào Còn hàng
+const TAB_CU = { "binh-thuong": "con-hang", "du-hang": "con-hang" };
 const TAB_VALUES = TRANG_THAI_FILTERS.map(tt => tt.value);
 // Hết hàng / Sắp hết hàng là cảnh báo tồn thấp (SRS 4.4 "Low Stock"): chỉ quản trị viên, quản lý kho, nhân viên kho.
 // Nhân viên mua hàng, bán hàng vẫn xem tồn và cột Tình trạng, không có thẻ lọc và ô cảnh báo.
@@ -153,10 +146,19 @@ const TAB_VALUES_KHONG_CANH_BAO = TAB_VALUES.filter(v => !TAB_CANH_BAO.includes(
 const TAB_MAC_DINH = "tat-ca";
 
 // Dòng thuộc tab nào: cùng một hàm cho bảng và số trên tab (R1)
-const khopTab = (item, tab, laTrungChuyen) => {
+const khopTab = (item, tab) => {
     const cfg = TRANG_THAI_FILTERS.find(tt => tt.value === tab);
-    return !cfg || cfg.key === "tat_ca" || trangThaiTon(item, laTrungChuyen) === cfg.key;
+    return !cfg || cfg.key === "tat_ca" || trangThaiTon(item) === cfg.key;
 };
+
+/** Chú thích khi rê chuột vào thẻ tình trạng: số đem so với tồn tối thiểu. */
+function chuThichTinhTrang(item) {
+    if (item.coTheBan == null || item.tonToiThieu == null) return undefined;
+    return t("Có thể bán {{so}} · tồn tối thiểu {{min}}", {
+        so: formatNumber(item.coTheBan),
+        min: formatNumber(item.tonToiThieu),
+    });
+}
 
 // Khổ điện thoại (< 768px, như lớp md: của Tailwind): thẻ thay cho bảng. Phần lô chỉ vẽ ở một trong hai kiểu để
 // không tải lô hai lần (thẻ và bảng cùng nằm trong trang, CSS ẩn một bên).
@@ -201,6 +203,11 @@ export default function TonKhoTongQuan() {
     // Tab tình trạng trên URL (?tinhTrang=); giữ nguyên ?kho= từ Tổng quan
     const [trangThaiFilter, setTrangThaiFilter] = useTabTrenUrl(
         xemCanhBao ? TAB_VALUES : TAB_VALUES_KHONG_CANH_BAO, TAB_MAC_DINH, { ten: "tinhTrang" });
+    // Liên kết cũ ?tinhTrang=binh-thuong | du-hang: mở tab Còn hàng thay vì rơi về Tất cả
+    const tabCu = TAB_CU[searchParams.get("tinhTrang")];
+    useEffect(() => {
+        if (tabCu) setTrangThaiFilter(tabCu);
+    }, [tabCu, setTrangThaiFilter]);
 
     // ── Data state ──────────────────────────────────────────────────────────
     const [data, setData] = useState([]);
@@ -416,7 +423,7 @@ export default function TonKhoTongQuan() {
 
     // Filter phía client
     const laTrungChuyen = (item) => khoAoIds.has(item.khoId);
-    const filteredData = data.filter(item => khopTab(item, trangThaiFilter, laTrungChuyen(item)));
+    const filteredData = data.filter(item => khopTab(item, trangThaiFilter));
 
     // Cắt trang tại chỗ; trang đang xem vượt quá số trang (đổi tab qua đường dẫn, tải lại ít dòng hơn) thì về trang cuối
     const totalPages = Math.max(1, Math.ceil(filteredData.length / pageSize));
@@ -435,7 +442,7 @@ export default function TonKhoTongQuan() {
     const statusTabs = TRANG_THAI_FILTERS.filter(tt => xemCanhBao || !TAB_CANH_BAO.includes(tt.value)).map(tt => ({
         value: tt.value,
         label: tt.label,
-        count: loading || loadError || !hasLoaded ? null : data.filter(item => khopTab(item, tt.value, laTrungChuyen(item))).length,
+        count: loading || loadError || !hasLoaded ? null : data.filter(item => khopTab(item, tt.value)).length,
     }));
     const tabLabel = TRANG_THAI_FILTERS.find(tt => tt.value === trangThaiFilter)?.label;
     const hasFilter = Boolean(keyword.trim() || tuKhoaDaApDung);
@@ -620,7 +627,7 @@ export default function TonKhoTongQuan() {
                                         <Divider />
                                         <SummaryItem
                                             label={t("Cảnh báo (hết / sắp hết)")}
-                                            value={`${filteredData.filter(i => ["het_hang", "thieu_hang"].includes(trangThaiTon(i, laTrungChuyen(i)))).length} SKU`}
+                                            value={`${filteredData.filter(i => ["het_hang", "thieu_hang"].includes(trangThaiTon(i))).length} SKU`}
                                             valueClass="text-bo-danger"
                                         />
                                     </>
@@ -727,8 +734,8 @@ export default function TonKhoTongQuan() {
                         {pageItems.map((item, idx) => {
                             // Kho Trung Chuyển: như bảng — không tồn tối thiểu, hết hàng thì không có tình trạng, không Yêu cầu nhập
                             const trungChuyen = laTrungChuyen(item);
-                            const statusKey = trangThaiTon(item, trungChuyen);
-                            const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? STATUS_CFG.binh_thuong : null;
+                            const statusKey = trangThaiTon(item);
+                            const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? null : null;
                             const coNutNhap = showNhapKho && !trungChuyen;
                             const { onHand, incoming, outgoing, freeToUse, giaTri } = soTon(item);
                             const mauCo = [item.tenMau, item.tenSize ?? item.maSize].filter(Boolean).join(" / ");
@@ -738,7 +745,7 @@ export default function TonKhoTongQuan() {
                                 <li key={`${item.bienTheId}-${item.khoId}-${idx}`} className="px-4 py-3">
                                     <div className="flex items-start justify-between gap-3">
                                         <p className="line-clamp-2 min-w-0 font-semibold leading-5 text-bo-foreground">{item.tenSanPham}</p>
-                                        {statusCfg ? <StatusBadge label={statusCfg.label} /> : null}
+                                        {statusCfg ? <span className="shrink-0" title={chuThichTinhTrang(item)}><StatusBadge label={statusCfg.label} /></span> : null}
                                     </div>
                                     <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-slate-600">
                                         {item.maMauHex && (
@@ -769,7 +776,8 @@ export default function TonKhoTongQuan() {
                                     ) : null}
                                     <div className={`mt-2 flex items-center justify-between gap-3 ${coNutNhap ? "min-h-9" : ""}`}>
                                         <span className="min-w-0 text-[13px] text-bo-muted">
-                                            {t("Tối thiểu")} {trungChuyen || item.mucTonToiThieu == null ? "—" : formatNumber(item.mucTonToiThieu)}
+                                            {t("Tối thiểu")} {trungChuyen || item.tonToiThieu == null ? "—" : formatNumber(item.tonToiThieu)}
+                                            {!trungChuyen && item.tonToiThieuMacDinh ? ` (${t("mặc định")})` : ""}
                                             {xemGiaVon ? (
                                                 <>
                                                     {" · "}
@@ -843,8 +851,8 @@ export default function TonKhoTongQuan() {
                         <tbody className="divide-y divide-bo-border">
                             {pageItems.map((item, idx) => {
                                 const trungChuyen = laTrungChuyen(item);
-                                const statusKey = trangThaiTon(item, trungChuyen);
-                                const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? STATUS_CFG.binh_thuong : null;
+                                const statusKey = trangThaiTon(item);
+                                const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? null : null;
 
                                 const so = soTon(item);
                                 const { onHand, incoming, outgoing, freeToUse, giaTri } = so;
@@ -902,7 +910,7 @@ export default function TonKhoTongQuan() {
                                                 {item.tenKho ? ` · ${item.tenKho}` : ""}
                                             </p>
                                             <div className="mt-1.5 hidden flex-wrap items-center gap-2 cam-ung:max-lg:flex">
-                                                {statusCfg ? <StatusBadge label={statusCfg.label} /> : null}
+                                                {statusCfg ? <span title={chuThichTinhTrang(item)}><StatusBadge label={statusCfg.label} /></span> : null}
                                                 {showNhapKho && !trungChuyen ? (
                                                     <Button
                                                         type="button"
@@ -946,10 +954,18 @@ export default function TonKhoTongQuan() {
                                         </td>
 
                                         <td className="px-3 py-3 text-right text-xs tabular-nums cam-ung:max-lg:hidden">
-                                            {trungChuyen || item.mucTonToiThieu == null ? (
+                                            {trungChuyen || item.tonToiThieu == null ? (
                                                 <span className="text-bo-muted">—</span>
                                             ) : (
-                                                <span className="font-semibold text-slate-600">{formatNumber(item.mucTonToiThieu)}</span>
+                                                <>
+                                                    <span className="font-semibold text-slate-600">{formatNumber(item.tonToiThieu)}</span>
+                                                    {/* Sản phẩm để trống tồn tối thiểu: đang dùng ngưỡng mặc định ở Cấu hình */}
+                                                    {item.tonToiThieuMacDinh ? (
+                                                        <span className="block whitespace-nowrap text-[11px] font-normal text-bo-muted" title={t("Sản phẩm chưa đặt tồn tối thiểu: dùng ngưỡng mặc định ở Cấu hình")}>
+                                                            {t("mặc định")}
+                                                        </span>
+                                                    ) : null}
+                                                </>
                                             )}
                                         </td>
                                         {xemGiaVon ? (
@@ -958,7 +974,7 @@ export default function TonKhoTongQuan() {
 
                                         <td className="px-3 py-3 cam-ung:max-lg:hidden">
                                             {statusCfg ? (
-                                                <StatusBadge label={statusCfg.label} />
+                                                <span title={chuThichTinhTrang(item)}><StatusBadge label={statusCfg.label} /></span>
                                             ) : (
                                                 <span className="text-bo-muted">—</span>
                                             )}

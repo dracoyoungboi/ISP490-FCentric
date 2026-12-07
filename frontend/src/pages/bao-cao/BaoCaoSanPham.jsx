@@ -31,14 +31,15 @@ import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
 import { formatCurrency, formatCurrencyCompact, formatNumber, formatPercent } from "@/utils/formatters";
 import { MOC_NGAY, khoangMoc, ngayMay, ngayVN } from "./tinhBaoCaoDoanhThu";
 import {
-  N, NHOM, TINH_TRANG, boLocTuUrl, chuoiBoLocUrl, demNhom, doiHang, ghiBoLocLenUrl, khongPhanLoai, locNhom, loiKhoang, maTran, oSapHet,
+  N, NHOM, TINH_TRANG, boLocTuUrl, chuoiBoLocUrl, demNhom, doiHang, ghiBoLocLenUrl, khongPhanLoai, locNhom, loiKhoang, maTran, canhBaoO,
   tenTepExcel, timKiem, tyLeTang, xep,
 } from "./tinhBaoCaoSanPham";
 import { t, tDuLieu } from "@/i18n";
 
 /*
  * Báo cáo sản phẩm (bố cục như Báo cáo tồn kho, mẫu 2 chốt 05/11/2026):
- * - Một hàng: tab nhóm (Tất cả / Có bán / Sắp hết hàng / Dư hàng / Không bán), kỳ, kho, kênh, tìm kiếm.
+ * - Một hàng: tab nhóm (Tất cả / Có bán / Không bán / Hết hàng / Sắp hết hàng), kỳ, kho, kênh, tìm kiếm. Tình trạng
+ *   cùng luật với Báo cáo tồn kho (số có thể bán so với tồn tối thiểu, mức tệ nhất của các mã ở các kho đang xem).
  * - Bảng theo sản phẩm, bấm "Chi tiết" mở ma trận màu × size (bán / còn), tỷ trọng kênh, bán mỗi ngày.
  * - Chân bảng: dòng tổng của nhóm đang xem, phân trang, giờ cập nhật. Xuất Excel do máy chủ dựng (cùng số với màn).
  * - Tab, kỳ, kho, kênh nằm trên đường dẫn (?nhom, ?ky | ?tu&den, ?kho, ?kenh): thẻ Bán chạy ở Tổng quan mở đúng kỳ và kho.
@@ -49,8 +50,6 @@ import { t, tDuLieu } from "@/i18n";
 
 const TH = "h-10 px-3 text-[11px] font-semibold uppercase tracking-wide text-bo-muted whitespace-nowrap";
 const O_NGAY = "h-9 min-w-0 rounded-md border border-bo-border bg-white px-2 text-sm text-bo-foreground focus:border-bo-primary focus:outline-none focus:ring-2 focus:ring-bo-primary/15";
-const SAP_HET = 14;
-const DU_HANG = 90; // cùng ngưỡng máy chủ (BaoCaoSanPhamService.DU_HANG_TREN_NGAY)
 
 const loiCua = (e) => e?.response?.data?.message || e?.message || "";
 // Chữ thay thế máy chủ điền khi trống (BaoCaoSanPhamService, Excel dùng chung nên máy chủ giữ tiếng Việt) → dịch; tên thật giữ nguyên
@@ -72,20 +71,20 @@ function SoVoi({ nay, truoc }) {
 }
 
 /**
- * Đủ bán bao nhiêu ngày: dưới 7 đỏ, dưới 14 cam; hết hàng mà có bán thì "đã hết". So ngưỡng trên số máy chủ gửi (cùng
- * phép so của nhãn tình trạng), số hiện ra làm tròn xuống: 13,7 ngày là "13 ngày" màu cam, khớp nhãn Sắp hết hàng.
+ * Đủ bán bao nhiêu ngày (chỉ là số tham khảo tốc độ bán, không tô màu: cảnh báo tồn là cột Tình trạng); hết hàng mà
+ * có bán thì "đã hết". Số hiện ra làm tròn xuống.
  * soNgayKy (chỉ ở bảng): hàng về kho giữa kỳ nên bình quân chia ít ngày hơn kỳ thì ghi "tính N ngày" bên dưới, để người
  * xem hiểu vì sao bán ít mà đủ bán ngắn.
  */
 function DuBan({ p, soNgayKy }) {
   if (p.duBanNgay == null) return <span className="text-bo-muted">{N(p.khaDung) ? t("không bán") : "—"}</span>;
-  if (!N(p.khaDung)) return <span className="font-semibold text-bo-danger">{t("đã hết")}</span>;
+  if (!N(p.khaDung)) return <span className="text-bo-muted">{t("đã hết")}</span>;
   const d = N(p.duBanNgay);
   const n = Math.floor(d);
   const soNgayBan = N(p.soNgayBan);
   return (
     <>
-      <span className={cn("whitespace-nowrap", d < 7 ? "font-semibold text-bo-danger" : d < SAP_HET ? "font-semibold text-bo-warning" : "text-slate-700")}>
+      <span className="whitespace-nowrap text-slate-700">
         {d < 1 ? t("dưới 1 ngày") : n > 365 ? t("hơn 1 năm") : t("{{n}} ngày", { n: formatNumber(n) })}
       </span>
       {soNgayKy && soNgayBan > 0 && soNgayBan < soNgayKy ? (
@@ -97,7 +96,7 @@ function DuBan({ p, soNgayKy }) {
   );
 }
 
-/** Chữ "Đủ bán" gạch chấm: bấm mở hộp giải thích cách tính (công thức, số ngày bán của kỳ, ngưỡng tình trạng). */
+/** Chữ "Đủ bán" gạch chấm: bấm mở hộp giải thích cách tính (công thức, số ngày bán của kỳ). */
 function NhanDuBan({ soNgayKy, align }) {
   return (
     <GiaiThich
@@ -108,8 +107,6 @@ function NhanDuBan({ soNgayKy, align }) {
       dong={[
         [t("Đã bán"), t("mọi kênh, đã trừ hàng trả")],
         [t("Số ngày bán"), soNgayKy ? t("{{n}} ngày của kỳ", { n: formatNumber(soNgayKy), count: soNgayKy }) : "—"],
-        [t("Dưới {{n}} ngày", { n: SAP_HET }), t("Sắp hết hàng")],
-        [t("Trên {{n}} ngày", { n: DU_HANG }), t("Dư hàng")],
       ]}
       ghiChu={t("Hàng về kho lần đầu giữa kỳ thì số ngày bán tính từ ngày hàng về. Số đổi theo kỳ đang chọn; mã không bán được cái nào ghi “không bán”.")}
     >
@@ -138,9 +135,10 @@ function Hang({ p, coBanKyTruoc }) {
   return <>{t("Hạng {{hang}}", { hang: p.hang })}{doi ? <>{" "}{doi}</> : null} · </>;
 }
 
+/** Thẻ tình trạng tồn; không xét (chưa từng nhập về kho đang xem, ngừng kinh doanh) thì "—" như Báo cáo tồn kho. */
 function TinhTrang({ ma }) {
   const tt = TINH_TRANG[ma];
-  return tt ? <StatusBadge label={tt.label} nhom={tt.nhom} /> : null;
+  return tt ? <StatusBadge label={tt.label} /> : <span className="text-bo-muted">—</span>;
 }
 
 function Anh({ p, co = "size-12" }) {
@@ -175,28 +173,33 @@ function DuongNho({ arr }) {
 /** Chú thích khi rê chuột của một ô / một mã: "SKU: bán 5, còn 12", ô gộp nhiều mã thì mỗi mã một dòng. */
 const moTaMa = (ds) => ds.map((b) => t("{{maSku}}: bán {{ban}}, còn {{con}}", { maSku: b.maSku, ban: formatNumber(N(b.soLuong)), con: formatNumber(N(b.khaDung)) })).join("\n");
 
-/** Chú thích dưới ma trận / danh sách mã: mức đậm theo số bán, viền đỏ khi còn dưới 7 ngày bán. */
+/** Chú thích dưới ma trận / danh sách mã: mức đậm theo số bán, viền đỏ khi hết hàng, viền cam khi sắp hết hàng. */
 function ChuThichMaTran() {
   return (
     <p className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-bo-muted">
       <span className="inline-flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-[3px]" style={{ background: "rgba(13, 97, 228, 0.38)" }} aria-hidden="true" />{t("đậm = bán nhiều")}</span>
-      <span className="inline-flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-[3px] bg-white ring-1 ring-inset ring-red-300" aria-hidden="true" />{t("còn dưới 7 ngày bán")}</span>
+      <span className="inline-flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-[3px] bg-white ring-1 ring-inset ring-red-300" aria-hidden="true" />{t("hết hàng")}</span>
+      <span className="inline-flex items-center gap-1.5"><i className="inline-block size-2.5 rounded-[3px] bg-white ring-1 ring-inset ring-amber-400" aria-hidden="true" />{t("sắp hết hàng")}</span>
     </p>
   );
 }
 
-/** Ô bán / còn của ma trận (hoặc một mã): số bán đậm theo mức bán, viền đỏ và chữ cho trình đọc màn hình khi sắp hết. */
+/**
+ * Ô bán / còn của ma trận (hoặc một mã): số bán đậm theo mức bán; viền đỏ khi hết hàng, viền cam khi sắp hết hàng (tình
+ * trạng tồn như Báo cáo tồn kho), kèm chữ cho trình đọc màn hình.
+ */
 function OBanCon({ o, max, as = "td", className }) {
   const Tag = as;
   const ban = N(o.soLuong), con = N(o.khaDung);
-  const thieu = oSapHet(o);
+  const canh = canhBaoO(o);
   return (
     <Tag title={moTaMa(o.dong)}
-      className={cn("h-10 min-w-[56px] whitespace-nowrap rounded-md px-1.5 text-center leading-tight", thieu && "ring-1 ring-inset ring-red-300", className)}
+      className={cn("h-10 min-w-[56px] whitespace-nowrap rounded-md px-1.5 text-center leading-tight",
+        canh === "het" && "ring-1 ring-inset ring-red-300", canh === "sap" && "ring-1 ring-inset ring-amber-400", className)}
       style={{ background: ban > 0 ? `rgba(13, 97, 228, ${(0.06 + (ban / max) * 0.32).toFixed(2)})` : "#f8fafc" }}>
       <b className={cn("block text-[13px]", ban > 0 ? "text-bo-foreground" : "font-normal text-bo-muted")}>{formatNumber(ban)}</b>
-      <span className={cn("block text-[11px]", thieu ? "font-semibold text-bo-danger" : "text-bo-muted")}>{t("còn {{con}}", { con: formatNumber(con) })}</span>
-      {thieu ? <span className="sr-only">{t(" (còn dưới 7 ngày bán)")}</span> : null}
+      <span className={cn("block text-[11px]", canh === "het" ? "font-semibold text-bo-danger" : canh === "sap" ? "font-semibold text-bo-warning" : "text-bo-muted")}>{t("còn {{con}}", { con: formatNumber(con) })}</span>
+      {canh ? <span className="sr-only">{canh === "het" ? t(" (hết hàng)") : t(" (sắp hết hàng)")}</span> : null}
       {o.dong.length > 1 ? <span className="sr-only">{`: ${moTaMa(o.dong)}`}</span> : null}
     </Tag>
   );
@@ -213,7 +216,7 @@ function MaTran({ p }) {
           {p.bienThe.map((b) => (
             <li key={b.id} className="flex items-center gap-3">
               <span className="min-w-0 flex-1 truncate text-[13px] text-bo-foreground" title={b.maSku}>{b.maSku}</span>
-              <OBanCon as="span" className="inline-block" o={{ dong: [b], soLuong: b.soLuong, khaDung: b.khaDung, duBanNgay: b.duBanNgay }} max={m.max} />
+              <OBanCon as="span" className="inline-block" o={{ dong: [b], soLuong: b.soLuong, khaDung: b.khaDung, duBanNgay: b.duBanNgay, tinhTrang: b.tinhTrang }} max={m.max} />
             </li>
           ))}
         </ul>
@@ -672,7 +675,7 @@ export default function BaoCaoSanPham() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <Link to={`/products/${p.id}`} className="line-clamp-2 min-w-0 font-semibold leading-5 text-bo-foreground">{p.tenSanPham}</Link>
-                          <TinhTrang ma={p.tinhTrang} />
+                          {p.tinhTrang ? <TinhTrang ma={p.tinhTrang} /> : null}
                         </div>
                         <p className="mt-0.5 truncate text-[13px] text-bo-muted"><Hang p={p} coBanKyTruoc={coBanKyTruoc} />{p.maSanPham} · {tenDanhMuc(p)}</p>
                       </div>
