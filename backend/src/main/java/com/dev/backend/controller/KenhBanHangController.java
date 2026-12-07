@@ -995,13 +995,13 @@ public class KenhBanHangController {
         );
     }
 
-    // Cụm 3 API "Đồng bộ ngay" chạy nền (gọi từ `useDongBoNgay.js` ở Màn 5/7/9):
+    // Cụm 3 API "Đồng bộ ngay" chạy nền 4 bước (kiểm tra kết nối -> cập nhật SP dirty -> đẩy tồn -> lấy đơn 24h), gọi từ `useDongBoNgay.js` ở Màn 5/7/9:
     // 1) POST /dong-bo-ngay -> đẩy tác vụ vào ThreadPool (DongBoNgayService.batDau), trả HTTP 200 kèm `maPhien` ngay lập tức
-    // 2) GET /dong-bo-ngay -> Frontend poll 1s/lần đọc ảnh chụp `Phien` trên RAM (công việc, SKU đang đẩy, % hoàn thành)
-    // 3) POST /dong-bo-ngay/dung -> đặt cờ dừng mềm `yeuCauDung = true`, dừng sau SKU hiện tại và bỏ pha kéo đơn
+    // 2) GET /dong-bo-ngay -> Frontend poll 1s/lần đọc ảnh chụp `Phien` trên RAM (bước đang chạy, tiến độ cập nhật SP/đẩy tồn, % hoàn thành)
+    // 3) POST /dong-bo-ngay/dung -> đặt cờ dừng mềm `yeuCauDung = true`, dừng sau SP/SKU hiện tại và bỏ các bước sau
     @PostMapping("/{maKenh}/dong-bo-ngay")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
-    @Operation(summary = "Bắt đầu đồng bộ tay chạy nền (đẩy tồn theo quy tắc đã lưu rồi lấy đơn 24 giờ qua); đang chạy thì trả đợt đang chạy")
+    @Operation(summary = "Bắt đầu đồng bộ tay chạy nền 4 bước (kiểm tra kết nối, cập nhật sản phẩm có thay đổi, đẩy tồn theo quy tắc đã lưu, lấy đơn 24 giờ qua); đang chạy thì trả đợt đang chạy")
     public ResponseEntity<ResponseData<DongBoNgayDto>> batDauDongBoNgay(
             @PathVariable String maKenh,
             @RequestParam(defaultValue = "false") boolean epDayToanBo) {
