@@ -5,7 +5,7 @@ WORKDIR /app
 COPY pom.xml .
 COPY src ./src
 
-RUN mvn -e -B -DskipTests clean package
+RUN mvn -e -B -Dmaven.test.skip=true clean package
 
 # ===== Run stage =====
 FROM eclipse-temurin:17-jre-alpine
