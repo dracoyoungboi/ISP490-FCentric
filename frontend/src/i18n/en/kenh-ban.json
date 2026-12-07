@@ -1053,5 +1053,10 @@
   "Không thể tải vận đơn từ TikTok Shop: {{error}}. Đang hiển thị tem in nhiệt A6 nội bộ FCentric.": "Could not load TikTok Shop shipping label: {{error}}. Showing FCentric internal A6 thermal label.",
   "Vận đơn AWB chính thức Lazada": "Official Lazada AWB shipping label",
   "Đang tải vận đơn từ Lazada...": "Loading shipping label from Lazada...",
-  "Không thể tải vận đơn từ Lazada: {{error}}. Đang hiển thị tem in nhiệt A6 nội bộ FCentric.": "Could not load Lazada shipping label: {{error}}. Showing FCentric internal A6 thermal label."
+  "Không thể tải vận đơn từ Lazada: {{error}}. Đang hiển thị tem in nhiệt A6 nội bộ FCentric.": "Could not load Lazada shipping label: {{error}}. Showing FCentric internal A6 thermal label.",
+  "Chờ đồng bộ": "Pending sync",
+  "Có thay đổi chưa đẩy: {{loai}}": "Pending changes to push: {{loai}}",
+  "thông tin": "info",
+  "giá bán": "price",
+  "hình ảnh": "images"
 }
