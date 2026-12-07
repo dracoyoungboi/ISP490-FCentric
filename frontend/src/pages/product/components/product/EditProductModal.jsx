@@ -62,6 +62,7 @@ import {
     useCuonToiLoiSauKhiLuu,
     useHoiTruocKhiBo,
     xuLyLoiTenTrung,
+    giaTriMucTon,
 } from "./dungChungForm";
 import { SO_BIEN_THE_TOI_DA, kiemTraTepAnh, sapXepKichCo } from "./logicBienThe";
 import {
@@ -91,9 +92,11 @@ const editProductSchema = yup.object({
     danhMucId: yup.number().required(t("Vui lòng chọn danh mục")).typeError(t("Vui lòng chọn danh mục")),
     thuongHieuId: yup.number().nullable(),
     maVach: yup.string().trim().max(DO_DAI_MA_VACH_TOI_DA, t("Mã vạch tối đa {{so}} ký tự", { so: DO_DAI_MA_VACH_TOI_DA })),
+    // Để trống = dùng ngưỡng mặc định ở Cấu hình (gửi null); 0 = không báo sắp hết
     mucTonToiThieu: yup
         .number()
-        .transform((value) => (isNaN(value) ? 0 : value))
+        .transform((value, goc) => (goc === "" || goc == null || Number.isNaN(value) ? null : value))
+        .nullable()
         .min(0, t("Vui lòng nhập mức tồn từ 0 trở lên"))
         .integer(t("Vui lòng nhập số nguyên")),
     moTa: yup.string(),
@@ -104,7 +107,7 @@ const GIA_TRI_TRONG = {
     danhMucId: "",
     thuongHieuId: null,
     maVach: "",
-    mucTonToiThieu: 0,
+    mucTonToiThieu: "",
     moTa: "",
 };
 
@@ -221,7 +224,7 @@ export default function EditProductModal({ isOpen, onClose, onSuccess, productId
                     danhMucId: sp.danhMuc?.id ?? "",
                     thuongHieuId: sp.thuongHieu?.id ?? null,
                     maVach: sp.maVach || "",
-                    mucTonToiThieu: sp.mucTonToiThieu ?? 0,
+                    mucTonToiThieu: sp.mucTonToiThieu ?? "",
                     moTa: sp.moTa || "",
                 });
                 // Ảnh chính lên đầu, các ảnh khác giữ nguyên thứ tự
@@ -393,7 +396,9 @@ export default function EditProductModal({ isOpen, onClose, onSuccess, productId
             capNhatThuongHieu: (data.thuongHieuId ?? null) !== (sanPham.thuongHieu?.id ?? null),
             moTa: data.moTa || "",
             maVach: data.maVach?.trim() || "",
-            mucTonToiThieu: Number(data.mucTonToiThieu) || 0,
+            mucTonToiThieu: giaTriMucTon(data.mucTonToiThieu),
+            // Áp dụng cả khi xóa trống ô (null = dùng ngưỡng mặc định), không thì máy chủ hiểu null là giữ nguyên
+            capNhatMucTon: true,
         };
 
         try {
