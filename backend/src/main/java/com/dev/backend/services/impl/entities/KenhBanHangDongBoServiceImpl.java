@@ -10571,7 +10571,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             }
 
             if (needNewVariants) {
-                List<BienTheSanPham> allSpVariants = bienTheSanPhamRepository.findBySanPhamId(sp.getId());
+                List<BienTheSanPham> allSpVariants = bienTheSanPhamRepository.findBySanPham_Id(sp.getId());
                 List<BienTheSanPham> newVariants = allSpVariants.stream()
                         .filter(bt -> bt.getId() != null && event.getBienTheThemMoiIds().contains(bt.getId()))
                         .toList();
@@ -10796,7 +10796,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         }
 
         SanPhamQuanAo sp = kenhRows.get(0).getBienTheSanPham().getSanPham();
-        List<BienTheSanPham> allSpVariants = bienTheSanPhamRepository.findBySanPhamId(sp.getId());
+        List<BienTheSanPham> allSpVariants = bienTheSanPhamRepository.findBySanPham_Id(sp.getId());
         Map<Integer, TrangThaiDongBoSanPham> existingByBtId = new HashMap<>();
         for (TrangThaiDongBoSanPham r : kenhRows) {
             if (r.getBienTheSanPham() != null && r.getBienTheSanPham().getId() != null) {
