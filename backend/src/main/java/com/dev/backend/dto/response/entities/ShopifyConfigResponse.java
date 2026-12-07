@@ -47,4 +47,10 @@ public class ShopifyConfigResponse implements Serializable {
     Instant ngayUyQuyen;
     String maKhoSan;
     String tenKhoSan;
+
+    // Sức khỏe gian hàng (Task 4)
+    String trangThaiSucKhoe;
+    String lyDoLoiKenh;
+    Boolean tamNgungTuDong;
+    Instant thoiDiemLoiKenh;
 }

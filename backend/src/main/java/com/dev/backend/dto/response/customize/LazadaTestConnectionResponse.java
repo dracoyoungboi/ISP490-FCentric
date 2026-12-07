@@ -24,4 +24,5 @@ public class LazadaTestConnectionResponse implements Serializable {
     String tenGianHang;
     String shopIdSan;
     String hanKhoa;
+    String sellerStatus;
 }
