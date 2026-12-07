@@ -2,6 +2,7 @@ package com.dev.backend.services.impl.entities;
 
 import com.dev.backend.config.SecurityContextHolder;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
+import com.dev.backend.dto.response.customize.DayThayDoiDirtyResultDto;
 import com.dev.backend.dto.response.customize.DayTonResultDto;
 import com.dev.backend.dto.response.customize.DongBoNgayDto;
 import com.dev.backend.dto.response.customize.LayDonResultDto;
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -498,18 +500,13 @@ class DongBoNgayServiceTest {
 
     @Test
     void tatMay_yeuCauDungDotDangChay() {
-        AtomicReference<Boolean> canDungLucChay = new AtomicReference<>();
-        when(dongBo.dayTonTheoQuyTacDaLuu(eq("SHOPIFY"), any())).thenAnswer(inv -> {
-            TheoDoiDayTon t = inv.getArgument(1);
-            canDungLucChay.set(t.canDung());
-            return ketQuaTon(0, 0, 3, null);
-        });
         service.batDau("SHOPIFY");
         service.dungKhiTatMay();
         luong.chayHet();
 
-        assertTrue(canDungLucChay.get());
         assertEquals(DongBoNgayService.DA_DUNG, service.hienTai("SHOPIFY").getTrangThai());
+        verify(dongBo, never()).dayTonTheoQuyTacDaLuu(any(), any());
+        verify(dongBo, never()).layDonHang(any(), any());
     }
 
     @Test
@@ -587,5 +584,115 @@ class DongBoNgayServiceTest {
         assertFalse(lanHai.isEpDayToanBo());
         assertEquals(9, lanHai.getSoBoQuaKhongDoi());
         assertEquals(0, lanHai.getTongSku());
+    }
+
+    @Test
+    void batDau_coSpDirty_chayDu4BuocVaGhiNhanBoDem() {
+        AtomicReference<DongBoNgayDto> giuaBuoc2 = new AtomicReference<>();
+        when(dongBo.dayThayDoiSanPhamDirty(eq("SHOPIFY"), any())).thenAnswer(inv -> {
+            TheoDoiDayTon t = inv.getArgument(1);
+            t.batDauCapNhatSanPham(2);
+            t.dangCapNhatSanPham("SP-01");
+            giuaBuoc2.set(service.hienTai("SHOPIFY"));
+            t.daCapNhatSanPham(1, 2, List.of());
+            t.dangCapNhatSanPham("SP-02");
+            t.daCapNhatSanPham(0, 1, List.of());
+            return DayThayDoiDirtyResultDto.builder()
+                    .tongSanPham(2)
+                    .daXuLySanPham(2)
+                    .soCapNhatThongTin(1)
+                    .soCapNhatGia(3)
+                    .soLoiCapNhat(0)
+                    .build();
+        });
+        dayTonGia(new String[]{"A-1"}, new String[]{null}, Duration.ZERO);
+        when(dongBo.layDonHang(eq("SHOPIFY"), any())).thenReturn(LayDonResultDto.builder().soDonMoi(1).build());
+
+        service.batDau("SHOPIFY");
+        luong.chayHet();
+
+        assertNotNull(giuaBuoc2.get());
+        assertEquals(DongBoNgayService.CAP_NHAT_SAN_PHAM, giuaBuoc2.get().getGiaiDoan());
+        assertEquals(2, giuaBuoc2.get().getTongSpCapNhat());
+        assertEquals("SP-01", giuaBuoc2.get().getSkuDangDay());
+
+        DongBoNgayDto kq = service.hienTai("SHOPIFY");
+        assertEquals(DongBoNgayService.XONG, kq.getTrangThai());
+        assertEquals(DongBoNgayService.LAY_DON, kq.getGiaiDoan());
+        assertEquals(2, kq.getTongSpCapNhat());
+        assertEquals(2, kq.getDaXuLyCapNhat());
+        assertEquals(1, kq.getSoCapNhatThongTin());
+        assertEquals(3, kq.getSoCapNhatGia());
+        assertEquals(0, kq.getSoLoiCapNhat());
+        assertEquals(1, kq.getSoThanhCong());
+        assertEquals(1, kq.getSoDonMoi());
+
+        InOrder thuTu = inOrder(dongBo);
+        thuTu.verify(dongBo, times(2)).kiemTraDaKetNoi("SHOPIFY");
+        thuTu.verify(dongBo).dayThayDoiSanPhamDirty(eq("SHOPIFY"), any());
+        thuTu.verify(dongBo).dayTonTheoQuyTacDaLuu(eq("SHOPIFY"), any());
+        thuTu.verify(dongBo).layDonHang(eq("SHOPIFY"), any());
+    }
+
+    @Test
+    void batDau_loiGiaChienDichOBuoc2_khongChanBuocDayTonVaLayDon() {
+        when(dongBo.dayThayDoiSanPhamDirty(eq("SHOPIFY"), any())).thenAnswer(inv -> {
+            TheoDoiDayTon t = inv.getArgument(1);
+            t.batDauCapNhatSanPham(1);
+            t.daCapNhatSanPham(0, 0, List.of(
+                    DongBoNgayDto.LoiSkuDto.builder().maSku("SKU-1").tenSku("Áo").lyDo("Khóa giá chiến dịch").build()));
+            return DayThayDoiDirtyResultDto.builder().tongSanPham(1).daXuLySanPham(1).soLoiCapNhat(1).build();
+        });
+        dayTonGia(new String[]{"SKU-1"}, new String[]{null}, Duration.ZERO);
+        when(dongBo.layDonHang(eq("SHOPIFY"), any())).thenReturn(LayDonResultDto.builder().soDonMoi(2).build());
+
+        service.batDau("SHOPIFY");
+        luong.chayHet();
+
+        DongBoNgayDto kq = service.hienTai("SHOPIFY");
+        assertEquals(DongBoNgayService.XONG, kq.getTrangThai());
+        assertEquals(1, kq.getSoLoiCapNhat());
+        assertEquals(1, kq.getDsLoiCapNhat().size());
+        assertEquals(1, kq.getSoThanhCong());
+        assertEquals(2, kq.getSoDonMoi());
+    }
+
+    @Test
+    void batDau_loiCapKenhOBuoc2_dungSomBoQuaDayTonVaLayDon() {
+        when(dongBo.dayThayDoiSanPhamDirty(eq("SHOPIFY"), any())).thenReturn(
+                DayThayDoiDirtyResultDto.builder().tongSanPham(3).loiKenh("TikTok mất ủy quyền").build());
+
+        service.batDau("SHOPIFY");
+        luong.chayHet();
+
+        DongBoNgayDto kq = service.hienTai("SHOPIFY");
+        assertEquals(DongBoNgayService.LOI, kq.getTrangThai());
+        assertEquals(DongBoNgayService.CAP_NHAT_SAN_PHAM, kq.getGiaiDoan());
+        assertEquals("TikTok mất ủy quyền", kq.getLoi());
+        verify(dongBo, never()).dayTonTheoQuyTacDaLuu(any(), any());
+        verify(dongBo, never()).layDonHang(any(), any());
+    }
+
+    @Test
+    void dung_trongLucCapNhatSpDirty_boQuaDayTonVaLayDon() {
+        when(dongBo.dayThayDoiSanPhamDirty(eq("SHOPIFY"), any())).thenAnswer(inv -> {
+            TheoDoiDayTon t = inv.getArgument(1);
+            t.batDauCapNhatSanPham(3);
+            t.dangCapNhatSanPham("SP-1");
+            service.dung("SHOPIFY");
+            t.daCapNhatSanPham(1, 0, List.of());
+            return DayThayDoiDirtyResultDto.builder()
+                    .tongSanPham(3).daXuLySanPham(1).soCapNhatThongTin(1).build();
+        });
+
+        service.batDau("SHOPIFY");
+        luong.chayHet();
+
+        DongBoNgayDto kq = service.hienTai("SHOPIFY");
+        assertEquals(DongBoNgayService.DA_DUNG, kq.getTrangThai());
+        assertEquals(DongBoNgayService.CAP_NHAT_SAN_PHAM, kq.getGiaiDoan());
+        assertEquals(1, kq.getDaXuLyCapNhat());
+        verify(dongBo, never()).dayTonTheoQuyTacDaLuu(any(), any());
+        verify(dongBo, never()).layDonHang(any(), any());
     }
 }
