@@ -361,7 +361,7 @@ function DongTaiQuay() {
           <BieuTuongTaiQuay size={28} />
           <div className="min-w-0 flex-1">
             <p className="font-medium text-bo-heading">{t("Bán hàng tại quầy")}</p>
-            <p className="truncate text-[13px] text-bo-muted">{t("Bán trực tiếp tại kho bán hàng")}</p>
+            <p className="truncate text-[13px] text-bo-muted">{t("Bán trực tiếp cho khách tại cửa hàng")}</p>
           </div>
         </div>
       </td>
