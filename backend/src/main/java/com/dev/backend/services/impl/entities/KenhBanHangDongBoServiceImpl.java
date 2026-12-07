@@ -5431,42 +5431,19 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 .stream().filter(KenhBanHangDongBoServiceImpl::duocDayTon).toList();
 
         if (OmnichannelOrderSyncJob.isLazada(kenh.getMaKenh())) {
-            boolean canLienKetLai = dongCanDay.isEmpty()
-                    || dongCanDay.stream().anyMatch(d -> d.getMaSanPhamKenh() == null || !d.getMaSanPhamKenh().trim().matches("\\d+"));
-            if (canLienKetLai) {
-                log.info("[LAZADA-SYNC] Phát hiện danh sách SKU Lazada chưa liên kết hoặc chưa có SkuId số, tự động kích hoạt liên kết & tạo sản phẩm...");
-                try {
-                    tuDongLienKet(kenh.getMaKenh());
-                    dongCanDay = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId())
-                            .stream().filter(KenhBanHangDongBoServiceImpl::duocDayTon).toList();
-                } catch (Exception ex) {
-                    log.warn("[LAZADA-SYNC] Tự động liên kết Lazada trước khi đẩy tồn gặp lỗi: {}", ex.getMessage());
-                
-}
+            if (dongCanDay.isEmpty()) {
+                log.debug("[LAZADA-SYNC] Kênh {} chưa có SKU bật đồng bộ, bỏ qua đẩy tồn.", kenh.getMaKenh());
             }
             return dayTonLazadaToiUu(kenh, maKenh, dongCanDay, tyLe, tonDem, nguongVe0, theoDoi);
-        } else if (OmnichannelOrderSyncJob.MA_KENH_TIKTOK.equalsIgnoreCase(kenh.getMaKenh()) || "TIKTOK".equalsIgnoreCase(kenh.getMaKenh())) {
+        } else if (OmnichannelOrderSyncJob.isTikTok(kenh.getMaKenh())) {
             return dayTonTikTokToiUu(kenh, maKenh, dongCanDay, tyLe, tonDem, nguongVe0, theoDoi);
         } else if (OmnichannelOrderSyncJob.isShopee(kenh.getMaKenh())) {
             if (dongCanDay.isEmpty()) {
-                try {
-                    tuDongLienKetShopee(kenh);
-                    dongCanDay = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId())
-                            .stream().filter(KenhBanHangDongBoServiceImpl::duocDayTon).toList();
-                } catch (Exception ex) {
-                    log.warn("[SHOPEE-SYNC] Tự động liên kết Shopee trước khi đẩy tồn gặp lỗi: {}", ex.getMessage());
-                }
+                log.debug("[SHOPEE-SYNC] Kênh {} chưa có SKU bật đồng bộ, bỏ qua đẩy tồn.", kenh.getMaKenh());
             }
             return dayTonShopeeToiUu(kenh, maKenh, dongCanDay, tyLe, tonDem, nguongVe0, theoDoi);
-        } else if (dongCanDay.isEmpty() && trangThaiDongBoSanPhamRepository.countByKenhBanHangId(kenh.getId()) == 0) {
-            log.info("Kênh {} chưa có SKU liên kết nào, tự động kích hoạt liên kết & tạo sản phẩm trước khi đẩy tồn...", kenh.getMaKenh());
-            try {
-                tuDongLienKet(kenh.getMaKenh());
-                dongCanDay = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId())
-                        .stream().filter(KenhBanHangDongBoServiceImpl::duocDayTon).toList();
-            } catch (Exception ex) {
-                log.warn("Tự động liên kết trước khi đẩy tồn gặp lỗi: {}", ex.getMessage());
-            }
+        } else if (dongCanDay.isEmpty()) {
+            log.debug("[SHOPIFY-SYNC] Kênh {} chưa có SKU bật đồng bộ.", kenh.getMaKenh());
         }
 
         // Không ném lỗi: các dòng Shopify đã nhận trước khi gặp lỗi cả gian hàng vẫn phải được lưu
@@ -10491,22 +10468,292 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         kenh.getMaKenh(), event.getSanPhamId());
                 return;
             }
-            String maKenh = kenh.getMaKenh();
-            if (OmnichannelOrderSyncJob.isShopify(maKenh)) {
-                tuDongDayThayDoiShopify(kenh, kenhRows, event);
-            } else if (OmnichannelOrderSyncJob.isTikTok(maKenh)) {
-                tuDongDayThayDoiTikTok(kenh, kenhRows, event);
-            } else if (OmnichannelOrderSyncJob.isLazada(maKenh)) {
-                tuDongDayThayDoiLazada(kenh, kenhRows, event);
-            } else if (OmnichannelOrderSyncJob.isShopee(maKenh)) {
-                tuDongDayThayDoiShopee(kenh, kenhRows, event);
-            }
+            dayMotSanPhamDirtyTheoKenh(kenh, kenhRows, event);
         } catch (Exception e) {
             log.warn("[OMNI-AUTO-SYNC] Lỗi không mong muốn khi đẩy ngầm SP ID {} lên kênh {}: {}",
                     event.getSanPhamId(), kenh.getMaKenh(), e.getMessage());
         } finally {
             if (daKhoa) khoa.unlock();
         }
+    }
+
+    /** Thực thi đẩy thay đổi của 1 sản phẩm lên đúng sàn khi luồng gọi đã giữ khóa kênh. */
+    void dayMotSanPhamDirtyTheoKenh(
+            KenhBanHang kenh,
+            List<TrangThaiDongBoSanPham> kenhRows,
+            com.dev.backend.event.SanPhamDaCapNhatEvent event) {
+        String maKenh = kenh.getMaKenh();
+        if (OmnichannelOrderSyncJob.isShopify(maKenh)) {
+            tuDongDayThayDoiShopify(kenh, kenhRows, event);
+        } else if (OmnichannelOrderSyncJob.isTikTok(maKenh)) {
+            tuDongDayThayDoiTikTok(kenh, kenhRows, event);
+        } else if (OmnichannelOrderSyncJob.isLazada(maKenh)) {
+            tuDongDayThayDoiLazada(kenh, kenhRows, event);
+        } else if (OmnichannelOrderSyncJob.isShopee(maKenh)) {
+            tuDongDayThayDoiShopee(kenh, kenhRows, event);
+        }
+    }
+
+    @Override
+    public DayThayDoiDirtyResultDto dayThayDoiSanPhamDirty(String maKenh, TheoDoiDayTon theoDoi) {
+        TheoDoiDayTon td = theoDoi != null ? theoDoi : TheoDoiDayTon.KHONG_THEO_DOI;
+        KenhBanHang kenh = getKenhActive(maKenh);
+        List<Integer> dirtySpIds = trangThaiDongBoSanPhamRepository.findDirtySanPhamIdsByKenhId(kenh.getId());
+        if (dirtySpIds == null || dirtySpIds.isEmpty()) {
+            return DayThayDoiDirtyResultDto.builder().tongSanPham(0).build();
+        }
+
+        ReentrantLock khoa = khoaDayTon.computeIfAbsent(kenh.getId(), id -> new ReentrantLock());
+        if (!giuKhoaDayTon(khoa, td)) {
+            return DayThayDoiDirtyResultDto.builder()
+                    .tongSanPham(dirtySpIds.size())
+                    .loiKenh(td.canDung() ? null : LOI_KENH_DANG_DAY_TON)
+                    .build();
+        }
+        try {
+            String loiSanSang = kiemTraSanSangDayDirty(kenh);
+            if (loiSanSang != null) {
+                return DayThayDoiDirtyResultDto.builder()
+                        .tongSanPham(dirtySpIds.size())
+                        .loiKenh(loiSanSang)
+                        .build();
+            }
+
+            List<TrangThaiDongBoSanPham> allActiveRows =
+                    trangThaiDongBoSanPhamRepository.findActiveByKenhIdAndSanPhamIdsWithDetails(kenh.getId(), dirtySpIds);
+            if (allActiveRows == null || allActiveRows.isEmpty()) {
+                return DayThayDoiDirtyResultDto.builder().tongSanPham(0).build();
+            }
+
+            Map<Integer, List<TrangThaiDongBoSanPham>> bySpId = new LinkedHashMap<>();
+            for (TrangThaiDongBoSanPham r : allActiveRows) {
+                if (r == null || r.getBienTheSanPham() == null || r.getBienTheSanPham().getSanPham() == null
+                        || r.getBienTheSanPham().getSanPham().getId() == null) {
+                    continue;
+                }
+                bySpId.computeIfAbsent(r.getBienTheSanPham().getSanPham().getId(), k -> new ArrayList<>()).add(r);
+            }
+            bySpId.entrySet().removeIf(entry -> entry.getValue().stream().noneMatch(r ->
+                    Boolean.TRUE.equals(r.getInfoDirty())
+                            || Boolean.TRUE.equals(r.getPriceDirty())
+                            || Boolean.TRUE.equals(r.getImageDirty())));
+            if (bySpId.isEmpty()) {
+                return DayThayDoiDirtyResultDto.builder().tongSanPham(0).build();
+            }
+
+            boolean isShopify = OmnichannelOrderSyncJob.isShopify(kenh.getMaKenh());
+            Set<Integer> btCoAnhRieng = Collections.emptySet();
+            if (isShopify) {
+                List<Integer> imgDirtyBtIds = allActiveRows.stream()
+                        .filter(r -> Boolean.TRUE.equals(r.getImageDirty()))
+                        .map(TrangThaiDongBoSanPham::getBienTheSanPham)
+                        .filter(Objects::nonNull)
+                        .map(BienTheSanPham::getId)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                if (!imgDirtyBtIds.isEmpty()) {
+                    List<AnhBienThe> activeAnhBt = anhBienTheRepository.findActiveByBienTheIds(imgDirtyBtIds);
+                    if (activeAnhBt != null && !activeAnhBt.isEmpty()) {
+                        btCoAnhRieng = activeAnhBt.stream()
+                                .map(AnhBienThe::getBienThe)
+                                .filter(Objects::nonNull)
+                                .map(BienTheSanPham::getId)
+                                .filter(Objects::nonNull)
+                                .collect(Collectors.toSet());
+                    }
+                }
+            }
+
+            td.batDauCapNhatSanPham(bySpId.size());
+            int daXuLySanPham = 0;
+            int soCapNhatThongTin = 0;
+            int soCapNhatGia = 0;
+            int soLoiCapNhat = 0;
+            String loiKenh = null;
+            List<DongBoNgayDto.LoiSkuDto> dsLoi = new ArrayList<>();
+            String tenKenh = kenh.getTenKenh() != null && !kenh.getTenKenh().isBlank() ? kenh.getTenKenh() : kenh.getMaKenh();
+
+            for (Map.Entry<Integer, List<TrangThaiDongBoSanPham>> entry : bySpId.entrySet()) {
+                if (td.canDung()) {
+                    break;
+                }
+                Integer spId = entry.getKey();
+                List<TrangThaiDongBoSanPham> rows = entry.getValue();
+                SanPhamQuanAo sp = rows.get(0).getBienTheSanPham().getSanPham();
+                String nhanSp = nhanSanPhamCapNhat(spId, sp, rows);
+                td.dangCapNhatSanPham(nhanSp);
+
+                List<TrangThaiDongBoSanPham> infoImgRowsBefore = rows.stream()
+                        .filter(r -> Boolean.TRUE.equals(r.getInfoDirty()) || Boolean.TRUE.equals(r.getImageDirty()))
+                        .toList();
+                List<TrangThaiDongBoSanPham> priceRowsBefore = rows.stream()
+                        .filter(r -> Boolean.TRUE.equals(r.getPriceDirty()))
+                        .toList();
+
+                boolean anyInfo = rows.stream().anyMatch(r -> Boolean.TRUE.equals(r.getInfoDirty()));
+                boolean anyImg = rows.stream().anyMatch(r -> Boolean.TRUE.equals(r.getImageDirty()));
+                List<Integer> priceBtIds = priceRowsBefore.stream()
+                        .map(r -> r.getBienTheSanPham() != null ? r.getBienTheSanPham().getId() : null)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+                Set<Integer> finalBtCoAnhRieng = btCoAnhRieng;
+                List<Integer> imgBtIds = rows.stream()
+                        .filter(r -> Boolean.TRUE.equals(r.getImageDirty()))
+                        .map(r -> r.getBienTheSanPham() != null ? r.getBienTheSanPham().getId() : null)
+                        .filter(id -> id != null && (!isShopify || finalBtCoAnhRieng.contains(id)))
+                        .distinct()
+                        .toList();
+                boolean doiAnhSanPham = anyImg && (!isShopify
+                        || rows.stream().allMatch(r -> Boolean.TRUE.equals(r.getImageDirty()))
+                        || imgBtIds.isEmpty());
+
+                com.dev.backend.event.SanPhamDaCapNhatEvent ev = com.dev.backend.event.SanPhamDaCapNhatEvent.builder()
+                        .sanPhamId(spId)
+                        .doiThongTin(anyInfo)
+                        .doiAnhSanPham(doiAnhSanPham)
+                        .bienTheDoiAnhIds(imgBtIds)
+                        .bienTheDoiGiaIds(priceBtIds)
+                        .build();
+
+                String fallbackErr = null;
+                try {
+                    dayMotSanPhamDirtyTheoKenh(kenh, rows, ev);
+                } catch (LoiCoMaException ex) {
+                    String ma = ex.getMa();
+                    if (MaLoi.KENH_CHUA_KET_NOI.equals(ma)
+                            || MaLoi.LAM_MOI_KHOA_LOI.equals(ma)
+                            || MaLoi.TIKTOK_TOKEN_EXPIRED.equals(ma)
+                            || "UY_QUYEN_HET_HAN".equals(ma)) {
+                        loiKenh = ex.getMessage();
+                        break;
+                    }
+                    fallbackErr = ex.getMessage();
+                } catch (Exception ex) {
+                    log.warn("[OMNI-SYNC] Lỗi khi đẩy thay đổi SP ID {} lên kênh {}: {}", spId, kenh.getMaKenh(), ex.getMessage());
+                    fallbackErr = ex.getMessage();
+                }
+
+                int infoOk = 0;
+                int priceOk = 0;
+                List<DongBoNgayDto.LoiSkuDto> loiSp = new ArrayList<>();
+
+                if (!infoImgRowsBefore.isEmpty()) {
+                    List<TrangThaiDongBoSanPham> stillInfoImgDirty = infoImgRowsBefore.stream()
+                            .filter(r -> Boolean.TRUE.equals(r.getInfoDirty()) || Boolean.TRUE.equals(r.getImageDirty()))
+                            .toList();
+                    if (stillInfoImgDirty.isEmpty()) {
+                        infoOk = 1;
+                        soCapNhatThongTin++;
+                    } else {
+                        TrangThaiDongBoSanPham sample = stillInfoImgDirty.get(0);
+                        BienTheSanPham btSample = sample.getBienTheSanPham();
+                        String maSku = btSample != null && btSample.getMaSku() != null && !btSample.getMaSku().isBlank()
+                                ? btSample.getMaSku() : nhanSp;
+                        String lyDo = stillInfoImgDirty.stream()
+                                .map(TrangThaiDongBoSanPham::getChiTietLoi)
+                                .filter(s -> s != null && !s.isBlank())
+                                .findFirst()
+                                .orElse(fallbackErr != null && !fallbackErr.isBlank()
+                                        ? fallbackErr
+                                        : ThongDiep.vi("kenhBan.loiCapNhatDirtyKhongRo", tenKenh));
+                        loiSp.add(DongBoNgayDto.LoiSkuDto.builder()
+                                .maSku(maSku)
+                                .tenSku(tenHienThi(btSample))
+                                .lyDo(lyDo)
+                                .build());
+                    }
+                }
+
+                for (TrangThaiDongBoSanPham r : priceRowsBefore) {
+                    if (!Boolean.TRUE.equals(r.getPriceDirty())) {
+                        priceOk++;
+                        soCapNhatGia++;
+                    } else {
+                        BienTheSanPham bt = r.getBienTheSanPham();
+                        String maSku = bt != null && bt.getMaSku() != null && !bt.getMaSku().isBlank()
+                                ? bt.getMaSku() : nhanSp;
+                        String lyDo = r.getChiTietLoi() != null && !r.getChiTietLoi().isBlank()
+                                ? r.getChiTietLoi()
+                                : (fallbackErr != null && !fallbackErr.isBlank()
+                                        ? fallbackErr
+                                        : ThongDiep.vi("kenhBan.loiCapNhatDirtyKhongRo", tenKenh));
+                        loiSp.add(DongBoNgayDto.LoiSkuDto.builder()
+                                .maSku(maSku)
+                                .tenSku(tenHienThi(bt))
+                                .lyDo(lyDo)
+                                .build());
+                    }
+                }
+
+                soLoiCapNhat += loiSp.size();
+                for (DongBoNgayDto.LoiSkuDto l : loiSp) {
+                    if (dsLoi.size() >= DongBoNgayService.TOI_DA_DS_LOI) break;
+                    dsLoi.add(l);
+                }
+                daXuLySanPham++;
+                td.daCapNhatSanPham(infoOk, priceOk, loiSp);
+            }
+
+            return DayThayDoiDirtyResultDto.builder()
+                    .tongSanPham(bySpId.size())
+                    .daXuLySanPham(daXuLySanPham)
+                    .soCapNhatThongTin(soCapNhatThongTin)
+                    .soCapNhatGia(soCapNhatGia)
+                    .soLoiCapNhat(soLoiCapNhat)
+                    .loiKenh(loiKenh)
+                    .dsLoi(dsLoi)
+                    .build();
+        } finally {
+            khoa.unlock();
+        }
+    }
+
+    private String kiemTraSanSangDayDirty(KenhBanHang kenh) {
+        String maKenh = kenh.getMaKenh();
+        if (OmnichannelOrderSyncJob.isShopify(maKenh)) {
+            String token = kenhBanHangService.getDecryptedShopifyAccessToken();
+            String domain = extractDomainFromApiUrl(kenh.getApiUrl());
+            if (token == null || token.isBlank() || domain.isBlank()) {
+                return ThongDiep.vi("kenhBan.sanChuaKetNoi", KenhBanHangServiceImpl.tenSanTrongCau(maKenh));
+            }
+        } else if (OmnichannelOrderSyncJob.isTikTok(maKenh)) {
+            String appKey = kenhBanHangService.getTikTokAppKey();
+            String appSecret = kenhBanHangService.getDecryptedTikTokAppSecret();
+            String token = kenhBanHangService.getDecryptedTikTokAccessToken();
+            String cipher = kenhBanHangService.getTikTokShopCipher();
+            if (appKey == null || appSecret == null || token == null || cipher == null || cipher.isBlank()) {
+                return ThongDiep.vi("kenhBan.tiktokThieuCauHinhToken");
+            }
+        } else if (OmnichannelOrderSyncJob.isLazada(maKenh)) {
+            String appKey = kenhBanHangService.getLazadaAppKey(maKenh);
+            String appSecret = kenhBanHangService.getDecryptedLazadaAppSecret(maKenh);
+            String token = kenhBanHangService.getDecryptedLazadaAccessToken(maKenh);
+            if (appKey == null || appSecret == null || token == null) {
+                return ThongDiep.vi("kenhBan.lazadaThieuCauHinhToken");
+            }
+        } else if (OmnichannelOrderSyncJob.isShopee(maKenh)) {
+            Long shopId = kenhBanHangService.getShopeeShopId(maKenh);
+            if (shopId == null || shopId <= 0) {
+                return ThongDiep.vi("kenhBan.shopeeThieuShopId");
+            }
+        }
+        return null;
+    }
+
+    private static String nhanSanPhamCapNhat(Integer spId, SanPhamQuanAo sp, List<TrangThaiDongBoSanPham> rows) {
+        if (sp != null && sp.getMaSanPham() != null && !sp.getMaSanPham().isBlank()) {
+            return sp.getMaSanPham().trim();
+        }
+        if (sp != null && sp.getTenSanPham() != null && !sp.getTenSanPham().isBlank()) {
+            return sp.getTenSanPham().trim();
+        }
+        if (rows != null && !rows.isEmpty() && rows.get(0).getBienTheSanPham() != null
+                && rows.get(0).getBienTheSanPham().getMaSku() != null) {
+            return rows.get(0).getBienTheSanPham().getMaSku();
+        }
+        return "SP-" + spId;
     }
 
     private void tuDongDayThayDoiShopify(
