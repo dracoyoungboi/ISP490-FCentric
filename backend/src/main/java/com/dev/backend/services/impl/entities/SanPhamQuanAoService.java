@@ -1233,7 +1233,10 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                                 sp.setDanhMuc(danhMuc);
                         }
                 }
-                if (dto.getMucTonToiThieu() != null && !dto.getMucTonToiThieu().equals(sp.getMucTonToiThieu())) {
+                // Tồn tối thiểu để trống (null) là dùng ngưỡng mặc định ở Cấu hình, nên phải xóa được về trống khi form báo
+                // capNhatMucTon; không có cờ thì giữ cách cũ (null là không đổi)
+                boolean doiMucTon = dto.isCapNhatMucTon() || dto.getMucTonToiThieu() != null;
+                if (doiMucTon && !java.util.Objects.equals(dto.getMucTonToiThieu(), sp.getMucTonToiThieu())) {
                         sp.setMucTonToiThieu(dto.getMucTonToiThieu());
                 }
                 if (dto.isCapNhatThuongHieu()) {
