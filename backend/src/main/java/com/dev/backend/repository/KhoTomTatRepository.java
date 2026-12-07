@@ -1,5 +1,6 @@
 package com.dev.backend.repository;
 
+import com.dev.backend.constant.variables.ITrangThaiDonBanHang;
 import com.dev.backend.dto.response.NhanVienKhoTomTat;
 import com.dev.backend.entities.Kho;
 import com.dev.backend.utils.PublicAssetUrl;
@@ -14,14 +15,11 @@ import java.util.List;
 
 /**
  * Số liệu tóm tắt một kho cho popup Chi tiết kho.
- * Quy tắc phân loại giống khối Tồn kho của Tổng quan (TongQuanAdminRepository.CTE_TON_THEO_CAP):
- * - gộp tồn theo biến thể của kho; biến thể đã từng có lô ở kho mới được đếm, nên kho chưa bao giờ nhập
- *   một mã không bị báo "hết hàng" mã đó;
- * - chỉ biến thể đang bán (trạng thái 1) của sản phẩm đang kinh doanh (Còn hàng 1, hoặc Hết hàng 0 do hệ thống tự
- *   đặt khi mọi biến thể hết hàng) được đếm vào mã hàng / hết / sắp hết;
- *   tồn và giá trị vẫn cộng mọi lô.
- * Khác Tổng quan: không lọc trạng thái kho và không bỏ Kho Trung Chuyển, vì popup xem cả kho ngừng hoạt động
- * (tồn vẫn còn) và kho ảo (hàng đang chuyển).
+ * - Tồn, giá trị, số mã: gộp tồn theo biến thể của kho; biến thể đã từng có lô ở kho mới được đếm; chỉ biến thể đang
+ *   bán (trạng thái 1) của sản phẩm đang kinh doanh được đếm vào số mã; tồn và giá trị vẫn cộng mọi lô. Không lọc trạng
+ *   thái kho và không bỏ Kho Trung Chuyển, vì popup xem cả kho ngừng hoạt động (tồn vẫn còn) và kho ảo.
+ * - Hết / sắp hết: đúng luật chung {@link PhanLoaiTonKho} (như Báo cáo tồn kho, Tổng quan), nên kho ngừng hoạt động và
+ *   Kho Trung Chuyển không có mã hết / sắp hết.
  */
 @Repository
 public class KhoTomTatRepository {
@@ -44,7 +42,6 @@ public class KhoTomTatRepository {
             ),
             loai AS (
                 SELECT cap.*,
-                       COALESCE(NULLIF(sp.muc_ton_toi_thieu, 0), :nguongMacDinh)                 AS nguong,
                        CASE WHEN bt.trang_thai = 1 AND sp.trang_thai IN (0, 1) THEN 1 ELSE 0 END  AS dang_ban
                 FROM cap
                 JOIN bien_the_san_pham bt ON bt.id = cap.bien_the_id
@@ -54,9 +51,7 @@ public class KhoTomTatRepository {
                    COALESCE(SUM(giu), 0)        AS giu,
                    COALESCE(SUM(kha_dung), 0)   AS kha_dung,
                    COALESCE(SUM(gia_tri), 0)    AS gia_tri,
-                   COALESCE(SUM(dang_ban), 0)   AS so_ma,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung <= 0 THEN 1 ELSE 0 END), 0)                     AS het,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung > 0 AND kha_dung <= nguong THEN 1 ELSE 0 END), 0) AS sap_het
+                   COALESCE(SUM(dang_ban), 0)   AS so_ma
             FROM loai
             """;
 
@@ -90,11 +85,20 @@ public class KhoTomTatRepository {
         this.jdbc = jdbc;
     }
 
+    static final String SQL_HET_SAP_HET = "WITH " + PhanLoaiTonKho.CTE + """
+            SELECT COALESCE(SUM(muc = 'het'), 0) AS het, COALESCE(SUM(muc = 'sap'), 0) AS sap_het
+            FROM muc
+            WHERE kho_id = :khoId
+            """;
+
     public TonKhoDong tonKho(Integer khoId, int nguongMacDinh) {
-        MapSqlParameterSource p = new MapSqlParameterSource("khoId", khoId).addValue("nguongMacDinh", nguongMacDinh);
+        MapSqlParameterSource p = new MapSqlParameterSource("khoId", khoId).addValue("nguongMacDinh", nguongMacDinh)
+                .addValue("giuHang", ITrangThaiDonBanHang.DANG_GIU_HANG);
+        long[] hetSap = jdbc.queryForObject(SQL_HET_SAP_HET, p,
+                (rs, i) -> new long[]{rs.getLong("het"), rs.getLong("sap_het")});
         return jdbc.queryForObject(SQL_TON_KHO, p, (rs, i) -> new TonKhoDong(
                 bd(rs, "ton"), bd(rs, "giu"), bd(rs, "kha_dung"), bd(rs, "gia_tri"),
-                rs.getLong("so_ma"), rs.getLong("het"), rs.getLong("sap_het")));
+                rs.getLong("so_ma"), hetSap[0], hetSap[1]));
     }
 
     public List<NhanVienKhoTomTat> nhanVienTaiKho(Integer khoId) {
@@ -103,15 +107,14 @@ public class KhoTomTatRepository {
                 PublicAssetUrl.toHttps(rs.getString("anh"))));
     }
 
-    /** Giá trị số nguyên dương của một cấu hình hệ thống, null nếu chưa có hoặc không hợp lệ. */
-    public Integer cauHinhSoDuong(String maCauHinh) {
+    /** Giá trị số nguyên của một cấu hình hệ thống, null nếu chưa có hoặc không hợp lệ. */
+    public Integer cauHinhSo(String maCauHinh) {
         List<String> giaTri = jdbc.queryForList(
                 "SELECT gia_tri FROM cau_hinh_he_thong WHERE ma_cau_hinh = :ma",
                 new MapSqlParameterSource("ma", maCauHinh), String.class);
         if (giaTri.isEmpty() || giaTri.get(0) == null) return null;
         try {
-            int v = Integer.parseInt(giaTri.get(0).trim());
-            return v > 0 ? v : null;
+            return Integer.parseInt(giaTri.get(0).trim());
         } catch (NumberFormatException e) {
             return null;
         }

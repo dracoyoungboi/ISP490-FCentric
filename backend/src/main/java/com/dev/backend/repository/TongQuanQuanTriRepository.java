@@ -82,8 +82,7 @@ public class TongQuanQuanTriRepository {
     public record KhoMoDong(Integer khoId, LocalDateTime ngayTao) {}
 
     public record TonTongDong(BigDecimal ton, BigDecimal daDat, BigDecimal giuDon, BigDecimal giuChuyen, BigDecimal coTheBan,
-                              BigDecimal giaTri, long soBienThe, long soDong, long het, long sap, long binhThuong, long du,
-                              BigDecimal giaTriDu, long duChamBan) {}
+                              BigDecimal giaTri, long soBienThe, long soDong, long het, long sap, long conHang) {}
 
     public record TonTheoKhoDong(Integer khoId, BigDecimal giaTri, BigDecimal coTheBan, long het, long sap) {}
 
@@ -493,88 +492,11 @@ public class TongQuanQuanTriRepository {
      * ====================================================================== */
 
     /**
-     * Tồn theo cặp (kho, biến thể) từng có lô, kèm:
-     * - giu_don / giu_chuyen: hàng giữ cho đơn bán chưa xuất và phiếu chuyển chưa xuất ở kho đó (cùng luật với
-     *   BaoCaoSanPhamRepository.GIU_HANG_DONG, thêm cột kho);
-     * - co_the_ban = max(0, khả dụng của lô − giu_don − giu_chuyen). Khả dụng của lô đã trừ hàng giữ ở lô (thanh toán chờ,
-     *   nhặt cho phiếu chuyển, hàng trả chờ cất kệ);
-     * - nguong theo chuỗi: riêng biến thể × kho (canh_bao) → của sản phẩm → mặc định.
-     * Mức: Hết (co_the_ban ≤ 0), Sắp hết (≤ ngưỡng), Dư (> 1,5 lần ngưỡng, cùng mức với Báo cáo tồn kho), còn lại
-     * Bình thường. Chỉ phân loại biến thể và sản phẩm đang kinh doanh.
+     * Tồn theo cặp (kho, biến thể) từng có lô và mức Hết / Sắp hết / Còn hàng: luật chung {@link PhanLoaiTonKho} (cùng
+     * Báo cáo tồn kho, Báo cáo sản phẩm, Tổng quan theo vai trò, Chi tiết kho).
      */
     String cteTon() {
-        return """
-                cap AS (
-                    SELECT tk.kho_id, lh.bien_the_san_pham_id AS bien_the_id,
-                           SUM(tk.so_luong_ton)                 AS ton,
-                           SUM(COALESCE(tk.so_luong_da_dat, 0)) AS da_dat,
-                           SUM(tk.so_luong_kha_dung)            AS kha_dung,
-                           SUM(tk.so_luong_ton * lh.gia_von)    AS gia_tri
-                    FROM ton_kho_theo_lo tk
-                    JOIN lo_hang lh ON lh.id = tk.lo_hang_id
-                    JOIN kho k      ON k.id = tk.kho_id AND k.trang_thai = 1 AND k.ma_kho <> 'KHO_TRANSIT'
-                    GROUP BY tk.kho_id, lh.bien_the_san_pham_id
-                ),
-                giu AS (
-                    SELECT x.kho_id, x.bt_id, SUM(x.don) AS giu_don, SUM(x.chuyen) AS giu_chuyen FROM (
-                        SELECT d.kho_xuat_id AS kho_id, ct.bien_the_san_pham_id AS bt_id, ct.so_luong_dat AS don, 0 AS chuyen
-                        FROM chi_tiet_don_ban_hang ct
-                        JOIN don_ban_hang d ON d.id = ct.don_ban_hang_id
-                        WHERE d.loai_chung_tu = 'don_ban_hang' AND d.trang_thai IN (:giuHang) AND d.kho_xuat_id IS NOT NULL
-                        UNION ALL
-                        SELECT d.kho_xuat_id, ctpx.bien_the_san_pham_id, -ctpx.so_luong_xuat, 0
-                        FROM chi_tiet_phieu_xuat_kho ctpx
-                        JOIN phieu_xuat_kho px ON px.id = ctpx.phieu_xuat_kho_id AND px.trang_thai = 3
-                        JOIN don_ban_hang d    ON d.id = px.don_ban_hang_id
-                        WHERE ctpx.lo_hang_id IS NOT NULL
-                          AND d.loai_chung_tu = 'don_ban_hang' AND d.trang_thai IN (:giuHang) AND d.kho_xuat_id IS NOT NULL
-                        UNION ALL
-                        SELECT p.kho_xuat_id, ct.bien_the_san_pham_id, 0,
-                               GREATEST(ct.so_luong_chuyen - COALESCE((
-                                   SELECT SUM(c.so_luong_xuat)
-                                   FROM phieu_xuat_kho px
-                                   JOIN chi_tiet_phieu_xuat_kho c ON c.phieu_xuat_kho_id = px.id AND c.lo_hang_id IS NOT NULL
-                                   WHERE px.phieu_chuyen_kho_id = p.id AND px.loai_xuat = 'chuyen_kho' AND px.trang_thai = 0
-                                     AND c.bien_the_san_pham_id = ct.bien_the_san_pham_id), 0), 0)
-                        FROM chi_tiet_phieu_chuyen_kho ct
-                        JOIN phieu_chuyen_kho p ON p.id = ct.phieu_chuyen_kho_id
-                        WHERE p.trang_thai IN ('CHO_DUYET', 'DA_DUYET')
-                    ) x
-                    GROUP BY x.kho_id, x.bt_id
-                ),
-                loai AS (
-                    SELECT cap.kho_id, cap.bien_the_id, bt.san_pham_id, cap.ton, cap.da_dat, cap.gia_tri,
-                           GREATEST(COALESCE(g.giu_don, 0), 0)    AS giu_don,
-                           GREATEST(COALESCE(g.giu_chuyen, 0), 0) AS giu_chuyen,
-                           GREATEST(cap.kha_dung - GREATEST(COALESCE(g.giu_don, 0), 0) - GREATEST(COALESCE(g.giu_chuyen, 0), 0), 0) AS co_the_ban,
-                           {NGUONG} AS nguong,
-                           CASE WHEN bt.trang_thai = 1 AND sp.trang_thai IN (0, 1) THEN 1 ELSE 0 END AS dang_ban
-                    FROM cap
-                    JOIN bien_the_san_pham bt ON bt.id = cap.bien_the_id
-                    JOIN san_pham_quan_ao sp  ON sp.id = bt.san_pham_id
-                    LEFT JOIN giu g   ON g.kho_id = cap.kho_id AND g.bt_id = cap.bien_the_id
-                ),
-                muc AS (
-                    SELECT loai.*,
-                           CASE WHEN dang_ban = 0 THEN NULL
-                                WHEN co_the_ban <= 0 THEN 'het'
-                                WHEN co_the_ban <= nguong THEN 'sap'
-                                WHEN co_the_ban > nguong * 1.5 THEN 'du'
-                                ELSE 'thuong' END AS muc
-                    FROM loai
-                )
-                """.replace("{NGUONG}", bieuThucNguong());
-    }
-
-    private String bieuThucNguong() {
-        if (!goc.coBang("canh_bao")) {
-            return "COALESCE(NULLIF(sp.muc_ton_toi_thieu, 0), :nguongMacDinh)";
-        }
-        return "COALESCE(NULLIF((SELECT cb.nguong_canh_bao FROM canh_bao cb "
-                + "WHERE cb.kho_id = cap.kho_id AND cb.bien_the_san_pham_id = cap.bien_the_id "
-                + "AND cb.loai_canh_bao = 'ton_kho_thap' AND cb.lo_hang_id IS NULL AND cb.nguong_canh_bao > 0 "
-                + "ORDER BY cb.ngay_canh_bao DESC, cb.id DESC LIMIT 1), 0), "
-                + "NULLIF(sp.muc_ton_toi_thieu, 0), :nguongMacDinh)";
+        return PhanLoaiTonKho.CTE;
     }
 
     private MapSqlParameterSource thamSoTon(Integer khoId, int nguongMacDinh) {
@@ -594,31 +516,18 @@ public class TongQuanQuanTriRepository {
                    COALESCE(SUM(dang_ban), 0)    AS so_dong,
                    COALESCE(SUM(muc = 'het'), 0)    AS het,
                    COALESCE(SUM(muc = 'sap'), 0)    AS sap,
-                   COALESCE(SUM(muc = 'thuong'), 0) AS thuong,
-                   COALESCE(SUM(muc = 'du'), 0)     AS du,
-                   COALESCE(SUM(CASE WHEN muc = 'du' THEN gia_tri ELSE 0 END), 0) AS gia_tri_du,
-                   COALESCE(SUM(CASE WHEN muc = 'du'
-                        AND NOT EXISTS (SELECT 1 FROM chi_tiet_don_ban_hang ct JOIN don_ban_hang d ON d.id = ct.don_ban_hang_id
-                                         WHERE ct.bien_the_san_pham_id = m.bien_the_id AND d.kho_xuat_id = m.kho_id
-                                           AND d.loai_chung_tu = 'don_ban_hang' AND d.trang_thai IN (3, 5, 6)
-                                           AND COALESCE(d.ngay_giao_hang, d.ngay_dat_hang) >= :tuCham)
-                        AND NOT EXISTS (SELECT 1 FROM chi_tiet_phieu_nhap_kho cn JOIN phieu_nhap_kho pn ON pn.id = cn.phieu_nhap_kho_id
-                                         WHERE cn.bien_the_san_pham_id = m.bien_the_id AND pn.kho_id = m.kho_id
-                                           AND pn.trang_thai = 3 AND pn.ngay_nhap >= :tuCham)
-                        THEN 1 ELSE 0 END), 0) AS du_cham
+                   COALESCE(SUM(muc = 'con'), 0)    AS con_hang
             FROM muc m
             WHERE (:khoId IS NULL OR kho_id = :khoId)
             """;
 
     /** Tổng tồn hiện tại của kho đang xem (khoId null: mọi kho bán, không gồm hàng đang chuyển). */
-    public TonTongDong tonTong(Integer khoId, int nguongMacDinh, int soNgayCham, LocalDateTime bayGio) {
+    public TonTongDong tonTong(Integer khoId, int nguongMacDinh) {
         String sql = "WITH " + cteTon() + SQL_TON_TONG;
-        MapSqlParameterSource p = thamSoTon(khoId, nguongMacDinh)
-                .addValue("tuCham", goc.mocUngDung(bayGio.minusDays(soNgayCham)));
+        MapSqlParameterSource p = thamSoTon(khoId, nguongMacDinh);
         return jdbc.queryForObject(sql, p, (rs, i) -> new TonTongDong(bd(rs, "ton"), bd(rs, "da_dat"), bd(rs, "giu_don"),
                 bd(rs, "giu_chuyen"), bd(rs, "co_the_ban"), bd(rs, "gia_tri"), rs.getLong("so_bien_the"),
-                rs.getLong("so_dong"), rs.getLong("het"), rs.getLong("sap"), rs.getLong("thuong"), rs.getLong("du"),
-                bd(rs, "gia_tri_du"), rs.getLong("du_cham")));
+                rs.getLong("so_dong"), rs.getLong("het"), rs.getLong("sap"), rs.getLong("con_hang")));
     }
 
     static final String SQL_TON_THEO_KHO = """
@@ -653,7 +562,7 @@ public class TongQuanQuanTriRepository {
             LEFT JOIN mau_sac ms      ON ms.id = bt.mau_sac_id
             LEFT JOIN size sz         ON sz.id = bt.size_id
             WHERE m.kho_id = :khoId AND m.muc IN ('het', 'sap')
-            ORDER BY m.co_the_ban / m.nguong, m.co_the_ban, m.bien_the_id
+            ORDER BY m.co_the_ban / NULLIF(m.nguong, 0), m.co_the_ban, m.bien_the_id
             LIMIT :soDong
             """;
 

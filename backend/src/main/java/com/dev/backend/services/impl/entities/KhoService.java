@@ -18,9 +18,9 @@ import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.mapper.KhoMapper;
 import com.dev.backend.repository.KhoRepository;
 import com.dev.backend.repository.KhoTomTatRepository;
+import com.dev.backend.repository.PhanLoaiTonKho;
 import com.dev.backend.repository.PhanQuyenNguoiDungKhoRepository;
 import com.dev.backend.services.impl.BaseServiceImpl;
-import com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl;
 import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import com.dev.backend.i18n.ThongDiep;
 import jakarta.persistence.EntityManager;
@@ -74,9 +74,6 @@ public class KhoService extends BaseServiceImpl<Kho, Integer> {
     private KhoTomTatRepository khoTomTatRepository;
     @Autowired
     private PhanQuyenNguoiDungKhoRepository phanQuyenNguoiDungKhoRepository;
-
-    /** Ngưỡng sắp hết mặc định: cấu hình DEFAULT_MIN_STOCK_ALERT, chưa đặt thì dùng mặc định của Tổng quan. */
-    private static final String CH_NGUONG_SAP_HET = "DEFAULT_MIN_STOCK_ALERT";
 
     /** Loại kho (cột kho.loai_kho). */
     public static final String KHO_TONG = "kho_tong";
@@ -409,8 +406,7 @@ public class KhoService extends BaseServiceImpl<Kho, Integer> {
         if (getOne(khoId).isEmpty()) {
             throw new CommonException(HttpStatus.NOT_FOUND, ThongDiep.of("sanPhamMuaHang.khoKhongTimThay", khoId));
         }
-        Integer cauHinh = khoTomTatRepository.cauHinhSoDuong(CH_NGUONG_SAP_HET);
-        int nguong = cauHinh != null ? cauHinh : TongQuanAdminServiceImpl.NGUONG_TON_MAC_DINH;
+        int nguong = PhanLoaiTonKho.nguongMacDinh(khoTomTatRepository.cauHinhSo(PhanLoaiTonKho.MA_CAU_HINH_NGUONG));
         KhoTomTatRepository.TonKhoDong ton = khoTomTatRepository.tonKho(khoId, nguong);
         List<NhanVienKhoTomTat> nhanVien = khoTomTatRepository.nhanVienTaiKho(khoId);
         return new KhoTomTatResponse(
