@@ -368,10 +368,14 @@ function DongTaiQuay() {
       <td className={cn(TD, DONG_THE, "max-sm:items-center max-sm:border-t max-sm:border-[#eef1f5] max-sm:pt-3")}>
         <span className={NHAN_THE}>{t("Trạng thái")}</span>
         <StatusBadge label="Đang hoạt động" /* i18n-giu-nguyen: StatusBadge tự dịch */ />
+        {/* Máy tính bảng dọc: cột Đồng bộ tự động đã ẩn, ghi dưới thẻ trạng thái như dòng sàn */}
+        <div className={cn(DONG_PHU_BANG, "text-bo-muted")}>{t("Không cần đồng bộ")}</div>
       </td>
-      <td className={cn(TD, DONG_THE, "text-bo-foreground max-sm:hidden", AN_BANG)}>—</td>
-      <td className={cn(TD, DONG_THE, "text-right tabular-nums text-bo-foreground max-sm:hidden")}>—</td>
-      <td className={cn(TD, DONG_THE, "tabular-nums text-bo-muted max-sm:hidden", AN_BANG)}>—</td>
+      {/* Quầy bán thẳng trên tồn kho FCentric: ghi rõ không cần đồng bộ thay cho "—" (dễ đọc thành thiếu số liệu),
+          hai cột số liệu đồng bộ để trống */}
+      <td className={cn(TD, DONG_THE, "text-bo-muted max-sm:hidden", AN_BANG)}>{t("Không cần đồng bộ")}</td>
+      <td className={cn(TD, "max-sm:hidden")} />
+      <td className={cn(TD, "max-sm:hidden", AN_BANG)} />
       <td className={cn(TD, "whitespace-nowrap text-right max-sm:pt-1")}>
         <Button asChild variant="outline" className={NUT_PHU}>
           <Link to="/pos" onClick={(event) => event.stopPropagation()}>

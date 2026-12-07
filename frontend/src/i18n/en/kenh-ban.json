@@ -1151,6 +1151,7 @@
   "Đang đồng bộ · {{xong}}/{{tong}} kênh": "Syncing · {{xong}}/{{tong}} channels",
   "Đồng bộ vẫn chạy nếu bạn rời trang": "Sync keeps running if you leave this page",
   "Đang tạm ngưng tự động": "Auto-sync paused",
+  "Không cần đồng bộ": "No sync needed",
   "{{ten}} có {{soLoi}} SKU lỗi_one": "{{ten}} has {{soLoi}} failed SKU",
   "{{ten}} có {{soLoi}} SKU lỗi_other": "{{ten}} has {{soLoi}} failed SKUs",
   "{{dsTen}} không bắt đầu được": "{{dsTen}} couldn’t start",
