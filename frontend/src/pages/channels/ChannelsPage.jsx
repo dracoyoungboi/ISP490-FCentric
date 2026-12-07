@@ -8,7 +8,12 @@ import ChannelLogo, { BieuTuongTaiQuay } from "@/components/channel/ChannelLogo"
 import StatusBadge from "@/components/shared/StatusBadge";
 import { ngayThang } from "@/components/channel/ngay";
 import { conLaiUyQuyen, daKetNoi, hanUyQuyen, nhanTrangThaiKetNoi, trangThaiKetNoi } from "@/components/channel/ketNoiKenh";
+import { useKenhDaKetNoi } from "@/components/channel/kenhDaKetNoi";
+import useDongBoNgay from "@/components/channel/useDongBoNgay";
+import useDongBoTatCa from "@/components/channel/useDongBoTatCa";
+import { NutDongBoTatCa, OTienDoDongBoKenh } from "@/components/channel/DongBoTrenDanhSachKenh";
 import { SAN_BAN_HANG } from "@/constants/channel";
+import { ROLES, hasAnyRole } from "@/utils/roles";
 import { GHI_CHU_DU_LIEU_MAU_KENH, isChannelMock, kenhBanHangService } from "@/services/kenhBanHangService";
 import useTaiDuLieu from "@/hooks/useTaiDuLieu";
 import useTaiLaiKhiQuayLai from "@/hooks/useTaiLaiKhiQuayLai";
@@ -46,14 +51,24 @@ function DauCach() {
   );
 }
 
+// Tên sàn theo mã kênh, để thông báo kết quả Đồng bộ tất cả ghi tên sàn
+const TEN_THEO_KENH = Object.fromEntries(SAN_BAN_HANG.map((san) => [String(san.maKenh).toUpperCase(), san.ten]));
+
 /**
  * Danh sách gian hàng: mỗi sàn một dòng (KH mục B.2), bấm để mở trang quản lý của sàn hoặc bắt đầu kết nối.
  * Từ sm là bảng cột cố định (khung hẹp hơn bảng thì cuộn trong khung); dưới sm mỗi sàn một thẻ, không cuộn ngang.
  */
 export default function ChannelsPage() {
+  // Đồng bộ chỉ dành cho quản trị viên (API cùng quyền); chưa kết nối sàn nào thì không có nút
+  const laQuanTriVien = hasAnyRole([ROLES.QUAN_TRI_VIEN]);
+  const kenhDaKetNoi = useKenhDaKetNoi();
+  const dongBoTatCa = useDongBoTatCa({ enabled: laQuanTriVien, tenTheoKenh: TEN_THEO_KENH });
+  const hienNutDongBo = laQuanTriVien && (kenhDaKetNoi.length > 0 || dongBoTatCa.dangChay);
+  const boQua = new Set(dongBoTatCa.dangChay ? dongBoTatCa.boQua : []);
+
   return (
     <PageContainer>
-      <ListPageHeader title={t("Kênh bán hàng")} />
+      <ListPageHeader title={t("Kênh bán hàng")} actions={hienNutDongBo ? <NutDongBoTatCa dongBo={dongBoTatCa} /> : null} />
       <div className="mt-4 space-y-4">
         <MockModeNotice show={isChannelMock} note={GHI_CHU_DU_LIEU_MAU_KENH} />
         <section className="overflow-hidden rounded-lg border border-bo-border bg-bo-surface shadow-sm">
@@ -64,7 +79,8 @@ export default function ChannelsPage() {
                 <col className="w-[176px]" />
                 <col className="w-[212px]" />
                 <col className="w-[148px]" />
-                <col className="w-[152px]" />
+                {/* Đủ chỗ cho tên bước đang chạy và "34/78 SKU · 44%" */}
+                <col className="w-[184px]" />
                 <col className="w-[100px]" />
               </colgroup>
               <thead className="max-sm:hidden">
@@ -81,7 +97,7 @@ export default function ChannelsPage() {
               </thead>
               <tbody className="divide-y divide-bo-border max-sm:block">
                 <DongTaiQuay />
-                {SAN_BAN_HANG.filter((san) => !san.anTam).map((san) => (san.hoTro ? <DongSan key={san.maKenh} san={san} /> : <DongSanChoCapApi key={san.maKenh} san={san} />))}
+                {SAN_BAN_HANG.filter((san) => !san.anTam).map((san) => (san.hoTro ? <DongSan key={san.maKenh} san={san} laQuanTriVien={laQuanTriVien} boQuaTrongDot={boQua.has(String(san.maKenh).toUpperCase())} /> : <DongSanChoCapApi key={san.maKenh} san={san} />))}
               </tbody>
             </table>
           </div>
@@ -95,7 +111,7 @@ export default function ChannelsPage() {
  * Một dòng sàn: tự tải kết nối, cấu hình đồng bộ và số liệu của sàn. Không tải được kết nối thì dòng có nút Thử lại;
  * không tải được cấu hình hay số liệu thì ô đó báo lỗi kèm nút thử lại riêng phần đó.
  */
-function DongSan({ san }) {
+function DongSan({ san, laQuanTriVien, boQuaTrongDot }) {
   const navigate = useNavigate();
   // Tải 3 API song song theo trạng thái kết nối: kiểm tra token -> cấu hình tự động -> số SKU/mốc đồng bộ gần nhất
   const kn = useTaiDuLieu(() => kenhBanHangService.getKetNoi(san.maKenh), `ket-noi|${san.maKenh}`);
@@ -129,6 +145,21 @@ function DongSan({ san }) {
   const lanCuoi = ketNoi ? formatDateTime(moiHon(tongQuan?.lanDayTonCuoi, tongQuan?.lanLayDonCuoi), { withYear: false }) : null;
   // Thẻ (dưới sm) của gian hàng chưa kết nối hoặc không tải được: bỏ ba dòng số liệu toàn "—"
   const anSoLieuTrenThe = !dangTai && !ketNoi;
+  // Đợt Đồng bộ ngay / Đồng bộ tất cả của sàn: dùng chung bộ nhớ với nút Đồng bộ ngay ở trang của sàn, nên đợt đang
+  // chạy (bấm ở đây, ở trang sàn hay người khác bấm) hiện tiến độ ở cột Lần chạy gần nhất; xong thì tải lại số liệu
+  const dongBo = useDongBoNgay(san.maKenh, { enabled: ketNoi && laQuanTriVien, onXong: () => tq.reload() });
+  const oDongBo = (macDinh) => (
+    <OTienDoDongBoKenh
+      tienDo={dongBo}
+      tenSan={san.ten}
+      boQua={boQuaTrongDot}
+      macDinh={macDinh}
+      lyDoKhoa={trangThai === "het_han" ? t("Ủy quyền lại trước khi đồng bộ") : null}
+      onDen={(trang) => navigate(`${san.duongDan}${trang}`)}
+    />
+  );
+  // Máy tính bảng dọc: cột Lần chạy gần nhất ẩn, tiến độ / kết quả đợt ghi dưới số SKU thay cho "Lần chạy …"
+  const coDotHien = boQuaTrongDot || dongBo.dangChay || (Boolean(dongBo.phien?.maPhien) && dongBo.cuaTrangNay);
 
   // Dòng phụ: Shopify ghi tên miền; sàn ủy quyền ghi tên gian hàng và hạn ủy quyền (kèm năm). Chưa kết nối thì không có
   // dòng phụ vì thẻ trạng thái của sàn đã ghi "Chưa kết nối"
@@ -262,11 +293,15 @@ function DongSan({ san }) {
         <span className={NHAN_THE}>{t("SKU đang đồng bộ")}</span>
         {dangTai ? <Skeleton className={cn("ml-auto h-4 w-14", XUONG)} /> : soSku}
         {/* Máy tính bảng dọc: cột Lần chạy gần nhất đã ẩn, ghi dưới số SKU */}
-        {ketNoi && !dangTai && lanCuoi ? <div className={cn(DONG_PHU_BANG, "whitespace-nowrap text-bo-muted")}>{t("Lần chạy {{lanCuoi}}", { lanCuoi })}</div> : null}
+        {ketNoi && !dangTai && coDotHien ? (
+          <div className={DONG_PHU_BANG}>{oDongBo(null)}</div>
+        ) : ketNoi && !dangTai && lanCuoi ? (
+          <div className={cn(DONG_PHU_BANG, "whitespace-nowrap text-bo-muted")}>{t("Lần chạy {{lanCuoi}}", { lanCuoi })}</div>
+        ) : null}
       </td>
       <td className={cn(TD, DONG_THE, "tabular-nums text-bo-muted max-sm:text-bo-foreground", AN_BANG, anSoLieuTrenThe && "max-sm:hidden")}>
         <span className={NHAN_THE}>{t("Lần chạy gần nhất")}</span>
-        {dangTai ? <Skeleton className={cn("h-4 w-24", XUONG)} /> : lanCuoi || "—"}
+        {dangTai ? <Skeleton className={cn("h-4 w-24", XUONG)} /> : ketNoi ? oDongBo(lanCuoi || "—") : "—"}
       </td>
       <td className={cn(TD, "whitespace-nowrap text-right max-sm:pt-1")}>
         {dangTai ? (
