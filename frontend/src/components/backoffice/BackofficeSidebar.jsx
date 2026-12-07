@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronDown, Plus, RefreshCw } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 
 import {
@@ -27,8 +27,6 @@ import {
 } from "./sidebar.config";
 import SidebarKhoLamViec from "./SidebarKhoLamViec";
 import { useKenhDaKetNoi, useSucKhoeKenh } from "@/components/channel/kenhDaKetNoi";
-import useDongBoSidebar from "@/components/channel/useDongBoSidebar";
-import { ROLES, hasAnyRole } from "@/utils/roles";
 import { useSoChuyenKhoanCanXuLy } from "@/components/pos/payosCanXuLy";
 import { useSoHangChuaCoKe } from "@/components/kiem-ke/soHangChuaCoKe";
 import { useTaiTruocLienKet } from "@/lib/taiTrang";
@@ -176,11 +174,6 @@ export default function BackofficeSidebar() {
   // Mục của từng sàn (khai báo `maKenh`) chỉ hiện khi gian hàng đã kết nối
   const kenhDaKetNoi = useKenhDaKetNoi();
   const sucKhoeTheoKenh = useSucKhoeKenh();
-  const laQuanTriVien = hasAnyRole([ROLES.QUAN_TRI_VIEN]);
-  const { dangChayTheoKenh, dangDongBoTatCa, dongBoMotKenh, dongBoTatCa } = useDongBoSidebar({
-    enabled: laQuanTriVien,
-    kenhDaKetNoi,
-  });
   // Số đếm cạnh mục con khai báo `badge`
   const soChuyenKhoanCanXuLy = useSoChuyenKhoanCanXuLy();
   const soLoChuaCoKe = useSoHangChuaCoKe();
@@ -891,77 +884,41 @@ export default function BackofficeSidebar() {
       toggleFlyout(item, visibleChildren, event);
     };
 
-    const maKenhMuc = item.maKenh ? String(item.maKenh).toUpperCase() : null;
-    const dangChayKenhNay = Boolean(maKenhMuc && dangChayTheoKenh[maKenhMuc]);
-    const biTamNgungKenh = Boolean(sucKhoeMuc?.tamNgungTuDong);
-    const nutNhom = (
-      <SidebarMenuButton
-        type="button"
-        aria-label={isExpanded ? (tongSoDem > 0 ? nhanNhom : undefined) : nhanNhom}
-        aria-controls={isExpanded ? contentId : undefined}
-        aria-expanded={isExpanded ? isOpen : isFlyoutOpen}
-        aria-haspopup={opensFlyout ? "menu" : undefined}
-        // Đích cuộn của cuonToiMucHienTai khi không thấy link của trang đang mở
-        data-nhom-hien-tai={isParentActive ? "" : undefined}
-        onPointerOver={
-          opensFlyout && canHover
-            ? (event) =>
-                scheduleFlyoutOpen(item, visibleChildren, event.currentTarget)
-            : undefined
-        }
-        onPointerOut={opensFlyout && canHover ? scheduleFlyoutClose : undefined}
-        onPointerEnter={showFullLabelIfTruncated}
-        onClick={handleGroupClick}
-        className={cn(MENU_BUTTON_LAYOUT, buttonTone, maKenhMuc && laQuanTriVien && "flex-1 min-w-0")}
-      >
-        <Icon className="size-[18px]" />
-        <span data-nhan className={cn("truncate", SIDEBAR_FADE)}>{item.label}</span>
-        <span aria-hidden="true" className={cn("ml-auto flex shrink-0 items-center gap-2", SIDEBAR_FADE)}>
-          {coSuCoKenh ? (
-            <span
-              title={t("Gian hàng đang gặp sự cố kết nối")}
-              className={cn("size-2 rounded-full", laSuCoNang ? "bg-red-500" : "bg-amber-400")}
-            />
-          ) : null}
-          {hienSoNhom ? <SoDemMenu so={tongSoDem} anChuDoc /> : null}
-          <ChevronDown className="size-4 transition-transform group-data-[state=open]/collapsible:rotate-180" />
-        </span>
-      </SidebarMenuButton>
-    );
-
     return (
       <Collapsible key={item.label} asChild open={isOpen}>
         <SidebarMenuItem className="group/collapsible">
-          {maKenhMuc && laQuanTriVien ? (
-            <div className="flex items-center gap-0.5">
-              {nutNhom}
-              <button
-                type="button"
-                data-nut-dong-bo-kenh={maKenhMuc}
-                disabled={dangChayKenhNay || biTamNgungKenh}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void dongBoMotKenh(maKenhMuc, item.label);
-                }}
-                aria-label={t("Đồng bộ nhanh {{ten}}", { ten: item.label })}
-                title={
-                  biTamNgungKenh
-                    ? t("{{ten}} đang tạm ngưng đồng bộ tự động do sự cố", { ten: item.label })
-                    : t("Đồng bộ nhanh {{ten}}", { ten: item.label })
-                }
-                className={cn(
-                  "grid size-7 shrink-0 place-items-center rounded-md text-bo-sidebar-muted transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 group-data-[collapsible=icon]:hidden",
-                  biTamNgungKenh
-                    ? "cursor-not-allowed opacity-40"
-                    : "hover:bg-bo-sidebar-hover hover:text-white disabled:opacity-70",
-                )}
-              >
-                <RefreshCw className={cn("size-3.5", dangChayKenhNay && "animate-spin text-blue-400")} aria-hidden="true" />
-              </button>
-            </div>
-          ) : (
-            nutNhom
-          )}
+          <SidebarMenuButton
+            type="button"
+            aria-label={isExpanded ? (tongSoDem > 0 ? nhanNhom : undefined) : nhanNhom}
+            aria-controls={isExpanded ? contentId : undefined}
+            aria-expanded={isExpanded ? isOpen : isFlyoutOpen}
+            aria-haspopup={opensFlyout ? "menu" : undefined}
+            // Đích cuộn của cuonToiMucHienTai khi không thấy link của trang đang mở
+            data-nhom-hien-tai={isParentActive ? "" : undefined}
+            onPointerOver={
+              opensFlyout && canHover
+                ? (event) =>
+                    scheduleFlyoutOpen(item, visibleChildren, event.currentTarget)
+                : undefined
+            }
+            onPointerOut={opensFlyout && canHover ? scheduleFlyoutClose : undefined}
+            onPointerEnter={showFullLabelIfTruncated}
+            onClick={handleGroupClick}
+            className={cn(MENU_BUTTON_LAYOUT, buttonTone)}
+          >
+            <Icon className="size-[18px]" />
+            <span data-nhan className={cn("truncate", SIDEBAR_FADE)}>{item.label}</span>
+            <span aria-hidden="true" className={cn("ml-auto flex shrink-0 items-center gap-2", SIDEBAR_FADE)}>
+              {coSuCoKenh ? (
+                <span
+                  title={t("Gian hàng đang gặp sự cố kết nối")}
+                  className={cn("size-2 rounded-full", laSuCoNang ? "bg-red-500" : "bg-amber-400")}
+                />
+              ) : null}
+              {hienSoNhom ? <SoDemMenu so={tongSoDem} anChuDoc /> : null}
+              <ChevronDown className="size-4 transition-transform group-data-[state=open]/collapsible:rotate-180" />
+            </span>
+          </SidebarMenuButton>
 
           {/* Menu thu gọn: chấm đỏ góc trên phải icon nhóm khi trong nhóm có việc cần xử lý hoặc kênh có sự cố */}
           {tongSoDem > 0 || coSuCoKenh ? (
@@ -1135,52 +1092,33 @@ export default function BackofficeSidebar() {
                         {section.label}
                       </span>
                       {section.nutThem ? (
-                        <div className="flex items-center gap-1">
-                          {laQuanTriVien && kenhDaKetNoi.length > 0 ? (
-                            <button
-                              type="button"
-                              data-nut-dong-bo-tat-ca=""
-                              disabled={dangDongBoTatCa}
-                              onClick={() => void dongBoTatCa()}
-                              aria-label={t("Đồng bộ tất cả kênh bán hàng")}
-                              title={t("Đồng bộ tất cả kênh bán hàng")}
-                              className="grid size-[22px] shrink-0 place-items-center rounded-md text-bo-sidebar-muted outline-hidden transition-colors hover:bg-bo-sidebar-hover hover:text-white focus-visible:ring-2 focus-visible:ring-blue-300 disabled:opacity-70 group-data-[collapsible=icon]:hidden"
-                            >
-                              <RefreshCw
-                                className={cn("size-3.5", dangDongBoTatCa && "animate-spin text-blue-400")}
-                                strokeWidth={2.2}
-                                aria-hidden="true"
-                              />
-                            </button>
-                          ) : null}
-                          {/* "Tất cả kênh": nút "+" mở trang kết nối kênh; sáng lên khi đang ở trang đó (như mục đang chọn) */}
-                          <Link
-                            data-nut-them=""
-                            to={section.nutThem.to}
-                            onClick={handleNavigate}
-                            aria-label={section.nutThem.nhanNut ?? section.nutThem.label}
-                            title={section.nutThem.nhanNut ?? section.nutThem.label}
-                            aria-current={laHienTai(section.nutThem) ? "page" : undefined}
-                            {...(isExpanded
-                              ? {}
-                              : {
-                                  onPointerOver: (event) =>
-                                    showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
-                                  onPointerOut: hideRailTooltip,
-                                  onFocus: (event) =>
-                                    showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
-                                  onBlur: hideRailTooltip,
-                                })}
-                            className={cn(
-                              "grid size-[22px] shrink-0 place-items-center rounded-md outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-blue-300 group-data-[collapsible=icon]:size-9",
-                              laHienTai(section.nutThem)
-                                ? "bg-bo-sidebar-active text-white"
-                                : "text-bo-sidebar-muted hover:bg-bo-sidebar-hover hover:text-white",
-                            )}
-                          >
-                            <Plus className="size-3.5 group-data-[collapsible=icon]:size-[18px]" strokeWidth={2.4} aria-hidden="true" />
-                          </Link>
-                        </div>
+                        // "Tất cả kênh": nút "+" mở trang kết nối kênh; sáng lên khi đang ở trang đó (như mục đang chọn)
+                        <Link
+                          data-nut-them=""
+                          to={section.nutThem.to}
+                          onClick={handleNavigate}
+                          aria-label={section.nutThem.nhanNut ?? section.nutThem.label}
+                          title={section.nutThem.nhanNut ?? section.nutThem.label}
+                          aria-current={laHienTai(section.nutThem) ? "page" : undefined}
+                          {...(isExpanded
+                            ? {}
+                            : {
+                                onPointerOver: (event) =>
+                                  showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
+                                onPointerOut: hideRailTooltip,
+                                onFocus: (event) =>
+                                  showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
+                                onBlur: hideRailTooltip,
+                              })}
+                          className={cn(
+                            "grid size-[22px] shrink-0 place-items-center rounded-md outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-blue-300 group-data-[collapsible=icon]:size-9",
+                            laHienTai(section.nutThem)
+                              ? "bg-bo-sidebar-active text-white"
+                              : "text-bo-sidebar-muted hover:bg-bo-sidebar-hover hover:text-white",
+                          )}
+                        >
+                          <Plus className="size-3.5 group-data-[collapsible=icon]:size-[18px]" strokeWidth={2.4} aria-hidden="true" />
+                        </Link>
                       ) : null}
                     </div>
                   </div>
