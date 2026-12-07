@@ -1058,5 +1058,19 @@
   "Có thay đổi chưa đẩy: {{loai}}": "Pending changes to push: {{loai}}",
   "thông tin": "info",
   "giá bán": "price",
-  "hình ảnh": "images"
+  "hình ảnh": "images",
+  "Kiểm tra kết nối {{tenSan}}": "Check {{tenSan}} connection",
+  "Đã sẵn sàng": "Ready",
+  "Cập nhật sản phẩm thay đổi": "Update changed products",
+  "Không có thay đổi": "No changes",
+  "{{daXuLy}}/{{tong}} sản phẩm_one": "{{daXuLy}}/{{tong}} product",
+  "{{daXuLy}}/{{tong}} sản phẩm_other": "{{daXuLy}}/{{tong}} products",
+  "Dừng ở sản phẩm {{thuTu}}/{{tong}}": "Stopped at product {{thuTu}}/{{tong}}",
+  "Đã cập nhật {{daXuLy}}/{{tong}} sản phẩm_one": "Updated {{daXuLy}}/{{tong}} product",
+  "Đã cập nhật {{daXuLy}}/{{tong}} sản phẩm_other": "Updated {{daXuLy}}/{{tong}} products",
+  "{{so}} thông tin": "{{so}} info",
+  "{{so}} giá bán": "{{so}} price",
+  "{{so}} lỗi_one": "{{so}} error",
+  "{{so}} lỗi_other": "{{so}} errors",
+  "Đã cập nhật thay đổi lên {{tenSan}}, không có đơn mới": "Updates pushed to {{tenSan}}, no new orders"
 }
