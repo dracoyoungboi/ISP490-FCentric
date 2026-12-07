@@ -3585,6 +3585,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 Map<SanPhamQuanAo, List<BienTheSanPham>> spGroupMap = activeVariants.stream()
                         .filter(bt -> bt.getSanPham() != null)
                         .collect(Collectors.groupingBy(BienTheSanPham::getSanPham));
+                Set<Integer> shopifyInfoOkSpIds = new HashSet<>();
+                Set<Integer> shopifyImgOkBtIds = new HashSet<>();
 
                 for (Map.Entry<SanPhamQuanAo, List<BienTheSanPham>> entry : spGroupMap.entrySet()) {
                     SanPhamQuanAo sp = entry.getKey();
@@ -3592,11 +3594,15 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
                     // Kiểm tra xem các biến thể của sản phẩm này đã có trên Shopify chưa
                     List<BienTheSanPham> variantsCanTaoMoi = new ArrayList<>();
+                    List<BienTheSanPham> variantsCanEpAnh = new ArrayList<>();
                     Long existingShopifyProdId = null;
                     for (BienTheSanPham bt : spVariants) {
                         Optional<TrangThaiDongBoSanPham> mapCheck = trangThaiDongBoSanPhamRepository.findByKenhBanHangIdAndBienTheSanPhamId(kenh.getId(), bt.getId());
                         if (mapCheck.isPresent() && Boolean.FALSE.equals(mapCheck.get().getChoPhepDongBo())) {
                             continue; // Người dùng đã tắt đồng bộ biến thể này, không đẩy tạo mới lên Shopify
+                        }
+                        if (mapCheck.isPresent() && Boolean.TRUE.equals(mapCheck.get().getImageDirty())) {
+                            variantsCanEpAnh.add(bt);
                         }
                         String skuKey = bt.getMaSku().trim().toLowerCase();
                         if (!shopifySkuMap.containsKey(skuKey)) {
@@ -3612,6 +3618,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     }
 
                     // Nếu có biến thể chưa có trên Shopify -> Đẩy lên Shopify
+                    boolean vuaTaoChaMoi = false;
                     if (!variantsCanTaoMoi.isEmpty()) {
                         try {
                             if (existingShopifyProdId != null) {
@@ -3624,6 +3631,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                                 Map<String, ShopifyVariantInfo> createdMap = taoSanPhamLenShopify(domain, token, sp, variantsCanTaoMoi, spVariants);
                                 shopifySkuMap.putAll(createdMap);
                                 soTaoMoiTrenShopify += createdMap.size();
+                                vuaTaoChaMoi = !createdMap.isEmpty();
+                                if (vuaTaoChaMoi && sp.getId() != null) {
+                                    shopifyInfoOkSpIds.add(sp.getId());
+                                }
                                 if (!createdMap.isEmpty()) {
                                     existingShopifyProdId = createdMap.values().iterator().next().getProductId();
                                     if (sp.getTenSanPham() != null) {
@@ -3635,12 +3646,16 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             log.error("Lỗi khi đồng bộ sản phẩm [{}] lên Shopify: {}", sp.getTenSanPham(), e.getMessage());
                             soThatBai += variantsCanTaoMoi.size();
                         }
-                    } else if (existingShopifyProdId != null) {
-                        // [Cơ chế Update Tự Động]: Sản phẩm đã có trên Shopify -> Tự động CẬP NHẬT đè Thương hiệu, Loại và Tags
+                    }
+                    if (!vuaTaoChaMoi && existingShopifyProdId != null) {
+                        // [Cơ chế Update Tự Động]: Sản phẩm đã có trên Shopify -> Cập nhật thông tin cha kể cả khi vừa thêm biến thể mới
                         try {
                             boolean updated = capNhatSanPhamLenShopify(domain, token, existingShopifyProdId, sp);
                             if (updated) {
                                 soCapNhatTrenShopify++;
+                                if (sp.getId() != null) {
+                                    shopifyInfoOkSpIds.add(sp.getId());
+                                }
                             }
                         } catch (Exception e) {
                             log.warn("Lỗi khi cập nhật sản phẩm [{}] (ID: {}) lên Shopify: {}", sp.getTenSanPham(), existingShopifyProdId, e.getMessage());
@@ -3657,7 +3672,16 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         }
                     }
                     if (shopifyProdId != null) {
-                        soAnhDaDay += dongBoAnhBienThe(domain, token, shopifyProdId, spVariants, shopifySkuMap);
+                        if (!variantsCanEpAnh.isEmpty()) {
+                            soAnhDaDay += dongBoAnhBienThe(domain, token, shopifyProdId, variantsCanEpAnh, shopifySkuMap, true);
+                            variantsCanEpAnh.forEach(bt -> shopifyImgOkBtIds.add(bt.getId()));
+                        }
+                        List<BienTheSanPham> conLai = variantsCanEpAnh.isEmpty() ? spVariants
+                                : spVariants.stream().filter(bt -> !shopifyImgOkBtIds.contains(bt.getId())).toList();
+                        if (!conLai.isEmpty()) {
+                            soAnhDaDay += dongBoAnhBienThe(domain, token, shopifyProdId, conLai, shopifySkuMap, false);
+                            conLai.forEach(bt -> shopifyImgOkBtIds.add(bt.getId()));
+                        }
                     }
                 }
 
@@ -3702,9 +3726,20 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             if (ok) {
                                 variantInfo.setPrice(bt.getGiaBan());
                                 record.setGiaBanSan(bt.getGiaBan());
+                                record.setPriceDirty(false);
                             }
                         } else {
                             record.setGiaBanSan(variantInfo.getPrice());
+                            record.setPriceDirty(false);
+                        }
+                    }
+                    if (!dangNgung && variantInfo != null) {
+                        if (bt.getSanPham() != null && shopifyInfoOkSpIds.contains(bt.getSanPham().getId())) {
+                            record.setInfoDirty(false);
+                            record.setLastInfoSyncAt(Instant.now());
+                        }
+                        if (shopifyImgOkBtIds.contains(bt.getId())) {
+                            record.setImageDirty(false);
                         }
                     }
                     trangThaiDongBoSanPhamRepository.save(record);
@@ -3731,22 +3766,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 }
             } catch (Exception e) {
                 log.error("Lỗi trong quá trình đồng bộ trực tiếp với Shopify: {}", e.getMessage(), e);
-                // Fallback nếu Shopify API lỗi kết nối: vẫn lưu liên kết nội bộ
-                for (BienTheSanPham bt : activeVariants) {
-                    Optional<TrangThaiDongBoSanPham> mappingOpt =
-                            trangThaiDongBoSanPhamRepository.findByKenhBanHangIdAndBienTheSanPhamId(kenh.getId(), bt.getId());
-                    if (mappingOpt.isEmpty()) {
-                        TrangThaiDongBoSanPham record = TrangThaiDongBoSanPham.builder()
-                                .bienTheSanPham(bt)
-                                .kenhBanHang(kenh)
-                                .maSanPhamKenh(bt.getMaSku())
-                                .trangThaiDongBo("thanh_cong")
-                                .ngayDongBoCuoi(Instant.now())
-                                .build();
-                        trangThaiDongBoSanPhamRepository.save(record);
-                        soDaGhep++;
-                    }
-                }
+                soThatBai += activeVariants.size();
             }
         }
 
@@ -7864,6 +7884,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         if (sp.getTenSanPham() != null && !sp.getTenSanPham().isBlank()) {
             productObj.put("title", sp.getTenSanPham().trim());
         }
+        String descHtml = "<p>" + (sp.getMoTa() != null && !sp.getMoTa().isBlank()
+                ? sp.getMoTa().trim()
+                : (sp.getTenSanPham() != null ? sp.getTenSanPham().trim() : "")) + "</p>";
+        productObj.put("body_html", descHtml);
         productObj.put("vendor", vendorName);
         productObj.put("product_type", categoryName);
         productObj.put("tags", categoryName.equalsIgnoreCase(vendorName) ? categoryName : categoryName + ", " + vendorName);
@@ -7885,6 +7909,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
     }
 
     private int dongBoAnhBienThe(String domain, String token, Long shopifyProductId, List<BienTheSanPham> variants, Map<String, ShopifyVariantInfo> shopifySkuMap) {
+        return dongBoAnhBienThe(domain, token, shopifyProductId, variants, shopifySkuMap, false);
+    }
+
+    private int dongBoAnhBienThe(String domain, String token, Long shopifyProductId, List<BienTheSanPham> variants, Map<String, ShopifyVariantInfo> shopifySkuMap, boolean epCapNhatAnhMoi) {
         if (shopifyProductId == null || variants == null || variants.isEmpty()) {
             return 0;
         }
@@ -7914,14 +7942,14 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 TepTin tep = tepTinById.get(entry.getKey());
                 List<BienTheSanPham> btsInGroup = entry.getValue();
 
-                // Lấy danh sách Shopify Variant IDs của các biến thể trong nhóm mà CHƯA có ảnh
+                // Lấy danh sách Shopify Variant IDs của các biến thể cần gắn ảnh (hoặc ép thay mới khi đổi ảnh)
                 List<Long> variantIdsCanGanAnh = new ArrayList<>();
                 List<ShopifyVariantInfo> vInfoList = new ArrayList<>();
 
                 for (BienTheSanPham bt : btsInGroup) {
                     String skuKey = bt.getMaSku().trim().toLowerCase();
                     ShopifyVariantInfo vInfo = shopifySkuMap.get(skuKey);
-                    if (vInfo != null && vInfo.getVariantId() != null && vInfo.getImageId() == null) {
+                    if (vInfo != null && vInfo.getVariantId() != null && (epCapNhatAnhMoi || vInfo.getImageId() == null)) {
                         variantIdsCanGanAnh.add(vInfo.getVariantId());
                         vInfoList.add(vInfo);
                     }
