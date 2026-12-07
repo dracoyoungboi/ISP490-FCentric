@@ -2,6 +2,7 @@ package com.dev.backend.services.impl.multitable;
 
 import com.dev.backend.config.SecurityContextHolder;
 import com.dev.backend.constant.variables.IRoleType;
+import com.dev.backend.dto.TonKhoBaoCaoDong;
 import com.dev.backend.dto.TonKhoProjection;
 import com.dev.backend.dto.response.customize.LoHangTonKhoDTO;
 import com.dev.backend.dto.response.customize.LoTrongKhoDto;
@@ -9,6 +10,8 @@ import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.entities.Kho;
 import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.repository.KhoRepository;
+import com.dev.backend.repository.PhanLoaiTonKho;
+import com.dev.backend.repository.PhanLoaiTonKhoRepository;
 import com.dev.backend.repository.TonKhoTheoLoRepository;
 import com.dev.backend.repository.TonKhoViTriRepository;
 import com.dev.backend.services.impl.entities.KhoService;
@@ -35,26 +38,30 @@ import com.dev.backend.utils.XemGiaVon;
 
 /**
  * Báo cáo tồn kho (màn /reports/inventory): tồn từng mã SKU ở từng kho tại thời điểm xem, và tệp Excel của màn này.
- * Tình trạng tính đúng như màn (TonKhoTongQuan.jsx, hàm trangThaiTon): so tồn thực tế với tồn tối thiểu của mã.
+ * Tình trạng theo luật chung PhanLoaiTonKho (cùng Tổng quan, Chi tiết kho, Báo cáo sản phẩm): so số có thể bán của mã ở
+ * kho với tồn tối thiểu. Máy chủ tính một lần cho cả màn và tệp Excel.
  */
 @Service
 @RequiredArgsConstructor
 public class BaoCaoTonKhoService {
 
     /** Mã tình trạng, khớp khóa tab trên màn. */
-    public static final String HET_HANG = "het_hang", SAP_HET = "thieu_hang", BINH_THUONG = "binh_thuong",
-            DU_HANG = "du_hang", DANG_VAN_CHUYEN = "dang_van_chuyen";
+    public static final String HET_HANG = "het_hang", SAP_HET = "thieu_hang", CON_HANG = "con_hang",
+            DANG_VAN_CHUYEN = "dang_van_chuyen";
 
     static final Map<String, String> TEN_TINH_TRANG = Map.of(
             HET_HANG, "Hết hàng",
             SAP_HET, "Sắp hết hàng",
-            BINH_THUONG, "Bình thường",
-            DU_HANG, "Dư hàng",
+            CON_HANG, "Còn hàng",
             DANG_VAN_CHUYEN, "Đang vận chuyển");
 
-    /** Giá trị ?tinhTrang= trên đường dẫn của màn → mã tình trạng (null = tất cả). */
+    /**
+     * Giá trị ?tinhTrang= trên đường dẫn của màn → mã tình trạng (null = tất cả). binh-thuong, du-hang là đường dẫn cũ
+     * (trước khi gộp vào Còn hàng), vẫn nhận để liên kết đã lưu không hỏng.
+     */
     private static final Map<String, String> TAB = Map.of(
-            "het-hang", HET_HANG, "thieu-hang", SAP_HET, "binh-thuong", BINH_THUONG, "du-hang", DU_HANG);
+            "het-hang", HET_HANG, "thieu-hang", SAP_HET, "con-hang", CON_HANG,
+            "binh-thuong", CON_HANG, "du-hang", CON_HANG);
 
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
@@ -65,9 +72,13 @@ public class BaoCaoTonKhoService {
     private final TonKhoTheoLoRepository tonKhoTheoLoRepository;
     private final TonKhoViTriRepository tonKhoViTriRepository;
     private final KhoaKiemKeGuard khoaKiemKeGuard;
+    private final PhanLoaiTonKhoRepository phanLoaiTonKhoRepository;
 
-    /** Một dòng của báo cáo: số liệu từ câu tồn kho tổng hợp kèm tình trạng đã tính. */
-    public record Dong(TonKhoProjection so, String tinhTrang) {
+    /**
+     * Một dòng của báo cáo: số liệu từ câu tồn kho tổng hợp, tồn tối thiểu đang áp dụng (macDinh: lấy từ ngưỡng mặc
+     * định vì sản phẩm để trống), số có thể bán (null khi không xét) và tình trạng (null khi không xét).
+     */
+    public record Dong(TonKhoProjection so, String tinhTrang, int tonToiThieu, boolean macDinh, BigDecimal coTheBan) {
     }
 
     /**
@@ -83,26 +94,54 @@ public class BaoCaoTonKhoService {
     }
 
     /**
-     * Tình trạng như màn: Kho Trung Chuyển còn hàng là "Đang vận chuyển" (hết thì không có tình trạng); kho khác: tồn ≤ 0
-     * hết hàng, ≤ tồn tối thiểu sắp hết, ≤ 1,5 lần tồn tối thiểu bình thường, còn lại (kể cả mã chưa đặt tồn tối thiểu) dư hàng.
+     * Tình trạng một dòng. Kho Trung Chuyển: còn hàng là "Đang vận chuyển", hết thì không xét. Kho khác: theo mức của
+     * cặp (kho, mã) ở luật chung; kho chưa từng nhập mã (không có cặp) hoặc mã ngừng kinh doanh (muc null) thì không xét.
      */
-    static String tinhTrang(BigDecimal tonThucTe, Integer tonToiThieu, boolean laTrungChuyen) {
-        double ton = tonThucTe == null ? 0 : tonThucTe.doubleValue();
-        if (laTrungChuyen) return ton > 0 ? DANG_VAN_CHUYEN : null;
-        double min = tonToiThieu == null ? 0 : tonToiThieu;
-        if (ton <= 0) return HET_HANG;
-        if (min > 0 && ton <= min) return SAP_HET;
-        if (min > 0 && ton <= min * 1.5) return BINH_THUONG;
-        return DU_HANG;
+    static String tinhTrang(boolean laTrungChuyen, BigDecimal tonThucTe, PhanLoaiTonKhoRepository.Cap cap) {
+        if (laTrungChuyen) return tonThucTe != null && tonThucTe.signum() > 0 ? DANG_VAN_CHUYEN : null;
+        if (cap == null || cap.muc() == null) return null;
+        return switch (cap.muc()) {
+            case PhanLoaiTonKho.HET -> HET_HANG;
+            case PhanLoaiTonKho.SAP -> SAP_HET;
+            default -> CON_HANG;
+        };
     }
 
     /** Các dòng của màn sau khi lọc kho, từ khóa và tab tình trạng (tab: giá trị ?tinhTrang=, trống = tất cả). */
     List<Dong> lay(Integer khoId, String tuKhoa, String tab, Set<Integer> khoAo) {
         String loc = tab == null ? null : TAB.get(tab);
+        int nguongMacDinh = phanLoaiTonKhoRepository.nguongMacDinh();
+        Map<Long, PhanLoaiTonKhoRepository.Cap> theoCap = phanLoaiTonKhoRepository.theoCap(khoId, nguongMacDinh);
         return thongKeHeThongService.getTonKhoTongHop(khoId, tuKhoa).stream()
-                .map(p -> new Dong(p, tinhTrang(p.getOnHand(), p.getMucTonToiThieu(), khoAo.contains(p.getKhoId()))))
+                .map(p -> {
+                    boolean trungChuyen = khoAo.contains(p.getKhoId());
+                    PhanLoaiTonKhoRepository.Cap cap = p.getKhoId() == null || p.getBienTheId() == null ? null
+                            : theoCap.get(PhanLoaiTonKhoRepository.khoa(p.getKhoId(), p.getBienTheId()));
+                    String tt = tinhTrang(trungChuyen, p.getOnHand(), cap);
+                    BigDecimal coTheBan = trungChuyen || cap == null || cap.muc() == null ? null : cap.coTheBan();
+                    return new Dong(p, tt, PhanLoaiTonKho.tonToiThieu(p.getMucTonToiThieu(), nguongMacDinh),
+                            p.getMucTonToiThieu() == null, coTheBan);
+                })
                 .filter(d -> loc == null || loc.equals(d.tinhTrang()))
                 .toList();
+    }
+
+    /** Các dòng của màn (GET /ton-kho-tong-quan); người không được xem giá vốn nhận giá trị tồn null. */
+    @Transactional(readOnly = true)
+    public List<TonKhoBaoCaoDong> dongCuaMan(Integer khoId, String tuKhoa) {
+        kiemTraKhoXem(khoId);
+        boolean xemGiaVon = XemGiaVon.nguoiDangNhapDuocXem();
+        return lay(khoId, tuKhoa, null, khoAo()).stream().map(d -> {
+            TonKhoProjection p = d.so();
+            return new TonKhoBaoCaoDong(p.getBienTheId(), p.getMaSku(), p.getMaSanPham(), p.getTenSanPham(),
+                    p.getTenMau(), p.getMaSize(), p.getTenChatLieu(), p.getMucTonToiThieu(), d.tonToiThieu(), d.macDinh(),
+                    p.getKhoId(), p.getTenKho(), p.getOnHand(), p.getIncoming(), p.getOutgoing(), p.getFreeToUse(),
+                    d.coTheBan(), d.tinhTrang(), xemGiaVon ? p.getTongGiaTri() : null);
+        }).toList();
+    }
+
+    private Set<Integer> khoAo() {
+        return khoRepository.findAll().stream().filter(KhoService::laKhoAo).map(Kho::getId).collect(Collectors.toSet());
     }
 
     /**
@@ -159,7 +198,7 @@ public class BaoCaoTonKhoService {
         kiemTraKhoXem(khoId);
         String tuKhoa = keyword == null || keyword.isBlank() ? null : keyword.trim();
         String tabHopLe = tab != null && TAB.containsKey(tab) ? tab : null;
-        Set<Integer> khoAo = khoRepository.findAll().stream().filter(KhoService::laKhoAo).map(Kho::getId).collect(Collectors.toSet());
+        Set<Integer> khoAo = khoAo();
         List<Dong> ds = lay(khoId, tuKhoa, tabHopLe, khoAo);
 
         String phamVi = xuatBaoCaoService.tenKho(khoId);

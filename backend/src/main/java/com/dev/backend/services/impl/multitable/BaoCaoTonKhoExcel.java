@@ -32,7 +32,7 @@ import static com.dev.backend.services.impl.multitable.BaoCaoTonKhoService.*;
  */
 public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
 
-    private static final List<String> THU_TU_TINH_TRANG = List.of(HET_HANG, SAP_HET, BINH_THUONG, DU_HANG, DANG_VAN_CHUYEN);
+    private static final List<String> THU_TU_TINH_TRANG = List.of(HET_HANG, SAP_HET, CON_HANG, DANG_VAN_CHUYEN);
 
     private final List<BaoCaoTonKhoService.Dong> ds;
     private final Set<Integer> khoAo;
@@ -110,10 +110,9 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
         else tieuDe(s, r++, 30, "STT", "Tình trạng", "Số mã", "Tồn thực tế", "Cách xác định", "", "");
         gop(s, hII, cCach, cuoiCot);
         Map<String, String> cachXacDinh = Map.of(
-                HET_HANG, "Tồn thực tế bằng 0 (hoặc âm)",
-                SAP_HET, "Tồn thực tế không quá tồn tối thiểu của mã",
-                BINH_THUONG, "Trên tồn tối thiểu, không quá 1,5 lần tồn tối thiểu",
-                DU_HANG, "Trên 1,5 lần tồn tối thiểu, hoặc mã chưa đặt tồn tối thiểu",
+                HET_HANG, "Có thể bán bằng 0",
+                SAP_HET, "Có thể bán không quá tồn tối thiểu của mã",
+                CON_HANG, "Có thể bán trên tồn tối thiểu của mã",
                 DANG_VAN_CHUYEN, "Hàng ở Kho Trung Chuyển (đang đi đường giữa hai kho)");
         int dauII = r;
         stt = 1;
@@ -141,13 +140,18 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
         List<String> ghi = new ArrayList<>(List.of(
                 "Ghi chú:",
                 "- Tồn thực tế: số đang nằm trong kho. Đang về: đơn mua đã gửi, đã duyệt hoặc nhận một phần mà chưa nhận đủ.",
-                "- Đang xuất: hàng đang giữ cho đơn bán chưa xuất kho. Khả dụng = tồn thực tế − đang xuất."));
+                "- Đang xuất: hàng đang giữ cho đơn bán chưa xuất kho. Khả dụng = tồn thực tế + đang về − đang xuất.",
+                "- Có thể bán: tồn thực tế trừ hàng đang giữ (đơn bán, phiếu chuyển kho chưa xuất, thanh toán chờ, hàng trả"
+                        + " chờ cất kệ). Tình trạng so số này với tồn tối thiểu.",
+                "- Tồn tối thiểu: mức đặt ở sản phẩm; sản phẩm để trống thì dùng ngưỡng mặc định ở Cấu hình. Đặt 0 là không"
+                        + " báo sắp hết."));
         if (gv) ghi.add("- Giá trị tồn tính theo giá vốn của từng lô còn trong kho.");
         ghi.add("- Mỗi mã SKU ở mỗi kho là một dòng; cùng một mã ở hai kho được đếm hai lần ở cột Số mã.");
         for (String g : ghi) o(s, r++, 0, g, k(g.equals("Ghi chú:") ? "ghiChuDam" : "ghiChu"));
-        long trungChuyenHet = ds.stream().filter(d -> d.tinhTrang() == null).count();
-        if (trungChuyenHet > 0) {
-            o(s, r++, 0, "- " + trungChuyenHet + " dòng Kho Trung Chuyển đã hết hàng không có tình trạng nên không tính ở mục II.", k("ghiChu"));
+        long khongXet = ds.stream().filter(d -> d.tinhTrang() == null).count();
+        if (khongXet > 0) {
+            o(s, r++, 0, "- " + khongXet + " dòng không xét tình trạng (kho chưa từng nhập mã, mã ngừng kinh doanh, hoặc"
+                    + " Kho Trung Chuyển đã hết hàng) nên không tính ở mục II.", k("ghiChu"));
         }
         if (ds.isEmpty()) o(s, r++, 0, "- Không có mã hàng nào khớp bộ lọc đang chọn.", k("ghiChu"));
         r++;
@@ -160,20 +164,20 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
 
     private void sheetChiTiet(SXSSFWorkbook sx, ThongTin tin) {
         Sheet s = sx.createSheet("Chi tiết");
-        //         STT Mã SP Tên SKU Màu Size CL  Kho Tồn Về  Xuất KD  Min GVBQ GT  TT
-        // Không có giá vốn: bỏ cột Giá vốn bình quân, Giá trị tồn (13, 14); Tình trạng lùi về cột 13
-        if (gv) doRongCot(s, 6, 13, 32, 22, 11, 7, 12, 20, 10, 9, 9, 10, 9, 13, 15, 15);
-        else doRongCot(s, 6, 13, 32, 22, 11, 7, 12, 20, 10, 9, 9, 10, 9, 15);
-        int cuoiCot = gv ? 15 : 13;
+        //         STT Mã SP Tên SKU Màu Size CL  Kho Tồn Về  Xuất KD  CTB Min GVBQ GT  TT
+        // Không có giá vốn: bỏ cột Giá vốn bình quân, Giá trị tồn (14, 15); Tình trạng lùi về cột 14
+        if (gv) doRongCot(s, 6, 13, 32, 22, 11, 7, 12, 20, 10, 9, 9, 10, 10, 9, 13, 15, 15);
+        else doRongCot(s, 6, 13, 32, 22, 11, 7, 12, 20, 10, 9, 9, 10, 10, 9, 15);
+        int cuoiCot = gv ? 16 : 14;
         int r = dauTrang(s, tin, "CHI TIẾT TỒN KHO THEO MÃ SKU", cuoiCot, dongKy, boLoc, gv);
         int h = r;
         if (gv) {
             tieuDe(s, r++, 45, "STT", "Mã sản phẩm", "Tên sản phẩm", "Mã SKU", "Màu", "Size", "Chất liệu", "Kho",
-                    "Tồn thực tế", "Đang về", "Đang xuất", "Khả dụng", "Tồn tối thiểu", "Giá vốn bình quân", "Giá trị tồn",
-                    "Tình trạng");
+                    "Tồn thực tế", "Đang về", "Đang xuất", "Khả dụng", "Có thể bán", "Tồn tối thiểu", "Giá vốn bình quân",
+                    "Giá trị tồn", "Tình trạng");
         } else {
             tieuDe(s, r++, 45, "STT", "Mã sản phẩm", "Tên sản phẩm", "Mã SKU", "Màu", "Size", "Chất liệu", "Kho",
-                    "Tồn thực tế", "Đang về", "Đang xuất", "Khả dụng", "Tồn tối thiểu", "Tình trạng");
+                    "Tồn thực tế", "Đang về", "Đang xuất", "Khả dụng", "Có thể bán", "Tồn tối thiểu", "Tình trạng");
         }
         int dau = r;
         int stt = 1;
@@ -192,13 +196,15 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
             so(row, 9, p.getIncoming(), k("so"));
             so(row, 10, p.getOutgoing(), k("so"));
             so(row, 11, p.getFreeToUse(), k("so"));
-            if (p.getMucTonToiThieu() != null && !khoAo.contains(p.getKhoId())) so(row, 12, p.getMucTonToiThieu(), k("so"));
+            if (d.coTheBan() != null) so(row, 12, d.coTheBan(), k("so"));
             else o(row, 12, "", k("so"));
+            if (!khoAo.contains(p.getKhoId())) so(row, 13, d.tonToiThieu(), k("so"));
+            else o(row, 13, "", k("so"));
             if (gv) {
                 double ton = soThuc(p.getOnHand());
-                fCo(row, 13, "IF(" + ref(r, 8) + "<=0,\"\"," + ref(r, 14) + "/" + ref(r, 8) + ")",
+                fCo(row, 14, "IF(" + ref(r, 8) + "<=0,\"\"," + ref(r, 15) + "/" + ref(r, 8) + ")",
                         ton <= 0 ? null : soThuc(p.getTongGiaTri()) / ton, k("tien"));
-                so(row, 14, p.getTongGiaTri(), k("tien"));
+                so(row, 15, p.getTongGiaTri(), k("tien"));
             }
             String tt = d.tinhTrang() == null ? "" : TEN_TINH_TRANG.get(d.tinhTrang());
             o(row, cuoiCot, tt, k(HET_HANG.equals(d.tinhTrang()) || SAP_HET.equals(d.tinhTrang()) ? "chuDo" : "chuXuong"));
@@ -212,9 +218,10 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
         fCo(cong, 9, tongCot(dau, cuoi, 9, true), soThuc(cong(ds, TonKhoProjection::getIncoming)), k("congSo"));
         fCo(cong, 10, tongCot(dau, cuoi, 10, true), soThuc(cong(ds, TonKhoProjection::getOutgoing)), k("congSo"));
         fCo(cong, 11, tongCot(dau, cuoi, 11, true), soThuc(cong(ds, TonKhoProjection::getFreeToUse)), k("congSo"));
+        fCo(cong, 12, tongCot(dau, cuoi, 12, true), soThuc(congCoTheBan(ds)), k("congSo"));
         if (gv) {
-            fCo(cong, 14, tongCot(dau, cuoi, 14, true), tongGt, k("congTien"));
-            fCo(cong, 13, "IF(" + ref(r, 8) + "<=0,\"\"," + ref(r, 14) + "/" + ref(r, 8) + ")", tongTon <= 0 ? null : tongGt / tongTon, k("congTien"));
+            fCo(cong, 15, tongCot(dau, cuoi, 15, true), tongGt, k("congTien"));
+            fCo(cong, 14, "IF(" + ref(r, 8) + "<=0,\"\"," + ref(r, 15) + "/" + ref(r, 8) + ")", tongTon <= 0 ? null : tongGt / tongTon, k("congTien"));
         }
         r += 2;
         o(s, r++, 1, gv ? "Ghi chú: Dòng Cộng tự tính lại khi lọc. Giá vốn bình quân = giá trị tồn / tồn thực tế."
@@ -230,9 +237,9 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
 
     private void sheetCanNhap(SXSSFWorkbook sx, ThongTin tin) {
         Sheet s = sx.createSheet("Cần nhập");
-        //         STT Mã SP Tên SKU Màu Size Kho Tồn Về  Min TT
-        doRongCot(s, 6, 13, 32, 22, 11, 7, 20, 10, 9, 10, 15);
-        int cuoiCot = 10;
+        //         STT Mã SP Tên SKU Màu Size Kho Tồn CTB Về  Min TT
+        doRongCot(s, 6, 13, 32, 22, 11, 7, 20, 10, 10, 9, 10, 15);
+        int cuoiCot = 11;
         int r = dauTrang(s, tin, "DANH SÁCH MÃ HẾT HÀNG VÀ SẮP HẾT HÀNG", cuoiCot, dongKy, boLoc, false);
         List<BaoCaoTonKhoService.Dong> can = ds.stream()
                 .filter(d -> HET_HANG.equals(d.tinhTrang()) || SAP_HET.equals(d.tinhTrang()))
@@ -242,7 +249,7 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
                 .toList();
         int h = r;
         tieuDe(s, r++, 45, "STT", "Mã sản phẩm", "Tên sản phẩm", "Mã SKU", "Màu", "Size", "Kho", "Tồn thực tế",
-                "Đang về", "Tồn tối thiểu", "Tình trạng");
+                "Có thể bán", "Đang về", "Tồn tối thiểu", "Tình trạng");
         int dau = r;
         int stt = 1;
         for (BaoCaoTonKhoService.Dong d : can) {
@@ -256,15 +263,16 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
             o(row, 5, p.getMaSize(), k("stt"));
             o(row, 6, p.getTenKho(), k("chuXuong"));
             so(row, 7, p.getOnHand(), k("so"));
-            so(row, 8, p.getIncoming(), k("so"));
-            if (p.getMucTonToiThieu() != null) so(row, 9, p.getMucTonToiThieu(), k("so"));
-            else o(row, 9, "", k("so"));
-            o(row, 10, TEN_TINH_TRANG.get(d.tinhTrang()), k("chuDo"));
+            so(row, 8, d.coTheBan() == null ? BigDecimal.ZERO : d.coTheBan(), k("so"));
+            so(row, 9, p.getIncoming(), k("so"));
+            so(row, 10, d.tonToiThieu(), k("so"));
+            o(row, 11, TEN_TINH_TRANG.get(d.tinhTrang()), k("chuDo"));
         }
         int cuoi = r - 1;
         Row cong = dongCong(s, r, cuoiCot, 2, "Cộng (" + can.size() + " mã)");
         fCo(cong, 7, tongCot(dau, cuoi, 7, true), soThuc(cong(can, TonKhoProjection::getOnHand)), k("congSo"));
-        fCo(cong, 8, tongCot(dau, cuoi, 8, true), soThuc(cong(can, TonKhoProjection::getIncoming)), k("congSo"));
+        fCo(cong, 8, tongCot(dau, cuoi, 8, true), soThuc(congCoTheBan(can)), k("congSo"));
+        fCo(cong, 9, tongCot(dau, cuoi, 9, true), soThuc(cong(can, TonKhoProjection::getIncoming)), k("congSo"));
         r += 2;
         if (can.isEmpty()) o(s, r++, 1, "Không có mã hết hàng hoặc sắp hết hàng trong phạm vi đang xem.", k("ghiChu"));
         o(s, r++, 1, "Ghi chú: Hết hàng xếp trước. Cột Đang về là hàng đã đặt nhà cung cấp, chưa nhận; cân nhắc trước khi đặt thêm.", k("ghiChu"));
@@ -281,6 +289,10 @@ public final class BaoCaoTonKhoExcel extends KhuonExcelBaoCao {
 
     private static double soThuc(BigDecimal v) {
         return v == null ? 0 : v.doubleValue();
+    }
+
+    private static BigDecimal congCoTheBan(List<BaoCaoTonKhoService.Dong> ds) {
+        return ds.stream().map(BaoCaoTonKhoService.Dong::coTheBan).filter(Objects::nonNull).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private static BigDecimal cong(List<BaoCaoTonKhoService.Dong> ds, Function<TonKhoProjection, BigDecimal> f) {

@@ -4,8 +4,7 @@ import com.dev.backend.config.SecurityContextHolder;
 import com.dev.backend.constant.variables.IPermissionType;
 import com.dev.backend.constant.variables.IRoleType;
 import com.dev.backend.customizeanotation.RequireAuth;
-import com.dev.backend.dto.TonKhoKhongGiaVon;
-import com.dev.backend.dto.TonKhoProjection;
+import com.dev.backend.dto.TonKhoBaoCaoDong;
 import com.dev.backend.dto.response.ResponseData;
 import com.dev.backend.dto.response.customize.LoTrongKhoDto;
 import com.dev.backend.dto.response.customize.TonKhoChiTietDTO;
@@ -136,14 +135,11 @@ public class ThongKeHeThongController {
             },
             rolesLogic = RequireAuth.LogicType.OR
     )
-    public ResponseEntity<ResponseData<List<TonKhoProjection>>> tonKhoTongHop(@RequestParam(required = false) Integer khoId, @RequestParam(required = false) String keyword) {
-        baoCaoTonKhoService.kiemTraKhoXem(khoId);
-        List<TonKhoProjection> ds = thongKeHeThongService.getTonKhoTongHop(khoId, keyword);
-        // Giá trị tồn tính theo giá vốn lô: người không được xem giá vốn (nhân viên bán hàng, SRS 2.4.1) không nhận số này
-        if (!XemGiaVon.nguoiDangNhapDuocXem()) {
-            ds = ds.stream().<TonKhoProjection>map(TonKhoKhongGiaVon::new).toList();
-        }
-        return ResponseEntity.ok(ResponseData.<List<TonKhoProjection>>builder()
+    public ResponseEntity<ResponseData<List<TonKhoBaoCaoDong>>> tonKhoTongHop(@RequestParam(required = false) Integer khoId, @RequestParam(required = false) String keyword) {
+        // Tình trạng máy chủ tính theo luật chung (cùng Excel, Tổng quan); giá trị tồn null với người không được xem giá
+        // vốn (nhân viên bán hàng, SRS 2.4.1)
+        List<TonKhoBaoCaoDong> ds = baoCaoTonKhoService.dongCuaMan(khoId, keyword);
+        return ResponseEntity.ok(ResponseData.<List<TonKhoBaoCaoDong>>builder()
                 .status(200).data(ds).message("Success").build());
     }
 
