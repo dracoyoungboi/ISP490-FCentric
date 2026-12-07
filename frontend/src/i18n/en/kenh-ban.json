@@ -1120,5 +1120,15 @@
   "{{so}} SKU đã chọn trên trang này_one": "{{so}} SKU selected on this page",
   "{{so}} SKU đã chọn trên trang này_other": "{{so}} SKUs selected on this page",
   "Các SKU đã chọn đều đang ngừng đồng bộ.": "All selected SKUs have sync stopped.",
-  "Cập nhật ngay": "Update now"
+  "Cập nhật ngay": "Update now",
+  "Kết nối {{ten}} đã hoạt động lại, đồng bộ tự động đã được khôi phục.": "{{ten}} connection is working again; automatic sync has been resumed.",
+  "Gian hàng {{ten}} vẫn đang gặp sự cố kết nối.": "{{ten}} store still has a connection issue.",
+  "Không kiểm tra được sức khỏe kênh {{ten}}": "Could not check health status for {{ten}}",
+  "Gian hàng {{ten}} đang tạm khóa hoặc hạn chế trên sàn.": "{{ten}} store is suspended or restricted on the marketplace.",
+  "Kết nối {{ten}} đang gặp sự cố.": "{{ten}} connection has an issue.",
+  "Kiểm tra lại kết nối": "Recheck connection",
+  "Đồng bộ tự động đang tạm ngưng để tránh lỗi lặp lại.": "Automatic sync is paused to avoid repeated failures.",
+  "Gian hàng đang gặp sự cố: {{lyDo}}": "Store issue: {{lyDo}}",
+  "Gian hàng đang tạm ngưng đồng bộ tự động": "Automatic sync is paused for this store",
+  "Gian hàng đang gặp sự cố kết nối": "Store has a connection issue"
 }
