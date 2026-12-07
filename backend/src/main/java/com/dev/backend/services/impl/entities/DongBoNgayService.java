@@ -4,6 +4,7 @@ import com.dev.backend.i18n.DichCauDaLuu;
 import com.dev.backend.i18n.ThongDiep;
 import com.dev.backend.config.SecurityContextHolder;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
+import com.dev.backend.dto.response.customize.DayThayDoiDirtyResultDto;
 import com.dev.backend.dto.response.customize.DayTonResultDto;
 import com.dev.backend.dto.response.customize.DongBoNgayDto;
 import com.dev.backend.dto.response.customize.LayDonResultDto;
@@ -54,6 +55,7 @@ public class DongBoNgayService {
     public static final String DA_DUNG = "da_dung";
 
     public static final String DOC_SAN_PHAM = "doc_san_pham";
+    public static final String CAP_NHAT_SAN_PHAM = "cap_nhat_san_pham";
     public static final String DAY_TON = "day_ton";
     public static final String LAY_DON = "lay_don";
 
@@ -158,8 +160,26 @@ public class DongBoNgayService {
         }
     }
 
-    // Chạy tuần tự 2 pha trong một phiên JPA mở sẵn: Pha 1 đẩy tồn toàn kênh -> Pha 2 kéo đơn mới 24h gần nhất
+    // Chạy tuần tự 4 pha trong một phiên JPA mở sẵn:
+    // Bước 1: kiểm tra kết nối -> Bước 2: đẩy SP dirty (thông tin/giá/ảnh) -> Bước 3: đẩy tồn Delta -> Bước 4: kéo đơn 24h + đối soát
     private void chayCacBuoc(Phien phien) {
+        dongBoService.kiemTraDaKetNoi(phien.maKenh);
+        if (phien.canDung()) {
+            phien.ketThuc(DA_DUNG, null, null);
+            return;
+        }
+
+        DayThayDoiDirtyResultDto dirtyKq = dongBoService.dayThayDoiSanPhamDirty(phien.maKenh, phien);
+        phien.hoanTatCapNhatSanPham(dirtyKq);
+        if (dirtyKq != null && dirtyKq.getLoiKenh() != null) {
+            phien.ketThuc(LOI, dirtyKq.getLoiKenh(), null);
+            return;
+        }
+        if (phien.canDung()) {
+            phien.ketThuc(DA_DUNG, null, null);
+            return;
+        }
+
         DayTonResultDto ton = dongBoService.dayTonTheoQuyTacDaLuu(phien.maKenh, phien);
         if (ton.getLoiKenh() != null) {
             phien.ketThuc(LOI, ton.getLoiKenh(), ton.getSoChuaDay());
@@ -228,6 +248,12 @@ public class DongBoNgayService {
 
         private String trangThai = DANG_CHAY;
         private String giaiDoan = DOC_SAN_PHAM;
+        private Integer tongSpCapNhat;
+        private int daXuLyCapNhat;
+        private int soCapNhatThongTin;
+        private int soCapNhatGia;
+        private int soLoiCapNhat;
+        private final List<DongBoNgayDto.LoiSkuDto> dsLoiCapNhat = new ArrayList<>();
         private Integer tongSku;
         private int daXuLy;
         private int soThanhCong;
@@ -249,6 +275,58 @@ public class DongBoNgayService {
             this.dongHo = dongHo;
             this.epDayToanBo = epDayToanBo;
             this.batDau = dongHo.instant();
+        }
+
+        @Override
+        public synchronized void batDauCapNhatSanPham(int tongSpDirty) {
+            giaiDoan = CAP_NHAT_SAN_PHAM;
+            tongSpCapNhat = Math.max(0, tongSpDirty);
+        }
+
+        @Override
+        public synchronized void dangCapNhatSanPham(String tenHoacMa) {
+            skuDangDay = tenHoacMa;
+        }
+
+        @Override
+        public synchronized void daCapNhatSanPham(int thongTinOk, int giaOk, List<DongBoNgayDto.LoiSkuDto> loiMoi) {
+            daXuLyCapNhat++;
+            soCapNhatThongTin += Math.max(0, thongTinOk);
+            soCapNhatGia += Math.max(0, giaOk);
+            if (loiMoi != null && !loiMoi.isEmpty()) {
+                soLoiCapNhat += loiMoi.size();
+                for (DongBoNgayDto.LoiSkuDto l : loiMoi) {
+                    if (dsLoiCapNhat.size() >= TOI_DA_DS_LOI) break;
+                    dsLoiCapNhat.add(l);
+                }
+            }
+        }
+
+        synchronized void hoanTatCapNhatSanPham(DayThayDoiDirtyResultDto kq) {
+            if (tongSpCapNhat == null) {
+                tongSpCapNhat = kq != null ? Math.max(0, kq.getTongSanPham()) : 0;
+            }
+            if (kq != null) {
+                if (kq.getLoiKenh() != null && kq.getTongSanPham() > 0 && DOC_SAN_PHAM.equals(giaiDoan)) {
+                    giaiDoan = CAP_NHAT_SAN_PHAM;
+                }
+                if (daXuLyCapNhat == 0) {
+                    daXuLyCapNhat = Math.max(0, kq.getDaXuLySanPham());
+                    soCapNhatThongTin = Math.max(0, kq.getSoCapNhatThongTin());
+                    soCapNhatGia = Math.max(0, kq.getSoCapNhatGia());
+                    soLoiCapNhat = Math.max(0, kq.getSoLoiCapNhat());
+                    if (kq.getDsLoi() != null) {
+                        for (DongBoNgayDto.LoiSkuDto l : kq.getDsLoi()) {
+                            if (dsLoiCapNhat.size() >= TOI_DA_DS_LOI) break;
+                            dsLoiCapNhat.add(l);
+                        }
+                    }
+                    if (daXuLyCapNhat > 0 || soCapNhatThongTin > 0 || soCapNhatGia > 0 || soLoiCapNhat > 0) {
+                        giaiDoan = CAP_NHAT_SAN_PHAM;
+                    }
+                }
+            }
+            skuDangDay = null;
         }
 
         @Override
@@ -352,6 +430,12 @@ public class DongBoNgayService {
                     .maKenh(maKenh)
                     .trangThai(trangThai)
                     .giaiDoan(giaiDoan)
+                    .tongSpCapNhat(tongSpCapNhat)
+                    .daXuLyCapNhat(daXuLyCapNhat)
+                    .soCapNhatThongTin(soCapNhatThongTin)
+                    .soCapNhatGia(soCapNhatGia)
+                    .soLoiCapNhat(soLoiCapNhat)
+                    .dsLoiCapNhat(dsLoiCapNhat.stream().map(Phien::dichLyDo).toList())
                     .tongSku(tongSku)
                     .daXuLy(daXuLy)
                     .soThanhCong(soThanhCong)
