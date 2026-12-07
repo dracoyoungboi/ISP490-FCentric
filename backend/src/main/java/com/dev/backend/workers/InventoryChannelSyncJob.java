@@ -82,6 +82,11 @@ public class InventoryChannelSyncJob {
 
         log.info("[JOB-03 Batch] Bắt đầu đợt đồng bộ tồn kho định kỳ cho {} kênh bán active (Chu kỳ: {} phút)", activeChannels.size(), intervalMins);
         for (KenhBanHang kenh : activeChannels) {
+            if (Boolean.TRUE.equals(kenh.getTamNgungTuDong())) {
+                log.info("[JOB-03 Batch] Kênh {} đang tạm ngưng tự động do sự cố ({}), bỏ qua đợt đẩy tồn",
+                        kenh.getMaKenh(), kenh.getTrangThaiSucKhoe());
+                continue;
+            }
             // Cấu hình theo kênh (màn Cấu hình kênh); chưa lưu thì giữ mặc định cũ: bật, 100%, tồn đệm 0, ngưỡng 0
             if (!KenhCauHinhDongBo.tuDongDayTon(dieuHanhHeThongService, kenh.getMaKenh())) {
                 log.info("[JOB-03 Batch] Kênh {} đang tắt tự động đẩy tồn, bỏ qua", kenh.getMaKenh());
@@ -151,6 +156,7 @@ public class InventoryChannelSyncJob {
                     if (m.getRealtimeThreshold() != null
                             && m.getKenhBanHang() != null
                             && Integer.valueOf(1).equals(m.getKenhBanHang().getTrangThai())
+                            && !Boolean.TRUE.equals(m.getKenhBanHang().getTamNgungTuDong())
                             && remaining.compareTo(BigDecimal.valueOf(Math.max(0, m.getRealtimeThreshold()))) <= 0) {
                         vuotNguongRieng = true;
                         break;
@@ -164,7 +170,8 @@ public class InventoryChannelSyncJob {
             boolean coKenhDay = false;
             if (activeChannels != null) {
                 for (KenhBanHang kenh : activeChannels) {
-                    if (KenhCauHinhDongBo.tuDongDayTon(dieuHanhHeThongService, kenh.getMaKenh())) {
+                    if (!Boolean.TRUE.equals(kenh.getTamNgungTuDong())
+                            && KenhCauHinhDongBo.tuDongDayTon(dieuHanhHeThongService, kenh.getMaKenh())) {
                         coKenhDay = true;
                         break;
                     }
