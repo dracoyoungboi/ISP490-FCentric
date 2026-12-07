@@ -9,6 +9,7 @@ import com.dev.backend.dto.response.customize.DayChonLienKetResultDto;
 import com.dev.backend.dto.response.customize.DayThayDoiDirtyResultDto;
 import com.dev.backend.dto.response.customize.DayTonResultDto;
 import com.dev.backend.dto.response.customize.DongBoNgayDto;
+import com.dev.backend.dto.response.customize.DongBoTatCaDto;
 import com.dev.backend.dto.response.customize.LayDonResultDto;
 import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.exception.customize.CommonException;
@@ -201,6 +202,70 @@ public class DongBoNgayService {
         }
         phien.yeuCauDung();
         return phien.chup();
+    }
+
+    /**
+     * Khởi chạy song song không chặn đợt đồng bộ ngay cho tất cả các kênh đang sẵn sàng
+     * (bỏ qua kênh đang tạm ngưng tự động do sự cố); mỗi kênh cô lập lỗi riêng và tái sử dụng phiên đang chạy.
+     */
+    public DongBoTatCaDto batDauTatCa() {
+        List<String> sanSang = dongBoService.layDanhSachMaKenhSanSangDongBo();
+        List<String> tamNgung = dongBoService.layDanhSachMaKenhTamNgung();
+        Map<String, DongBoNgayDto> phienMap = new java.util.LinkedHashMap<>();
+        if (sanSang != null) {
+            for (String ma : sanSang) {
+                try {
+                    DongBoNgayDto dto = batDau(ma, false);
+                    if (dto != null) {
+                        phienMap.put(dto.getMaKenh() != null ? dto.getMaKenh() : ma, dto);
+                    }
+                } catch (Exception e) {
+                    log.warn("[Đồng bộ tất cả] Không thể khởi chạy đồng bộ kênh {}: {}", ma, e.getMessage());
+                    phienMap.put(ma, DongBoNgayDto.builder()
+                            .maKenh(ma)
+                            .trangThai(LOI)
+                            .loi(DichCauDaLuu.dich(thongDiepLoi(e)))
+                            .build());
+                }
+            }
+        }
+        return tongHopTatCa(phienMap, tamNgung);
+    }
+
+    /** Ảnh chụp tổng hợp tiến độ các đợt đồng bộ gần nhất trên mọi kênh. */
+    public DongBoTatCaDto hienTaiTatCa() {
+        Map<String, DongBoNgayDto> phienMap = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, Phien> entry : phienTheoKenh.entrySet()) {
+            if (entry.getValue() != null) {
+                phienMap.put(entry.getKey(), entry.getValue().chup());
+            }
+        }
+        return tongHopTatCa(phienMap, dongBoService.layDanhSachMaKenhTamNgung());
+    }
+
+    private static DongBoTatCaDto tongHopTatCa(Map<String, DongBoNgayDto> phienMap, List<String> tamNgung) {
+        int dangChay = 0;
+        int xong = 0;
+        int loi = 0;
+        for (DongBoNgayDto dto : phienMap.values()) {
+            if (dto == null) continue;
+            if (DANG_CHAY.equals(dto.getTrangThai())) {
+                dangChay++;
+            } else if (LOI.equals(dto.getTrangThai())) {
+                loi++;
+            } else {
+                xong++;
+            }
+        }
+        return DongBoTatCaDto.builder()
+                .dangChay(dangChay > 0)
+                .tongKenh(phienMap.size())
+                .kenhDangChay(dangChay)
+                .kenhXong(xong)
+                .kenhLoi(loi)
+                .kenhBoQuaTamNgung(tamNgung != null ? tamNgung : List.of())
+                .phienTheoKenh(phienMap)
+                .build();
     }
 
     @PreDestroy

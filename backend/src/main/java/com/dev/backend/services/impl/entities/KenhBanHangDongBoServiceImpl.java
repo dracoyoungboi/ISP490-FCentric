@@ -8090,44 +8090,80 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 .build();
     }
 
+    private static boolean laKenhCoThongTinKetNoi(KenhBanHang kenh) {
+        if (kenh == null || !Integer.valueOf(1).equals(kenh.getTrangThai())) return false;
+        if (kenh.getApiKey() != null && !kenh.getApiKey().isBlank()) return true;
+        return "SHOPEE".equalsIgnoreCase(kenh.getMaKenh())
+                && kenh.getClientId() != null && !kenh.getClientId().isBlank();
+    }
+
+    @Override
+    public List<String> layDanhSachMaKenhSanSangDongBo() {
+        List<KenhBanHang> active = kenhBanHangRepository.findByTrangThai(1);
+        if (active == null || active.isEmpty()) return List.of();
+        List<String> result = new ArrayList<>();
+        for (KenhBanHang kenh : active) {
+            if (!laKenhCoThongTinKetNoi(kenh)) continue;
+            if (Boolean.TRUE.equals(kenh.getTamNgungTuDong())) continue;
+            if (kenh.getMaKenh() != null && !kenh.getMaKenh().isBlank()) {
+                result.add(kenh.getMaKenh().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+        return result;
+    }
+
+    @Override
+    public List<String> layDanhSachMaKenhTamNgung() {
+        List<KenhBanHang> active = kenhBanHangRepository.findByTrangThai(1);
+        if (active == null || active.isEmpty()) return List.of();
+        List<String> result = new ArrayList<>();
+        for (KenhBanHang kenh : active) {
+            if (!laKenhCoThongTinKetNoi(kenh)) continue;
+            if (Boolean.TRUE.equals(kenh.getTamNgungTuDong()) && kenh.getMaKenh() != null && !kenh.getMaKenh().isBlank()) {
+                result.add(kenh.getMaKenh().trim().toUpperCase(Locale.ROOT));
+            }
+        }
+        return result;
+    }
+
     /**
-     * Nút "Đồng bộ tất cả" toàn hệ thống: duyệt mọi kênh đang bật (trangThai=1),
-     * vừa đẩy tồn kho theo quy tắc đã lưu vừa kéo đơn hàng mới nhất của từng kênh.
+     * Nút "Đồng bộ tất cả" toàn hệ thống: duyệt mọi kênh đang bật (trangThai=1, không bị tạm ngưng tự động),
+     * vừa đẩy tồn kho theo quy tắc đã lưu vừa kéo đơn hàng mới nhất của từng kênh; cô lập lỗi độc lập từng sàn.
      */
     @Override
-    @Transactional(rollbackFor = Exception.class)
     public DayTonResultDto dongBoTatCa() {
         List<KenhBanHang> activeKenh = kenhBanHangRepository.findByTrangThai(1);
         int totalSku = 0;
+        StringBuilder loiTongHop = new StringBuilder();
         for (KenhBanHang kenh : activeKenh) {
-            if (MA_KENH_SHOPIFY.equalsIgnoreCase(kenh.getMaKenh())) {
-                DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
-                if (dayTonRes != null) {
-                    totalSku += dayTonRes.getSoDong();
+            if (kenh == null || Boolean.TRUE.equals(kenh.getTamNgungTuDong())) continue;
+            try {
+                if (MA_KENH_SHOPIFY.equalsIgnoreCase(kenh.getMaKenh())) {
+                    DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
+                    if (dayTonRes != null) totalSku += dayTonRes.getSoDong();
+                    omnichannelOrderSyncJob.syncShopifyOrders(kenh);
+                } else if (OmnichannelOrderSyncJob.isLazada(kenh.getMaKenh())) {
+                    DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
+                    if (dayTonRes != null) totalSku += dayTonRes.getSoDong();
+                    omnichannelOrderSyncJob.syncLazadaOrders(kenh);
+                } else if (OmnichannelOrderSyncJob.MA_KENH_TIKTOK.equalsIgnoreCase(kenh.getMaKenh()) || "TIKTOK".equalsIgnoreCase(kenh.getMaKenh())) {
+                    DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
+                    if (dayTonRes != null) totalSku += dayTonRes.getSoDong();
+                    omnichannelOrderSyncJob.syncTikTokOrders(kenh);
+                } else if (OmnichannelOrderSyncJob.isShopee(kenh.getMaKenh())) {
+                    DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
+                    if (dayTonRes != null) totalSku += dayTonRes.getSoDong();
+                    omnichannelOrderSyncJob.syncShopeeOrders(kenh, 30);
                 }
-                omnichannelOrderSyncJob.syncShopifyOrders(kenh);
-            } else if (OmnichannelOrderSyncJob.isLazada(kenh.getMaKenh())) {
-                DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
-                if (dayTonRes != null) {
-                    totalSku += dayTonRes.getSoDong();
-                }
-                omnichannelOrderSyncJob.syncLazadaOrders(kenh);
-            } else if (OmnichannelOrderSyncJob.MA_KENH_TIKTOK.equalsIgnoreCase(kenh.getMaKenh()) || "TIKTOK".equalsIgnoreCase(kenh.getMaKenh())) {
-                DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
-                if (dayTonRes != null) {
-                    totalSku += dayTonRes.getSoDong();
-                }
-                omnichannelOrderSyncJob.syncTikTokOrders(kenh);
-            } else if (OmnichannelOrderSyncJob.isShopee(kenh.getMaKenh())) {
-                DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
-                if (dayTonRes != null) {
-                    totalSku += dayTonRes.getSoDong();
-                }
-                omnichannelOrderSyncJob.syncShopeeOrders(kenh, 30);
+            } catch (Exception e) {
+                log.warn("[DONG-BO-TAT-CA] Lỗi đồng bộ kênh {}: {}", kenh.getMaKenh(), e.getMessage());
+                if (loiTongHop.length() > 0) loiTongHop.append("; ");
+                loiTongHop.append(kenh.getMaKenh()).append(": ").append(e.getMessage());
             }
         }
         return DayTonResultDto.builder()
                 .soDong(totalSku)
+                .loiKenh(loiTongHop.length() > 0 ? loiTongHop.toString() : null)
                 .build();
     }
 

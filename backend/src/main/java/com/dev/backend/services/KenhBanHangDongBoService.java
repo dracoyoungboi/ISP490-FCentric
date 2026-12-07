@@ -301,5 +301,15 @@ public interface KenhBanHangDongBoService {
     default int xoaLienKetHangLoat(String maKenh, XoaLienKetHangLoatRequest request) {
         return 0;
     }
+
+    /** Danh sách mã kênh đang bật (trangThai=1), đã có khóa kết nối và không bị tạm ngưng tự động. */
+    default List<String> layDanhSachMaKenhSanSangDongBo() {
+        return List.of();
+    }
+
+    /** Danh sách mã kênh đang bật (trangThai=1) nhưng tạm ngưng đồng bộ tự động do sự cố. */
+    default List<String> layDanhSachMaKenhTamNgung() {
+        return List.of();
+    }
 }
 
