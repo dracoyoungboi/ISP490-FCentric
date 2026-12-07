@@ -609,13 +609,12 @@ function TipNgay({ active, payload, chuoi, gio }) {
   );
 }
 
-/* ================= TỒN KHO: 4 MỨC + MÃ CẦN BỔ SUNG =================
-   Một thanh mảnh: hết hàng đỏ, sắp hết cam, còn lại xám (bình thường nhạt, dư đậm hơn). Số đọc bằng chữ. */
+/* ================= TỒN KHO: 3 MỨC + MÃ CẦN BỔ SUNG =================
+   Một thanh mảnh: hết hàng đỏ, sắp hết cam, còn hàng xám. Số đọc bằng chữ. Cùng luật với Báo cáo tồn kho. */
 const MUC = [
   { key: "het", ten: t("Hết hàng"), mau: MAU_DO, chu: DO, tab: "het-hang" },
   { key: "thieu", ten: t("Sắp hết"), mau: MAU_CAM, chu: CAM, tab: "thieu-hang" },
-  { key: "binhThuong", ten: t("Bình thường"), mau: "#dfe4ea", tab: "binh-thuong" },
-  { key: "du", ten: t("Dư hàng"), mau: "#a6b0bf", tab: "du-hang" },
+  { key: "conHang", ten: t("Còn hàng"), mau: "#dfe4ea", tab: "con-hang" },
 ];
 
 export function TonKhoKho({ khoId, ton, boSung, className, loading, error, loiTon, onRetry, children }) {
@@ -634,7 +633,7 @@ export function TonKhoKho({ khoId, ton, boSung, className, loading, error, loiTo
           <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-[#f1f4f8]" role="img" aria-label={MUC.map((m) => `${m.ten} ${ton[m.key]}`).join(", ")}>
             {MUC.map((m) => (ton[m.key] ? <span key={m.key} className="block h-full" style={{ flexGrow: ton[m.key], flexBasis: 0, background: m.mau }} /> : null))}
           </div>
-          <ul className="mt-3 grid grid-cols-4 gap-2">
+          <ul className="mt-3 grid grid-cols-3 gap-2">
             {MUC.map((m) => (
               <li key={m.key} className="min-w-0">
                 <Link to={`/reports/inventory?kho=${khoId}&tinhTrang=${m.tab}`} className={cn(FOCUS, "group block rounded")}>
