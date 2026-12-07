@@ -85,6 +85,10 @@ public class TrangThaiDongBoTableInitializer implements ApplicationRunner {
         nangCapCotSangText("kenh_ban_hang", "api_url");
         nangCapCotSangDateTime("kenh_ban_hang", "token_expires_at");
         themCotBangKenhBanHang("shop_cipher", "VARCHAR(255) NULL");
+        themCotBangKenhBanHang("trang_thai_suc_khoe", "VARCHAR(30) NULL DEFAULT 'binh_thuong'");
+        themCotBangKenhBanHang("ly_do_loi_kenh", "TEXT NULL");
+        themCotBangKenhBanHang("tam_ngung_tu_dong", "TINYINT(1) NULL DEFAULT 0");
+        themCotBangKenhBanHang("thoi_diem_loi_kenh", "DATETIME(6) NULL");
     }
 
     private void themCotBangKenhBanHang(String tenCot, String kieuDuLieu) {
