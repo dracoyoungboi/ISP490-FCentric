@@ -1452,7 +1452,11 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         return createdSkuMap;
     }
 
-    private boolean capNhatSanPhamLenLazada(
+    static String escapeCdata(String raw) {
+        return raw != null ? raw.replace("]]>", "]]]]><![CDATA[>") : "";
+    }
+
+    boolean capNhatSanPhamLenLazada(
             KenhBanHang kenh,
             SanPhamQuanAo sp,
             List<BienTheSanPham> variants,
@@ -1468,6 +1472,9 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
         String productName = sp.getTenSanPham() != null && !sp.getTenSanPham().isBlank()
                 ? sp.getTenSanPham().trim() : "Sản phẩm thời trang FCentric";
+        String descText = (sp.getMoTa() != null && !sp.getMoTa().isBlank())
+                ? sp.getMoTa().trim() : productName;
+        String safeDescCdata = escapeCdata(descText);
 
         LazadaImagePreparationResult imgResult = chuanBiVaUploadAnhLazada(sp, variants, appKey, appSecret, token, cdnCache);
 
@@ -1486,6 +1493,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
         xml.append("<Attributes>");
         xml.append("<name>").append(escapeXml(productName)).append("</name>");
+        xml.append("<description><![CDATA[<p>").append(safeDescCdata).append("</p>]]></description>");
+        xml.append("<short_description><![CDATA[<ul><li>").append(safeDescCdata).append("</li></ul>]]></short_description>");
         xml.append("</Attributes>");
 
         xml.append("<Skus>");
@@ -1528,24 +1537,59 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         xml.append("</Skus>");
         xml.append("</Product></Request>");
 
+        String tenKenh = kenh != null && kenh.getTenKenh() != null ? kenh.getTenKenh() : "Lazada";
         try {
             log.info("[LAZADA-UPDATE] Đang cập nhật ảnh và thông tin sản phẩm [{}] (ItemId: {}) lên Lazada...", productName, itemId);
             JsonNode updateRes = lazadaClient.updateProduct(appKey, appSecret, token, xml.toString());
-            String code = updateRes.path("code").asText("");
+            String code = updateRes != null ? updateRes.path("code").asText("") : "";
             if ("0".equals(code)) {
                 log.info("[LAZADA-UPDATE] Cập nhật sản phẩm [{}] (ItemId: {}) lên Lazada thành công!", productName, itemId);
                 return true;
             } else {
-                String errorMsg = updateRes.path("message").asText(updateRes.path("sub_message").asText("Lazada từ chối"));
-                if (updateRes.has("detail") && updateRes.path("detail").isArray() && !updateRes.path("detail").isEmpty()) {
+                String errorMsg = updateRes != null
+                        ? updateRes.path("message").asText(updateRes.path("sub_message").asText("Lazada từ chối"))
+                        : "Phản hồi rỗng";
+                if (updateRes != null && updateRes.has("detail") && updateRes.path("detail").isArray() && !updateRes.path("detail").isEmpty()) {
                     errorMsg += " - " + updateRes.path("detail").get(0).path("message").asText("");
                 }
                 log.warn("[LAZADA-UPDATE] Lazada từ chối cập nhật sản phẩm [{}] (ItemId: {}): code={} - {}", productName, itemId, code, errorMsg);
+                String lyDo = ThongDiep.vi("kenhBan.loiCapNhatThongTinSan", tenKenh, dichLoiLazada(code, errorMsg));
+                ghiLoiCapNhatSanPhamTheoBienThe(kenh, variants, lyDo, false, true);
                 return false;
             }
         } catch (Exception e) {
             log.error("[LAZADA-UPDATE] Lỗi khi cập nhật sản phẩm [{}] lên Lazada: {}", productName, e.getMessage());
+            String lyDo = ThongDiep.vi("kenhBan.loiCapNhatThongTinSan", tenKenh, e.getMessage());
+            ghiLoiCapNhatSanPhamTheoBienThe(kenh, variants, lyDo, false, true);
             return false;
+        }
+    }
+
+    private void ghiLoiCapNhatSanPhamTheoBienThe(
+            KenhBanHang kenh,
+            List<BienTheSanPham> variants,
+            String lyDo,
+            boolean loiGia,
+            boolean loiThongTin) {
+        if (kenh == null || kenh.getId() == null || variants == null || variants.isEmpty()) return;
+        Instant now = Instant.now();
+        List<TrangThaiDongBoSanPham> toSave = new ArrayList<>();
+        for (BienTheSanPham bt : variants) {
+            if (bt == null || bt.getId() == null) continue;
+            trangThaiDongBoSanPhamRepository.findByKenhBanHangIdAndBienTheSanPhamId(kenh.getId(), bt.getId())
+                    .ifPresent(rec -> {
+                        if (!Boolean.FALSE.equals(rec.getChoPhepDongBo())) {
+                            rec.setTrangThaiDongBo("that_bai");
+                            rec.setChiTietLoi(lyDo);
+                            if (loiGia) rec.setPriceDirty(true);
+                            if (loiThongTin) rec.setInfoDirty(true);
+                            rec.setNgayDongBoCuoi(now);
+                            toSave.add(rec);
+                        }
+                    });
+        }
+        if (!toSave.isEmpty()) {
+            trangThaiDongBoSanPhamRepository.saveAll(toSave);
         }
     }
 
@@ -3610,6 +3654,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
         int soTaoMoiTrenLazada = 0;
         int soCapNhatTrenLazada = 0;
+        Set<Integer> lazadaInfoOkSpIds = new HashSet<>();
+        Set<Integer> lazadaCreatedBtIds = new HashSet<>();
         Map<String, String> cdnCache = new HashMap<>();
 
         List<TrangThaiDongBoSanPham> existingMappings = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId());
@@ -3650,12 +3696,18 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 Map<String, String> createdMap = taoSanPhamLenLazada(kenh, sp, variantsCanTao, appKey, appSecret, token, cdnCache);
                 soTaoMoiTrenLazada += createdMap.size();
                 lazadaSkuToSkuIdMap.putAll(createdMap);
+                for (BienTheSanPham bt : variantsCanTao) {
+                    if (bt.getMaSku() != null && createdMap.containsKey(bt.getMaSku().trim().toLowerCase(Locale.ROOT))) {
+                        lazadaCreatedBtIds.add(bt.getId());
+                    }
+                }
             }
 
             if (!variantsDaCo.isEmpty() && lazadaItemId != null) {
                 boolean updated = capNhatSanPhamLenLazada(kenh, sp, variantsDaCo, lazadaItemId, lazadaSkuToSkuIdMap, appKey, appSecret, token, cdnCache);
                 if (updated) {
                     soCapNhatTrenLazada += variantsDaCo.size();
+                    if (sp.getId() != null) lazadaInfoOkSpIds.add(sp.getId());
                 }
             }
         }
@@ -3663,6 +3715,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soDaGhep = 0;
         int soKhongKhop = 0;
         int soTonKhoDaDay = 0;
+        Instant nowLazada = Instant.now();
 
         for (BienTheSanPham bt : activeVariants) {
             if (bt.getMaSku() == null || bt.getMaSku().isBlank()) continue;
@@ -3679,8 +3732,27 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 record.setMaSanPhamKenh(targetSkuId);
                 if (!dangNgung) {
                     if (hasNumericSkuId) {
-                        record.setTrangThaiDongBo("thanh_cong");
-                        record.setChiTietLoi(null);
+                        boolean giuLoiUpdate = "that_bai".equalsIgnoreCase(record.getTrangThaiDongBo())
+                                && record.getChiTietLoi() != null && !record.getChiTietLoi().isBlank();
+                        if (!giuLoiUpdate) {
+                            record.setTrangThaiDongBo("thanh_cong");
+                            record.setChiTietLoi(null);
+                        }
+                        if (bt.getSanPham() != null && lazadaInfoOkSpIds.contains(bt.getSanPham().getId())) {
+                            record.setInfoDirty(false);
+                            record.setImageDirty(false);
+                            record.setLastInfoSyncAt(nowLazada);
+                            record.setTrangThaiDongBo("thanh_cong");
+                            record.setChiTietLoi(null);
+                        } else if (lazadaCreatedBtIds.contains(bt.getId())) {
+                            record.setInfoDirty(false);
+                            record.setImageDirty(false);
+                            record.setPriceDirty(false);
+                            record.setLastInfoSyncAt(nowLazada);
+                            if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+                                record.setGiaBanSan(bt.getGiaBan());
+                            }
+                        }
                     } else {
                         record.setTrangThaiDongBo("that_bai");
                         if (record.getChiTietLoi() == null || record.getChiTietLoi().isBlank()
@@ -3689,15 +3761,21 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         }
                     }
                 }
-                record.setNgayDongBoCuoi(Instant.now());
+                record.setNgayDongBoCuoi(nowLazada);
             } else {
+                boolean taoThanhCong = hasNumericSkuId && lazadaCreatedBtIds.contains(bt.getId());
                 record = TrangThaiDongBoSanPham.builder()
                         .kenhBanHang(kenh)
                         .bienTheSanPham(bt)
                         .maSanPhamKenh(targetSkuId)
                         .trangThaiDongBo(hasNumericSkuId ? "thanh_cong" : "that_bai")
                         .chiTietLoi(hasNumericSkuId ? null : "Sản phẩm chưa được tạo thành công trên Lazada. Vui lòng bấm 'Đưa sản phẩm FCentric lên Lazada' để tạo lại.")
-                        .ngayDongBoCuoi(Instant.now())
+                        .giaBanSan(taoThanhCong && bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0 ? bt.getGiaBan() : null)
+                        .infoDirty(false)
+                        .priceDirty(hasNumericSkuId && !taoThanhCong && bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0)
+                        .imageDirty(false)
+                        .lastInfoSyncAt(taoThanhCong ? nowLazada : null)
+                        .ngayDongBoCuoi(nowLazada)
                         .build();
             }
             trangThaiDongBoSanPhamRepository.save(record);
@@ -3706,6 +3784,23 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             } else {
                 soKhongKhop++;
             }
+        }
+
+        // Tách bước cập nhật giá Lazada riêng khỏi đẩy tồn
+        List<TrangThaiDongBoSanPham> dongCanDoiGiaLazada = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId())
+                .stream()
+                .filter(KenhBanHangDongBoServiceImpl::duocDayTon)
+                .filter(d -> d.getMaSanPhamKenh() != null && d.getMaSanPhamKenh().matches("\\d+"))
+                .filter(d -> {
+                    BienTheSanPham bt = d.getBienTheSanPham();
+                    if (bt == null || bt.getGiaBan() == null || bt.getGiaBan().compareTo(BigDecimal.ZERO) <= 0) return false;
+                    return Boolean.TRUE.equals(d.getPriceDirty())
+                            || d.getGiaBanSan() == null
+                            || d.getGiaBanSan().compareTo(bt.getGiaBan()) != 0;
+                })
+                .toList();
+        if (!dongCanDoiGiaLazada.isEmpty()) {
+            capNhatGiaLenLazada(kenh, dongCanDoiGiaLazada, appKey, appSecret, token);
         }
 
         KetNoiDayTon ketNoi = moKetNoiDayTon(kenh);
@@ -9135,9 +9230,6 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         skuXml.append("<Request><Product><Skus><Sku>");
         skuXml.append("<SkuId>").append(escapeXml(skuIdKenh)).append("</SkuId>");
         skuXml.append("<Quantity>").append(Math.max(0, soDay)).append("</Quantity>");
-        if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
-            skuXml.append("<Price>").append(bt.getGiaBan().setScale(2, RoundingMode.HALF_UP)).append("</Price>");
-        }
         skuXml.append("</Sku></Skus></Product></Request>");
 
         try {
@@ -9564,7 +9656,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         return KetQuaGuiTon.loiSku(ThongDiep.vi("hienThiKenhPos.tiktokLoiKhongXacDinh"));
     }
 
-    private static StringBuilder buildLazadaBatchXml(List<DongCanCapNhat> list) {
+    static StringBuilder buildLazadaBatchXml(List<DongCanCapNhat> list) {
         StringBuilder sb = new StringBuilder("<Request><Product><Skus>");
         for (DongCanCapNhat item : list) {
             if (item.skuId() == null || !item.skuId().matches("\\d+")) {
@@ -9573,14 +9665,98 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             sb.append("<Sku>");
             sb.append("<SkuId>").append(escapeXml(item.skuId())).append("</SkuId>");
             sb.append("<Quantity>").append(Math.max(0, item.soDay())).append("</Quantity>");
-            BienTheSanPham bt = item.dong().getBienTheSanPham();
-            if (bt != null && bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
-                sb.append("<Price>").append(bt.getGiaBan().setScale(2, RoundingMode.HALF_UP)).append("</Price>");
-            }
             sb.append("</Sku>");
         }
         sb.append("</Skus></Product></Request>");
         return sb;
+    }
+
+    static String buildLazadaPriceOnlyXml(Map<String, BigDecimal> skuIdToPrice) {
+        StringBuilder sb = new StringBuilder("<Request><Product><Skus>");
+        if (skuIdToPrice != null) {
+            for (Map.Entry<String, BigDecimal> entry : skuIdToPrice.entrySet()) {
+                String skuId = entry.getKey();
+                BigDecimal price = entry.getValue();
+                if (skuId == null || !skuId.matches("\\d+") || price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
+                    continue;
+                }
+                sb.append("<Sku>");
+                sb.append("<SkuId>").append(escapeXml(skuId)).append("</SkuId>");
+                sb.append("<Price>").append(price.setScale(2, RoundingMode.HALF_UP).toPlainString()).append("</Price>");
+                sb.append("</Sku>");
+            }
+        }
+        sb.append("</Skus></Product></Request>");
+        return sb.toString();
+    }
+
+    private void capNhatGiaLenLazada(
+            KenhBanHang kenh,
+            List<TrangThaiDongBoSanPham> dongCanDoiGia,
+            String appKey,
+            String appSecret,
+            String token) {
+        if (dongCanDoiGia == null || dongCanDoiGia.isEmpty()) return;
+        List<TrangThaiDongBoSanPham> hopLe = new ArrayList<>();
+        for (TrangThaiDongBoSanPham tt : dongCanDoiGia) {
+            if (Boolean.FALSE.equals(tt.getChoPhepDongBo())) continue;
+            if (tt.getMaSanPhamKenh() == null || !tt.getMaSanPhamKenh().matches("\\d+")) continue;
+            BienTheSanPham bt = tt.getBienTheSanPham();
+            if (bt == null || bt.getGiaBan() == null || bt.getGiaBan().compareTo(BigDecimal.ZERO) <= 0) continue;
+            hopLe.add(tt);
+        }
+        if (hopLe.isEmpty()) return;
+
+        Instant now = Instant.now();
+        String tenKenh = kenh != null && kenh.getTenKenh() != null ? kenh.getTenKenh() : "Lazada";
+        List<TrangThaiDongBoSanPham> toSave = new ArrayList<>();
+        int batchSize = 20;
+        for (int i = 0; i < hopLe.size(); i += batchSize) {
+            List<TrangThaiDongBoSanPham> batch = hopLe.subList(i, Math.min(i + batchSize, hopLe.size()));
+            Map<String, BigDecimal> priceMap = new LinkedHashMap<>();
+            for (TrangThaiDongBoSanPham tt : batch) {
+                priceMap.put(tt.getMaSanPhamKenh().trim(), tt.getBienTheSanPham().getGiaBan());
+            }
+            String xml = buildLazadaPriceOnlyXml(priceMap);
+            try {
+                JsonNode res = lazadaClient.updatePriceQuantity(appKey, appSecret, token, xml);
+                String code = res != null ? res.path("code").asText("") : "";
+                if ("0".equals(code)) {
+                    for (TrangThaiDongBoSanPham tt : batch) {
+                        tt.setGiaBanSan(tt.getBienTheSanPham().getGiaBan());
+                        tt.setPriceDirty(false);
+                        tt.setChiTietLoi(null);
+                        tt.setNgayDongBoCuoi(now);
+                        toSave.add(tt);
+                    }
+                } else {
+                    String msg = res != null ? res.path("message").asText(res.path("sub_message").asText("Lỗi từ Lazada")) : "Phản hồi rỗng";
+                    if (res != null && res.has("detail") && res.path("detail").isArray() && !res.path("detail").isEmpty()) {
+                        msg += " - " + res.path("detail").get(0).path("message").asText("");
+                    }
+                    String lyDo = ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenh, dichLoiLazada(code, msg));
+                    for (TrangThaiDongBoSanPham tt : batch) {
+                        tt.setPriceDirty(true);
+                        tt.setTrangThaiDongBo("that_bai");
+                        tt.setChiTietLoi(lyDo);
+                        tt.setNgayDongBoCuoi(now);
+                        toSave.add(tt);
+                    }
+                }
+            } catch (Exception ex) {
+                String lyDo = ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenh, ex.getMessage());
+                for (TrangThaiDongBoSanPham tt : batch) {
+                    tt.setPriceDirty(true);
+                    tt.setTrangThaiDongBo("that_bai");
+                    tt.setChiTietLoi(lyDo);
+                    tt.setNgayDongBoCuoi(now);
+                    toSave.add(tt);
+                }
+            }
+        }
+        if (!toSave.isEmpty()) {
+            trangThaiDongBoSanPhamRepository.saveAll(toSave);
+        }
     }
 
     private static DongCanCapNhat timSkuViPhamNegativeSellable(List<DongCanCapNhat> batch, JsonNode res, String detailMsg) {
@@ -12153,13 +12329,36 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 .collect(Collectors.groupingBy(BienTheSanPham::getSanPham, LinkedHashMap::new, Collectors.toList()));
 
         int soTaoMoiTrenShopee = 0;
+        int soCapNhatTrenShopee = 0;
         int soThatBai = 0;
         Map<String, String> cdnCache = new HashMap<>();
+        Set<Integer> shopeeSkippedBtIds = new HashSet<>();
+        Set<Integer> shopeeInfoOkSpIds = new HashSet<>();
+        Set<Integer> shopeeImgOkSpIds = new HashSet<>();
+        Map<Integer, String> shopeeSigBySpId = new HashMap<>();
+        Map<Integer, BigDecimal> updatedPriceByBtId = new HashMap<>();
+        Set<Integer> priceOkBtIds = new HashSet<>();
+        Map<Integer, String> priceErrorByBtId = new HashMap<>();
+        Map<Integer, Integer> stockPushedQtyByBtId = new HashMap<>();
+        String tenKenhShopee = kenh.getTenKenh() != null ? kenh.getTenKenh() : "Shopee";
 
-        // 3. Cơ chế UPSERT: Nếu sản phẩm đã tồn tại trên Shopee -> chỉ đối soát và cập nhật tồn kho, KHÔNG gọi addItem
+        // 3. Cơ chế UPSERT: Nếu sản phẩm đã tồn tại trên Shopee -> cập nhật thông tin/giá/tồn kho cho các biến thể đang bật
         for (Map.Entry<SanPhamQuanAo, List<BienTheSanPham>> entry : spGroupMap.entrySet()) {
             SanPhamQuanAo sp = entry.getKey();
             List<BienTheSanPham> spVariants = entry.getValue();
+
+            // Lọc các biến thể đang cho phép đồng bộ (không đẩy/sửa/tạo mới các dòng choPhepDongBo = false)
+            List<BienTheSanPham> activeSpVariants = new ArrayList<>();
+            for (BienTheSanPham bt : spVariants) {
+                TrangThaiDongBoSanPham m = mappingByBtId.get(bt.getId());
+                if (m != null && Boolean.FALSE.equals(m.getChoPhepDongBo())) {
+                    continue;
+                }
+                activeSpVariants.add(bt);
+            }
+            if (activeSpVariants.isEmpty()) {
+                continue;
+            }
 
             Long existingItemId = null;
 
@@ -12213,26 +12412,31 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             }
 
             if (existingItemId != null) {
-                // Kiểm tra xem sản phẩm Item ID này còn hoạt động trên Shopee hay không trước khi tin tưởng UPSERT
+                // Kiểm tra item_status: chỉ khi thực sự bị DELETED hoặc không tồn tại mới gỡ liên kết để tạo lại;
+                // nếu REVIEWING/UNLIST/BANNED -> giữ mã kênh và ghi lỗi để tránh tạo bài trùng vi phạm chính sách Shopee.
                 boolean isAlive = true;
+                boolean biXoaTrenSan = false;
+                String trangThaiTamAnHoacChoDuyet = null;
                 String errorStr = "";
                 JsonNode modelRes = null;
+                JsonNode singlePriceInfoNode = null;
                 try {
                     modelRes = client.getModelList(existingItemId);
                     String err = modelRes != null ? modelRes.path("error").asText("") : "";
                     String msg = modelRes != null ? modelRes.path("message").asText("") : "";
                     String combined = (err + " " + msg).toLowerCase(Locale.ROOT);
-                    if (combined.contains("status is abnormal") || combined.contains("abnormal")
-                            || combined.contains("not exist") || combined.contains("not found")
+                    if (combined.contains("not exist") || combined.contains("not found")
                             || combined.contains("does not exist") || combined.contains("deleted")
                             || combined.contains("100010041")) {
                         isAlive = false;
+                        biXoaTrenSan = true;
                         errorStr = msg.isBlank() ? err : msg;
                     }
                 } catch (Exception mEx) {
-                    if (mEx.getMessage() != null && (mEx.getMessage().toLowerCase(Locale.ROOT).contains("abnormal")
-                            || mEx.getMessage().toLowerCase(Locale.ROOT).contains("not found"))) {
+                    if (mEx.getMessage() != null && (mEx.getMessage().toLowerCase(Locale.ROOT).contains("not found")
+                            || mEx.getMessage().toLowerCase(Locale.ROOT).contains("not exist"))) {
                         isAlive = false;
+                        biXoaTrenSan = true;
                         errorStr = mEx.getMessage();
                     }
                 }
@@ -12243,12 +12447,20 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         JsonNode itList = baseRes != null ? baseRes.path("response").path("item_list") : null;
                         if (itList == null || !itList.isArray() || itList.isEmpty()) {
                             isAlive = false;
+                            biXoaTrenSan = true;
                             errorStr = "Không tìm thấy thông tin sản phẩm trên Shopee (đã bị xóa)";
                         } else {
+                            singlePriceInfoNode = itList.get(0).path("price_info");
                             String itemStatus = itList.get(0).path("item_status").asText("");
                             if (!itemStatus.isBlank() && !"NORMAL".equalsIgnoreCase(itemStatus)) {
                                 isAlive = false;
-                                errorStr = "Sản phẩm trên Shopee ở trạng thái: " + itemStatus + " (không hoạt động)";
+                                if ("DELETED".equalsIgnoreCase(itemStatus)) {
+                                    biXoaTrenSan = true;
+                                    errorStr = "Sản phẩm trên Shopee đã bị xóa (DELETED)";
+                                } else {
+                                    trangThaiTamAnHoacChoDuyet = itemStatus;
+                                    errorStr = ThongDiep.vi("kenhBan.shopeeSanPhamDangChoDuyetHoacTamAn", itemStatus);
+                                }
                             }
                         }
                     } catch (Exception bEx) {
@@ -12256,15 +12468,58 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     }
                 }
 
-                if (!isAlive) {
-                    log.warn("[SHOPEE-UPSERT] Sản phẩm Item ID {} trên Shopee đã bị xóa hoặc ở trạng thái bất thường ({}). Tự động hủy liên kết cũ và chuyển sang tạo mới...",
+                if (trangThaiTamAnHoacChoDuyet != null) {
+                    log.warn("[SHOPEE-UPSERT] Item ID {} đang ở trạng thái {}, bỏ qua tạo mới để tránh trùng bài đăng.",
+                            existingItemId, trangThaiTamAnHoacChoDuyet);
+                    ghiLoiCapNhatSanPhamTheoBienThe(kenh, activeSpVariants, errorStr, false, false);
+                    for (BienTheSanPham bt : activeSpVariants) {
+                        shopeeSkippedBtIds.add(bt.getId());
+                    }
+                    soThatBai += activeSpVariants.size();
+                    continue;
+                }
+
+                if (biXoaTrenSan) {
+                    log.warn("[SHOPEE-UPSERT] Sản phẩm Item ID {} trên Shopee đã bị xóa ({}). Tự động hủy liên kết cũ và chuyển sang tạo mới...",
                             existingItemId, errorStr);
                     xuLySanPhamBiXoaHoacBatThuongShopee(kenh, existingItemId, shopKey);
                     existingItemId = null; // Chuyển sang luồng tạo mới hoàn toàn
                 } else {
-                    // SẢN PHẨM ĐÃ CÓ TRÊN SHOPEE VÀ CÒN HOẠT ĐỘNG -> SMART UPSERT (CẬP NHẬT GIÁ + TỒN KHO)
-                    log.info("[SHOPEE-UPSERT] Sản phẩm [{}] đã tồn tại và hoạt động trên Shopee (ItemId: {}). Tiến hành đối soát SKU, giá bán và tồn kho.",
+                    // SẢN PHẨM ĐÃ CÓ TRÊN SHOPEE VÀ CÒN HOẠT ĐỘNG -> SMART UPSERT (THÔNG TIN + GIÁ + TỒN KHO)
+                    log.info("[SHOPEE-UPSERT] Sản phẩm [{}] đã tồn tại và hoạt động trên Shopee (ItemId: {}). Tiến hành đối soát thông tin, SKU, giá bán và tồn kho.",
                             sp.getTenSanPham(), existingItemId);
+
+                    boolean coInfoHoacAnhDirty = false;
+                    boolean coImageDirty = false;
+                    String lastShopeeSig = null;
+                    for (BienTheSanPham bt : activeSpVariants) {
+                        TrangThaiDongBoSanPham m = mappingByBtId.get(bt.getId());
+                        if (m != null) {
+                            if (Boolean.TRUE.equals(m.getInfoDirty()) || Boolean.TRUE.equals(m.getImageDirty())) {
+                                coInfoHoacAnhDirty = true;
+                            }
+                            if (Boolean.TRUE.equals(m.getImageDirty())) {
+                                coImageDirty = true;
+                            }
+                            if (lastShopeeSig == null && m.getInfoSignature() != null && !m.getInfoSignature().isBlank()) {
+                                lastShopeeSig = m.getInfoSignature().trim();
+                            }
+                        }
+                    }
+                    String shopeeTitle = chuanHoaTenSanPhamShopee(sp);
+                    String shopeeDesc = chuanHoaMoTaShopee(sp, shopeeTitle);
+                    String newShopeeSig = taoProductSignatureShopee(sp, shopeeTitle, shopeeDesc, activeSpVariants);
+                    if (coInfoHoacAnhDirty || lastShopeeSig == null || !lastShopeeSig.equals(newShopeeSig)) {
+                        boolean itemOk = capNhatSanPhamLenShopee(kenh, existingItemId, sp, activeSpVariants, client, cdnCache, coImageDirty);
+                        if (itemOk) {
+                            soCapNhatTrenShopee++;
+                            if (sp.getId() != null) {
+                                shopeeInfoOkSpIds.add(sp.getId());
+                                shopeeSigBySpId.put(sp.getId(), newShopeeSig);
+                                if (coImageDirty) shopeeImgOkSpIds.add(sp.getId());
+                            }
+                        }
+                    }
 
                     List<Map<String, Object>> models = new ArrayList<>();
                     if (modelRes != null) {
@@ -12289,9 +12544,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     }
 
                     List<Map<String, Object>> stockUpdateList = new ArrayList<>();
+                    Map<Integer, Integer> candidateQtyByBtId = new HashMap<>();
                     boolean isSandbox = OmnichannelOrderSyncJob.isShopeeSandbox(kenh != null ? kenh.getMaKenh() : "");
 
-                    for (BienTheSanPham bt : spVariants) {
+                    for (BienTheSanPham bt : activeSpVariants) {
                         if (bt.getMaSku() == null || bt.getMaSku().isBlank()) continue;
                         String normSku = bt.getMaSku().trim().toLowerCase(Locale.ROOT);
 
@@ -12317,34 +12573,83 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                                                     xuLySanPhamBiXoaHoacBatThuongShopee(kenh, existingItemId, shopKey);
                                                     existingItemId = null;
                                                     break;
+                                                } else if (pErr.isBlank() || "0".equals(pErr)) {
+                                                    updatedPriceByBtId.put(bt.getId(), newTargetPrice);
+                                                    priceOkBtIds.add(bt.getId());
+                                                    log.info("[SHOPEE-UPSERT] Cập nhật giá mới cho Item {} Model {}: {} VND", existingItemId, mId, newTargetPrice);
+                                                } else {
+                                                    priceErrorByBtId.put(bt.getId(), ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenhShopee, phanLoaiLoiShopee(pErr, pMsg)));
                                                 }
-                                                log.info("[SHOPEE-UPSERT] Cập nhật giá mới cho Item {} Model {}: {} VND", existingItemId, mId, newTargetPrice);
                                             } catch (Exception pEx) {
                                                 log.warn("[SHOPEE-UPSERT] Lỗi cập nhật giá cho Item {}: {}", existingItemId, pEx.getMessage());
+                                                priceErrorByBtId.put(bt.getId(), ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenhShopee, pEx.getMessage()));
                                             }
+                                        } else {
+                                            updatedPriceByBtId.put(bt.getId(), curShopeePrice);
+                                            priceOkBtIds.add(bt.getId());
                                         }
                                     }
 
                                     // 2. SMART DIFF TỒN KHO:
-                                    int qty = soTonDayTheoQuyTacDaLuu(kenh.getMaKenh(), khaDungToanChuoi(bt.getId()));
+                                    int qty = Math.max(0, soTonDayTheoQuyTacDaLuu(kenh.getMaKenh(), khaDungToanChuoi(bt.getId())));
+                                    candidateQtyByBtId.put(bt.getId(), qty);
                                     stockUpdateList.add(Map.of(
                                             "model_id", mId,
-                                            "seller_stock", List.of(Map.of("stock", Math.max(0, qty)))
+                                            "seller_stock", List.of(Map.of("stock", qty))
                                     ));
                                     break;
                                 }
                             }
                         } else {
+                            // SP đơn phân loại: cập nhật cả GIÁ lẫn tồn kho
                             skuToTargetId.put(normSku, String.valueOf(existingItemId));
-                            int qty = soTonDayTheoQuyTacDaLuu(kenh.getMaKenh(), khaDungToanChuoi(bt.getId()));
-                            stockUpdateList.add(Map.of(
-                                    "model_id", 0L,
-                                    "seller_stock", List.of(Map.of("stock", Math.max(0, qty)))
-                            ));
+                            if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+                                BigDecimal newTargetPrice = chuanHoaGiaShopee(bt.getGiaBan(), isSandbox);
+                                BigDecimal curSinglePrice = null;
+                                if (singlePriceInfoNode != null && singlePriceInfoNode.isArray() && !singlePriceInfoNode.isEmpty()) {
+                                    double pVal = singlePriceInfoNode.get(0).path("original_price").asDouble(0.0);
+                                    if (pVal > 0) curSinglePrice = BigDecimal.valueOf(pVal);
+                                }
+                                if (curSinglePrice == null && mappingByBtId.get(bt.getId()) != null) {
+                                    curSinglePrice = mappingByBtId.get(bt.getId()).getGiaBanSan();
+                                }
+                                if (curSinglePrice == null || curSinglePrice.compareTo(BigDecimal.ZERO) == 0 || curSinglePrice.compareTo(newTargetPrice) != 0) {
+                                    try {
+                                        JsonNode pRes = client.updatePrice(existingItemId, 0L, newTargetPrice);
+                                        String pErr = pRes != null ? pRes.path("error").asText("") : "";
+                                        String pMsg = pRes != null ? pRes.path("message").asText("") : "";
+                                        String combinedErr = (pErr + " " + pMsg).toLowerCase(Locale.ROOT);
+                                        if (combinedErr.contains("status is abnormal") || combinedErr.contains("abnormal")) {
+                                            xuLySanPhamBiXoaHoacBatThuongShopee(kenh, existingItemId, shopKey);
+                                            existingItemId = null;
+                                        } else if (pErr.isBlank() || "0".equals(pErr)) {
+                                            updatedPriceByBtId.put(bt.getId(), newTargetPrice);
+                                            priceOkBtIds.add(bt.getId());
+                                            log.info("[SHOPEE-UPSERT] Cập nhật giá SP đơn Item {}: {} VND", existingItemId, newTargetPrice);
+                                        } else {
+                                            priceErrorByBtId.put(bt.getId(), ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenhShopee, phanLoaiLoiShopee(pErr, pMsg)));
+                                        }
+                                    } catch (Exception pEx) {
+                                        log.warn("[SHOPEE-UPSERT] Lỗi cập nhật giá SP đơn Item {}: {}", existingItemId, pEx.getMessage());
+                                        priceErrorByBtId.put(bt.getId(), ThongDiep.vi("kenhBan.loiCapNhatGiaSan", tenKenhShopee, pEx.getMessage()));
+                                    }
+                                } else {
+                                    updatedPriceByBtId.put(bt.getId(), curSinglePrice);
+                                    priceOkBtIds.add(bt.getId());
+                                }
+                            }
+                            if (existingItemId != null) {
+                                int qty = Math.max(0, soTonDayTheoQuyTacDaLuu(kenh.getMaKenh(), khaDungToanChuoi(bt.getId())));
+                                candidateQtyByBtId.put(bt.getId(), qty);
+                                stockUpdateList.add(Map.of(
+                                        "model_id", 0L,
+                                        "seller_stock", List.of(Map.of("stock", qty))
+                                ));
+                            }
                         }
                     }
 
-                    if (!stockUpdateList.isEmpty()) {
+                    if (existingItemId != null && !stockUpdateList.isEmpty()) {
                         try {
                             JsonNode sRes = client.updateStockBatch(existingItemId, stockUpdateList);
                             String sErr = sRes != null ? sRes.path("error").asText("") : "";
@@ -12352,9 +12657,12 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             String combinedErr = (sErr + " " + sMsg).toLowerCase(Locale.ROOT);
                             if (combinedErr.contains("status is abnormal") || combinedErr.contains("abnormal")) {
                                 xuLySanPhamBiXoaHoacBatThuongShopee(kenh, existingItemId, shopKey);
-                            } else {
+                            } else if (sErr.isBlank() || "0".equals(sErr)) {
+                                stockPushedQtyByBtId.putAll(candidateQtyByBtId);
                                 log.info("[SHOPEE-UPSERT] Cập nhật tồn kho thành công cho Item {} với {} biến thể",
                                         existingItemId, stockUpdateList.size());
+                            } else {
+                                log.warn("[SHOPEE-UPSERT] Shopee từ chối cập nhật tồn Item {}: {} - {}", existingItemId, sErr, sMsg);
                             }
                         } catch (Exception stEx) {
                             log.warn("[SHOPEE-UPSERT] Lỗi cập nhật tồn kho cho Item {}: {}", existingItemId, stEx.getMessage());
@@ -12364,17 +12672,31 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             }
 
             if (existingItemId == null) {
-                // SẢN PHẨM CHƯA CÓ TRÊN SHOPEE (hoặc vừa được phát hiện bị xóa trên sàn) -> Tạo mới hoàn chỉnh toàn bộ biến thể
+                // SẢN PHẨM CHƯA CÓ TRÊN SHOPEE (hoặc vừa được phát hiện bị xóa trên sàn) -> Tạo mới chỉ các biến thể đang bật
                 log.info("[SHOPEE-CREATE] Sản phẩm [{}] chưa có trên Shopee. Tiến hành tạo mới bài đăng với {} biến thể...",
-                        sp.getTenSanPham(), spVariants.size());
+                        sp.getTenSanPham(), activeSpVariants.size());
                 Map<String, String> createdMap = taoSanPhamLenShopee(
-                        kenh, sp, spVariants, client, logisticInfoList, cdnCache);
+                        kenh, sp, activeSpVariants, client, logisticInfoList, cdnCache);
                 if (!createdMap.isEmpty()) {
                     soTaoMoiTrenShopee++;
                     skuToTargetId.putAll(createdMap);
                     SHOPEE_CATALOG_CACHE_BY_SHOP.remove(shopKey);
+                    String titleCreate = chuanHoaTenSanPhamShopee(sp);
+                    String descCreate = chuanHoaMoTaShopee(sp, titleCreate);
+                    if (sp.getId() != null) {
+                        shopeeInfoOkSpIds.add(sp.getId());
+                        shopeeImgOkSpIds.add(sp.getId());
+                        shopeeSigBySpId.put(sp.getId(), taoProductSignatureShopee(sp, titleCreate, descCreate, activeSpVariants));
+                    }
+                    boolean isSandboxCreate = OmnichannelOrderSyncJob.isShopeeSandbox(kenh != null ? kenh.getMaKenh() : "");
+                    for (BienTheSanPham bt : activeSpVariants) {
+                        if (bt.getGiaBan() != null && bt.getGiaBan().compareTo(BigDecimal.ZERO) > 0) {
+                            updatedPriceByBtId.put(bt.getId(), chuanHoaGiaShopee(bt.getGiaBan(), isSandboxCreate));
+                            priceOkBtIds.add(bt.getId());
+                        }
+                    }
                 } else {
-                    soThatBai += spVariants.size();
+                    soThatBai += activeSpVariants.size();
                 }
             }
         }
@@ -12385,6 +12707,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
 
         for (BienTheSanPham bt : mergedVariants) {
             if (bt.getMaSku() == null || bt.getMaSku().isBlank()) continue;
+            if (shopeeSkippedBtIds.contains(bt.getId())) continue;
             String normSku = bt.getMaSku().trim().toLowerCase(Locale.ROOT);
             String targetSkuId = skuToTargetId.get(normSku);
 
@@ -12395,8 +12718,14 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     dangNgung = Boolean.FALSE.equals(record.getChoPhepDongBo()) || TRANG_THAI_NGUNG.equals(record.getTrangThaiDongBo());
                     record.setMaSanPhamKenh(targetSkuId);
                     if (!dangNgung) {
-                        record.setTrangThaiDongBo("thanh_cong");
-                        record.setChiTietLoi(null);
+                        if (priceErrorByBtId.containsKey(bt.getId())) {
+                            record.setTrangThaiDongBo("that_bai");
+                            record.setChiTietLoi(priceErrorByBtId.get(bt.getId()));
+                            record.setPriceDirty(true);
+                        } else {
+                            record.setTrangThaiDongBo("thanh_cong");
+                            record.setChiTietLoi(null);
+                        }
                     }
                     record.setNgayDongBoCuoi(now);
                 } else {
@@ -12404,11 +12733,34 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             .kenhBanHang(kenh)
                             .bienTheSanPham(bt)
                             .maSanPhamKenh(targetSkuId)
-                            .trangThaiDongBo("thanh_cong")
-                            .chiTietLoi(null)
+                            .trangThaiDongBo(priceErrorByBtId.containsKey(bt.getId()) ? "that_bai" : "thanh_cong")
+                            .chiTietLoi(priceErrorByBtId.get(bt.getId()))
                             .choPhepDongBo(true)
                             .ngayDongBoCuoi(now)
                             .build();
+                }
+                if (!dangNgung) {
+                    if (updatedPriceByBtId.containsKey(bt.getId())) {
+                        record.setGiaBanSan(updatedPriceByBtId.get(bt.getId()));
+                    }
+                    if (priceOkBtIds.contains(bt.getId())) {
+                        record.setPriceDirty(false);
+                    }
+                    Integer spId = bt.getSanPham() != null ? bt.getSanPham().getId() : null;
+                    if (spId != null && shopeeInfoOkSpIds.contains(spId)) {
+                        record.setInfoDirty(false);
+                        record.setLastInfoSyncAt(now);
+                        if (shopeeSigBySpId.containsKey(spId)) {
+                            record.setInfoSignature(shopeeSigBySpId.get(spId));
+                        }
+                    }
+                    if (spId != null && shopeeImgOkSpIds.contains(spId)) {
+                        record.setImageDirty(false);
+                    }
+                    if (stockPushedQtyByBtId.containsKey(bt.getId())) {
+                        record.setSoLuongDaDay(stockPushedQtyByBtId.get(bt.getId()));
+                        record.setNgayDayTonCuoi(now);
+                    }
                 }
                 trangThaiDongBoSanPhamRepository.save(record);
                 soDaGhep++;
@@ -12427,25 +12779,25 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             }
         }
 
-        // Tự động đẩy tồn khả dụng cho các SKU vừa liên kết
-        int soTonKhoDaDay = 0;
+        // Tự động đẩy tồn khả dụng (chỉ SKU chưa được đẩy ở bước upsert nhờ Delta Sync ghi soLuongDaDay phía trên)
+        int soTonKhoDaDay = stockPushedQtyByBtId.size();
         try {
             DayTonResultDto dayTonRes = dayTonKhoLenKenh(kenh.getMaKenh(), quyTacDaLuu(kenh.getMaKenh()));
             if (dayTonRes != null) {
-                soTonKhoDaDay = dayTonRes.getSoDong();
+                soTonKhoDaDay += dayTonRes.getSoDong();
             }
         } catch (Exception ex) {
             log.warn("[SHOPEE-SYNC] Tự động đẩy tồn sau khi liên kết gặp lỗi: {}", ex.getMessage());
         }
 
-        ghiNhatKy(kenh.getId(), IHanhDong.dong_bo_san_pham, "Tự động liên kết Shopee: tạo mới " + soTaoMoiTrenShopee + " sản phẩm, đã ghép " + soDaGhep + " SKU, không khớp " + soKhongKhop + " SKU, đã đẩy tồn " + soTonKhoDaDay + " SKU");
+        ghiNhatKy(kenh.getId(), IHanhDong.dong_bo_san_pham, "Tự động liên kết Shopee: tạo mới " + soTaoMoiTrenShopee + " sản phẩm, cập nhật " + soCapNhatTrenShopee + " sản phẩm, đã ghép " + soDaGhep + " SKU, không khớp " + soKhongKhop + " SKU, đã đẩy tồn " + soTonKhoDaDay + " SKU");
 
         return TuDongLienKetResultDto.builder()
                 .soDaGhep(soDaGhep)
                 .soKhongKhop(soKhongKhop)
                 .soNhieuKhop(0)
                 .soTaoMoiTrenShopify(soTaoMoiTrenShopee)
-                .soCapNhatTrenShopify(0)
+                .soCapNhatTrenShopify(soCapNhatTrenShopee)
                 .soTonKhoDaDay(soTonKhoDaDay)
                 .soThatBai(soThatBai)
                 .build();
@@ -13179,26 +13531,14 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
      * Tiền kiểm tra nghiêm ngặt (Pre-validation Guard) trước khi gọi Shopee addItem.
      * Chặn đứng 100% các request vi phạm định dạng tiêu chuẩn Shopee để bảo vệ tỷ lệ thành công API >= 98%.
      */
-    public KetQuaKiemTraTruocKhiTaoShopee kiemTraHopLeTruocKhiTaoShopee(
-            KenhBanHang kenh,
-            SanPhamQuanAo sp,
-            List<BienTheSanPham> variants,
-            com.dev.backend.services.shopee.ShopeeClient client,
-            Map<String, String> cdnCache) {
-
-        if (sp == null || variants == null || variants.isEmpty()) {
-            return new KetQuaKiemTraTruocKhiTaoShopee(false, "Sản phẩm không có biến thể để tạo trên Shopee", null, null, null, null, Collections.emptyList(), Collections.emptyList());
-        }
-
-        // 1. Tiêu đề: Khử từ khóa cấm/hàng giả, đảm bảo độ dài 20-120 ký tự
-        String rawName = sp.getTenSanPham() != null && !sp.getTenSanPham().isBlank()
+    static String chuanHoaTenSanPhamShopee(SanPhamQuanAo sp) {
+        String rawName = sp != null && sp.getTenSanPham() != null && !sp.getTenSanPham().isBlank()
                 ? sp.getTenSanPham().trim() : "Sản phẩm thời trang FCentric";
         rawName = rawName.replaceAll("(?i)\\bnick\\b", "Active");
         rawName = rawName.replaceAll("(?i)giả\\s+lông\\s+cừu", "Lông Cừu Nhân Tạo");
         rawName = rawName.replaceAll("(?i)\\bgiả\\b", "Nhân Tạo");
         rawName = rawName.replaceAll("(?i)\\bclimawarm\\b", "ClimaWarm FCentric");
         rawName = rawName.replaceAll("(?i)\\bclot\\b", "Streetwear");
-
         String title = rawName;
         if (title.length() < 20) {
             title = title + " - Thời trang FCentric chính hãng";
@@ -13206,10 +13546,12 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         if (title.length() > 120) {
             title = title.substring(0, 120);
         }
+        return title;
+    }
 
-        // 2. Mô tả: Đảm bảo độ dài 100-3000 ký tự theo quy chuẩn Shopee Official
-        String rawDesc = (sp.getMoTa() != null && !sp.getMoTa().isBlank())
-                ? sp.getMoTa().trim() : title;
+    static String chuanHoaMoTaShopee(SanPhamQuanAo sp, String title) {
+        String rawDesc = (sp != null && sp.getMoTa() != null && !sp.getMoTa().isBlank())
+                ? sp.getMoTa().trim() : (title != null ? title : "Sản phẩm thời trang FCentric");
         String desc = rawDesc;
         if (desc.length() < 100) {
             StringBuilder sb = new StringBuilder(desc);
@@ -13233,6 +13575,78 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         if (desc.length() > 3000) {
             desc = desc.substring(0, 3000);
         }
+        return desc;
+    }
+
+    static String taoProductSignatureShopee(SanPhamQuanAo sp, String title, String desc, List<BienTheSanPham> variants) {
+        String vSig = variants == null ? "" : variants.stream()
+                .sorted(Comparator.comparing(bt -> bt.getMaSku() != null ? bt.getMaSku().trim() : ""))
+                .map(bt -> (bt.getMaSku() != null ? bt.getMaSku().trim() : "")
+                        + ":" + (bt.getMauSac() != null && bt.getMauSac().getTenMau() != null ? bt.getMauSac().getTenMau().trim() : "")
+                        + ":" + (bt.getSize() != null && bt.getSize().getTenSize() != null ? bt.getSize().getTenSize().trim() : ""))
+                .collect(Collectors.joining(";"));
+        return sha256Hex((title != null ? title : "") + "||" + (desc != null ? desc : "") + "||" + vSig);
+    }
+
+    private boolean capNhatSanPhamLenShopee(
+            KenhBanHang kenh,
+            Long itemId,
+            SanPhamQuanAo sp,
+            List<BienTheSanPham> variants,
+            com.dev.backend.services.shopee.ShopeeClient client,
+            Map<String, String> cdnCache,
+            boolean capNhatAnh) {
+        if (itemId == null || itemId <= 0 || sp == null || client == null) return false;
+        String title = chuanHoaTenSanPhamShopee(sp);
+        String desc = chuanHoaMoTaShopee(sp, title);
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("item_id", itemId);
+        body.put("item_name", title);
+        body.put("description", desc);
+        if (capNhatAnh) {
+            List<String> imgIds = chuanBiVaUploadAnhShopee(sp, variants, client, cdnCache);
+            if (imgIds != null && !imgIds.isEmpty()) {
+                body.put("image", Map.of("image_id_list", imgIds));
+            }
+        }
+
+        String tenKenh = kenh != null && kenh.getTenKenh() != null ? kenh.getTenKenh() : "Shopee";
+        try {
+            JsonNode res = client.updateItem(body);
+            String err = res != null ? res.path("error").asText("") : "";
+            String msg = res != null ? res.path("message").asText("") : "";
+            if (err.isBlank() || "0".equals(err)) {
+                log.info("[SHOPEE-UPDATE-ITEM] Cập nhật thành công thông tin sản phẩm [{}] (ItemId: {})", title, itemId);
+                return true;
+            }
+            String lyDo = ThongDiep.vi("kenhBan.loiCapNhatThongTinSan", tenKenh, phanLoaiLoiShopee(err, msg));
+            ghiLoiCapNhatSanPhamTheoBienThe(kenh, variants, lyDo, false, true);
+            return false;
+        } catch (Exception ex) {
+            log.warn("[SHOPEE-UPDATE-ITEM] Lỗi cập nhật thông tin sản phẩm [{}] (ItemId: {}): {}", title, itemId, ex.getMessage());
+            String lyDo = ThongDiep.vi("kenhBan.loiCapNhatThongTinSan", tenKenh, ex.getMessage());
+            ghiLoiCapNhatSanPhamTheoBienThe(kenh, variants, lyDo, false, true);
+            return false;
+        }
+    }
+
+    public KetQuaKiemTraTruocKhiTaoShopee kiemTraHopLeTruocKhiTaoShopee(
+            KenhBanHang kenh,
+            SanPhamQuanAo sp,
+            List<BienTheSanPham> variants,
+            com.dev.backend.services.shopee.ShopeeClient client,
+            Map<String, String> cdnCache) {
+
+        if (sp == null || variants == null || variants.isEmpty()) {
+            return new KetQuaKiemTraTruocKhiTaoShopee(false, "Sản phẩm không có biến thể để tạo trên Shopee", null, null, null, null, Collections.emptyList(), Collections.emptyList());
+        }
+
+        // 1. Tiêu đề: Khử từ khóa cấm/hàng giả, đảm bảo độ dài 20-120 ký tự
+        String title = chuanHoaTenSanPhamShopee(sp);
+
+        // 2. Mô tả: Đảm bảo độ dài 100-3000 ký tự theo quy chuẩn Shopee Official
+        String desc = chuanHoaMoTaShopee(sp, title);
 
         // 3. Ảnh sản phẩm
         List<String> imageIdList = chuanBiVaUploadAnhShopee(sp, variants, client, cdnCache);
