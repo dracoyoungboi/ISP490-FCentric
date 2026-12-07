@@ -98,9 +98,10 @@ public class XemTruocXuatKeToanDto {
     }
 
     /**
-     * Doanh thu (tổng tiền khách trả của đơn trạng thái 3, 5) từ ngày mốc đến ngày chốt theo Báo cáo doanh thu, so với
-     * phần đã giao kế toán ở các lô trước + phần trong lô này + phần bị chặn. chenhLech khác 0 khi có đơn đã xuất rồi
-     * bị hoàn trả (báo cáo bỏ đơn đó, kế toán vẫn có), xem phatSinhSauXuat.
+     * Doanh thu (tổng tiền khách trả của đơn trạng thái 3, 5: gồm thuế GTGT và phí giao, như Báo cáo doanh thu) từ ngày mốc
+     * đến ngày chốt, so với phần đã giao kế toán ở các lô trước + phần trong lô này + phần bị chặn. chenhLech khác 0 khi
+     * có đơn đã xuất rồi bị hoàn trả (báo cáo bỏ đơn đó, kế toán vẫn có), xem phatSinhSauXuat. thueTrongLo: thuế GTGT
+     * của lô (bán trừ trả lại); doanhThuChuaThueTrongLo = doanhThuTrongLo − thueTrongLo, số AMIS ghi vào doanh thu.
      */
     @Getter
     @Setter
@@ -113,5 +114,7 @@ public class XemTruocXuatKeToanDto {
         private BigDecimal doanhThuTrongLo;
         private BigDecimal doanhThuBiChan;
         private BigDecimal chenhLech;
+        private BigDecimal thueTrongLo;
+        private BigDecimal doanhThuChuaThueTrongLo;
     }
 }

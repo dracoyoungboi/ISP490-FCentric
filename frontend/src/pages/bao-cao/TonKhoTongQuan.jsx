@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
     PackagePlus, Warehouse, ShieldAlert,
-    ChevronDown, ChevronRight, Check, SearchX, Layers,
+    ChevronDown, ChevronRight, Check, SearchX, Layers, ClipboardCheck,
 } from "lucide-react";
 
 import PageContainer from "@/components/backoffice/PageContainer";
@@ -44,11 +44,12 @@ import useTaiLaiDanhSach from "@/hooks/useTaiLaiDanhSach";
 import apiClient from "@/services/apiClient";
 import { thongKeHeThongService } from "@/services/thongKeHeThongService";
 import { laKhoAo, laKhoGiaoDich, laKhoHoatDong } from "@/utils/kho";
+import { tinhCoMan } from "@/hooks/useCoMan";
 import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
 import { formatCurrency, formatNumber } from "@/utils/formatters";
 import { VAI_TRO_CANH_BAO_TON, VAI_TRO_TAO_YEU_CAU_NHAP, VAI_TRO_XEM_GIA_VON } from "@/constants/vaiTroTheoNghiepVu";
 import { hasAnyRole } from "@/utils/roles";
-import { t } from "@/i18n";
+import { t, tDuLieu } from "@/i18n";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const ROLE = {
@@ -114,37 +115,30 @@ function canNhapKho(roles) {
     return roles.some(r => VAI_TRO_TAO_YEU_CAU_NHAP.includes(r));
 }
 
-// Kho Trung Chuyển (hàng đang đi đường) không xét tồn tối thiểu: còn hàng là "Đang vận chuyển", hết thì không có tình trạng
-// (null) — nên không vào tab Hết hàng / Sắp hết / Bình thường / Dư hàng và ô Cảnh báo
-function trangThaiTon(item, laTrungChuyen = false) {
-    const kha = Number(item.tongSoLuongKhaDung ?? item.onHand ?? 0);
-    if (laTrungChuyen) return kha > 0 ? "dang_van_chuyen" : null;
-    const min = Number(item.mucTonToiThieu ?? 0);
-    if (kha <= 0) return "het_hang";
-    if (min > 0 && kha <= min) return "thieu_hang";
-    if (min > 0 && kha <= min * 1.5) return "binh_thuong";
-    return "du_hang";
-}
+// Tình trạng tồn do máy chủ tính (luật chung với Tổng quan, Chi tiết kho, Báo cáo sản phẩm, tệp Excel): so số có thể bán
+// của mã ở kho với tồn tối thiểu. null: không xét (kho chưa từng nhập mã, mã ngừng kinh doanh, Kho Trung Chuyển đã hết)
+// — không vào tab Hết hàng / Sắp hết hàng / Còn hàng và ô Cảnh báo.
+const trangThaiTon = (item) => item.tinhTrang ?? null;
 
-// Tên tình trạng tồn; màu thẻ tra theo tên ở constants/trangThai ("Bình thường": biểu tượng xanh lá + chữ, không khung).
+// Tên tình trạng tồn; màu thẻ tra theo tên ở constants/trangThai ("Còn hàng": biểu tượng xanh lá + chữ, viền mảnh).
 // "Sắp hết hàng" (trước là "Thiếu hàng") để không trùng tên cờ "Thiếu hàng" của đơn kênh (đơn không giao được).
 // i18n-giu-nguyen: nhãn đưa vào StatusBadge (badge tự dịch lúc vẽ, tra màu theo tên Việt)
 const STATUS_CFG = {
     het_hang: { label: "Hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
     thieu_hang: { label: "Sắp hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
-    binh_thuong: { label: "Bình thường" }, // i18n-giu-nguyen: nhãn StatusBadge
-    du_hang: { label: "Dư hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
+    con_hang: { label: "Còn hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
     dang_van_chuyen: { label: "Đang vận chuyển" }, // i18n-giu-nguyen: nhãn StatusBadge
 };
 
-// Tab tình trạng tồn (bố cục A+G) — mã tab trên URL ?tinhTrang=, `key` là kết quả của trangThaiTon()
+// Tab tình trạng tồn (bố cục A+G) — mã tab trên URL ?tinhTrang=, `key` là tinhTrang máy chủ gửi
 const TRANG_THAI_FILTERS = [
     { value: "tat-ca", key: "tat_ca", label: t("Tất cả") },
     { value: "het-hang", key: "het_hang", label: t("Hết hàng") },
     { value: "thieu-hang", key: "thieu_hang", label: t("Sắp hết hàng") },
-    { value: "binh-thuong", key: "binh_thuong", label: t("Bình thường") },
-    { value: "du-hang", key: "du_hang", label: t("Dư hàng") },
+    { value: "con-hang", key: "con_hang", label: t("Còn hàng") },
 ];
+// Đường dẫn cũ (đã lưu, chia sẻ) trước khi gộp Bình thường và Dư hàng vào Còn hàng
+const TAB_CU = { "binh-thuong": "con-hang", "du-hang": "con-hang" };
 const TAB_VALUES = TRANG_THAI_FILTERS.map(tt => tt.value);
 // Hết hàng / Sắp hết hàng là cảnh báo tồn thấp (SRS 4.4 "Low Stock"): chỉ quản trị viên, quản lý kho, nhân viên kho.
 // Nhân viên mua hàng, bán hàng vẫn xem tồn và cột Tình trạng, không có thẻ lọc và ô cảnh báo.
@@ -153,10 +147,19 @@ const TAB_VALUES_KHONG_CANH_BAO = TAB_VALUES.filter(v => !TAB_CANH_BAO.includes(
 const TAB_MAC_DINH = "tat-ca";
 
 // Dòng thuộc tab nào: cùng một hàm cho bảng và số trên tab (R1)
-const khopTab = (item, tab, laTrungChuyen) => {
+const khopTab = (item, tab) => {
     const cfg = TRANG_THAI_FILTERS.find(tt => tt.value === tab);
-    return !cfg || cfg.key === "tat_ca" || trangThaiTon(item, laTrungChuyen) === cfg.key;
+    return !cfg || cfg.key === "tat_ca" || trangThaiTon(item) === cfg.key;
 };
+
+/** Chú thích khi rê chuột vào thẻ tình trạng: số đem so với tồn tối thiểu. */
+function chuThichTinhTrang(item) {
+    if (item.coTheBan == null || item.tonToiThieu == null) return undefined;
+    return t("Có thể bán {{so}} · tồn tối thiểu {{min}}", {
+        so: formatNumber(item.coTheBan),
+        min: formatNumber(item.tonToiThieu),
+    });
+}
 
 // Khổ điện thoại (< 768px, như lớp md: của Tailwind): thẻ thay cho bảng. Phần lô chỉ vẽ ở một trong hai kiểu để
 // không tải lô hai lần (thẻ và bảng cùng nằm trong trang, CSS ẩn một bên).
@@ -170,6 +173,79 @@ function useLaDienThoai() {
         },
         () => window.matchMedia(MQ_DIEN_THOAI).matches,
     );
+}
+
+// Bề rộng cột của bảng (máy tính, chuột hoặc cảm ứng từ 1024px). Mỗi cột có bề rộng chuẩn vừa khít tiêu đề và số ở khổ
+// nhỏ nhất của bậc (tổng = bề rộng tối thiểu của bảng); khung rộng hơn thì mọi cột giãn cùng tỉ lệ (đổi ra % trong
+// <colgroup>), phần dư chia đều cho các cột thay vì dồn vào một cột. Ba bậc theo bề rộng KHUNG bảng (mở / thu menu trái
+// cũng đổi): rộng → vừa (tiêu đề cột số 2 dòng, SKU một dòng riêng) → hẹp (bỏ cột STT và cột Kho, tên kho xuống ô sản
+// phẩm); khung hẹp hơn bậc hẹp thì kéo ngang. Cột Tình trạng có lề trái 40px để thẻ không dính số tiền ở cột trước.
+const BE_RONG_COT = {
+    rong: { lo: 40, stt: 48, sanPham: 330, sanPhamMotKho: 400, kho: 176, onHand: 80, incoming: 98, outgoing: 100, freeToUse: 108, toiThieu: 108, giaTri: 128, tinhTrang: 184, thaoTac: 84 },
+    vua: { lo: 40, stt: 40, sanPham: 276, sanPhamMotKho: 340, kho: 176, onHand: 64, incoming: 86, outgoing: 88, freeToUse: 72, toiThieu: 76, giaTri: 124, tinhTrang: 180, thaoTac: 64 },
+    hep: { lo: 40, stt: 0, sanPham: 320, sanPhamMotKho: 320, kho: 0, onHand: 64, incoming: 86, outgoing: 88, freeToUse: 72, toiThieu: 76, giaTri: 124, tinhTrang: 180, thaoTac: 64 },
+};
+const BAC_COT = ["rong", "vua", "hep"];
+
+/** Các cột đang vẽ của một bậc, theo thứ tự trên bảng: [mã cột, bề rộng chuẩn]. motKho: cột Kho bỏ (tên kho đã ở ô chọn kho). */
+function cotCuaBang(bac, { motKho, xemGiaVon }) {
+    const w = BE_RONG_COT[bac];
+    return [
+        ["lo", w.lo], ["stt", w.stt], ["sanPham", motKho ? w.sanPhamMotKho : w.sanPham], ["kho", motKho ? 0 : w.kho],
+        ["onHand", w.onHand], ["incoming", w.incoming], ["outgoing", w.outgoing], ["freeToUse", w.freeToUse],
+        ["toiThieu", w.toiThieu], ["giaTri", xemGiaVon ? w.giaTri : 0], ["tinhTrang", w.tinhTrang], ["thaoTac", w.thaoTac],
+    ].filter(([, rong]) => rong > 0);
+}
+const tongRong = (cot) => cot.reduce((tong, [, rong]) => tong + rong, 0);
+
+// Lên bậc rộng hơn chỉ khi khung dư hơn mức của bậc đó chừng này: thanh cuộn (trang hay thân bảng) hiện / ẩn khi đổi bậc
+// làm khung xê dịch ~15px, có vùng đệm thì không nhảy qua lại giữa hai bậc
+const DEM_LEN_BAC = 24;
+
+/** Bậc rộng nhất còn vừa khung; chưa đo được khung (0) thì coi như rộng. bacTruoc: bậc đang vẽ, để giữ vùng đệm khi lên bậc. */
+function chonBacCot(rongKhung, tuyChon, bacTruoc) {
+    if (!rongKhung) return "rong";
+    const bac = BAC_COT.find((b) => tongRong(cotCuaBang(b, tuyChon)) <= rongKhung) ?? "hep";
+    const lenBac = bacTruoc && BAC_COT.includes(bacTruoc) && BAC_COT.indexOf(bac) < BAC_COT.indexOf(bacTruoc);
+    return lenBac && rongKhung < tongRong(cotCuaBang(bac, tuyChon)) + DEM_LEN_BAC ? bacTruoc : bac;
+}
+
+// Chỗ chừa cho thanh cuộn dọc của thân bảng khi đo bề rộng (thanh cuộn Windows ~15px)
+const CHO_THANH_CUON = 16;
+
+/**
+ * Bậc cột của bảng: "camUng" (máy tính bảng cảm ứng dọc, bố cục riêng) hoặc rong / vua / hep theo bề rộng thân bảng.
+ * Đo offsetWidth của thân bảng (gồm cả thanh cuộn dọc) rồi trừ chỗ cho thanh cuộn: số đo không đổi khi thanh cuộn
+ * hiện / ẩn (bảng đổi bậc thì cao thấp khác nhau), nên không nhảy qua lại giữa hai bậc. Trả về bậc chứ không trả số đo:
+ * kéo giãn cửa sổ chỉ vẽ lại trang khi bậc đổi. Gắn ref trả về vào phần tử con trực tiếp của thân bảng.
+ */
+function useBacCot({ motKho, xemGiaVon }) {
+    const [phanTu, setPhanTu] = useState(null);
+    const bacTruoc = useRef(null);
+    const than = phanTu?.parentElement ?? null;
+    const theoDoi = useCallback((baoDoi) => {
+        const huy = [];
+        if (than && typeof ResizeObserver !== "undefined") {
+            const quanSat = new ResizeObserver(baoDoi);
+            quanSat.observe(than);
+            huy.push(() => quanSat.disconnect());
+        }
+        window.addEventListener("resize", baoDoi);
+        huy.push(() => window.removeEventListener("resize", baoDoi));
+        // Máy 2-trong-1 chuyển chế độ máy tính bảng: thuộc tính data-cam-ung đổi mà bề rộng không đổi
+        const doiCamUng = new MutationObserver(baoDoi);
+        doiCamUng.observe(document.documentElement, { attributes: true, attributeFilter: ["data-cam-ung"] });
+        huy.push(() => doiCamUng.disconnect());
+        return () => huy.forEach((ham) => ham());
+    }, [than]);
+    const bac = useSyncExternalStore(theoDoi, () => {
+        if (tinhCoMan() === "mtbDoc") return "camUng";
+        return chonBacCot(than ? than.offsetWidth - CHO_THANH_CUON : 0, { motKho, xemGiaVon }, bacTruoc.current);
+    });
+    useEffect(() => {
+        bacTruoc.current = bac;
+    }, [bac]);
+    return [setPhanTu, bac];
 }
 
 // ─── PAGE COMPONENT ───────────────────────────────────────────────────────────
@@ -201,6 +277,11 @@ export default function TonKhoTongQuan() {
     // Tab tình trạng trên URL (?tinhTrang=); giữ nguyên ?kho= từ Tổng quan
     const [trangThaiFilter, setTrangThaiFilter] = useTabTrenUrl(
         xemCanhBao ? TAB_VALUES : TAB_VALUES_KHONG_CANH_BAO, TAB_MAC_DINH, { ten: "tinhTrang" });
+    // Liên kết cũ ?tinhTrang=binh-thuong | du-hang: mở tab Còn hàng thay vì rơi về Tất cả
+    const tabCu = TAB_CU[searchParams.get("tinhTrang")];
+    useEffect(() => {
+        if (tabCu) setTrangThaiFilter(tabCu);
+    }, [tabCu, setTrangThaiFilter]);
 
     // ── Data state ──────────────────────────────────────────────────────────
     const [data, setData] = useState([]);
@@ -416,7 +497,7 @@ export default function TonKhoTongQuan() {
 
     // Filter phía client
     const laTrungChuyen = (item) => khoAoIds.has(item.khoId);
-    const filteredData = data.filter(item => khopTab(item, trangThaiFilter, laTrungChuyen(item)));
+    const filteredData = data.filter(item => khopTab(item, trangThaiFilter));
 
     // Cắt trang tại chỗ; trang đang xem vượt quá số trang (đổi tab qua đường dẫn, tải lại ít dòng hơn) thì về trang cuối
     const totalPages = Math.max(1, Math.ceil(filteredData.length / pageSize));
@@ -435,7 +516,7 @@ export default function TonKhoTongQuan() {
     const statusTabs = TRANG_THAI_FILTERS.filter(tt => xemCanhBao || !TAB_CANH_BAO.includes(tt.value)).map(tt => ({
         value: tt.value,
         label: tt.label,
-        count: loading || loadError || !hasLoaded ? null : data.filter(item => khopTab(item, tt.value, laTrungChuyen(item))).length,
+        count: loading || loadError || !hasLoaded ? null : data.filter(item => khopTab(item, tt.value)).length,
     }));
     const tabLabel = TRANG_THAI_FILTERS.find(tt => tt.value === trangThaiFilter)?.label;
     const hasFilter = Boolean(keyword.trim() || tuKhoaDaApDung);
@@ -452,6 +533,24 @@ export default function TonKhoTongQuan() {
     // đã ghi "Nơi làm việc", cột Kho ghi ở từng dòng (PQ-17). Nhiều kho: ô chọn kho đã liệt kê các kho, không cần nhãn.
     const chonKhoTrongTrang = canSeeAllKho(userRoles) || multiKho;
     const noiLamViec = chonKhoTrongTrang ? null : khoList;
+
+    // Cột của bảng. Máy tính bảng cảm ứng dọc (768–1023px) giữ bố cục riêng: cột ẩn bằng lớp cam-ung:max-lg, không chia cột.
+    // Bỏ cột Kho khi đang xem một kho qua ô chọn kho (tên kho đã ở đó); nhân viên chỉ có một kho thì vẫn giữ (PQ-17).
+    const motKho = chonKhoTrongTrang && Boolean(selectedKhoId);
+    const [datKhungBang, bacBang] = useBacCot({ motKho, xemGiaVon });
+    const bangCamUng = bacBang === "camUng";
+    const bacCot = bangCamUng ? "rong" : bacBang;
+    const cotBang = cotCuaBang(bacCot, { motKho, xemGiaVon });
+    const tongRongCot = tongRong(cotBang);
+    const coCot = bangCamUng
+        ? { stt: true, kho: true }
+        : { stt: cotBang.some(([ma]) => ma === "stt"), kho: cotBang.some(([ma]) => ma === "kho") };
+    const haiDong = !bangCamUng && bacCot !== "rong";
+    // Lớp ẩn cột của máy tính bảng dọc: chỉ gắn ở bố cục đó — bảng máy tính có <col> cố định, ẩn ô bằng CSS sẽ lệch cột
+    const anCamUng = bangCamUng ? "cam-ung:max-lg:hidden" : "";
+    const thCot = haiDong ? `${TH_CLASS} whitespace-normal! py-2 align-bottom leading-4` : TH_CLASS;
+    // Số cột đang vẽ (cả cột ẩn bằng CSS ở máy tính bảng): dòng lô trải hết bảng
+    const soCotBang = 1 + Number(coCot.stt) + 1 + Number(coCot.kho) + 5 + Number(xemGiaVon) + 2;
 
     // RENDER: Loading Auth
     if (loadingAuth) {
@@ -620,7 +719,7 @@ export default function TonKhoTongQuan() {
                                         <Divider />
                                         <SummaryItem
                                             label={t("Cảnh báo (hết / sắp hết)")}
-                                            value={`${filteredData.filter(i => ["het_hang", "thieu_hang"].includes(trangThaiTon(i, laTrungChuyen(i)))).length} SKU`}
+                                            value={`${filteredData.filter(i => ["het_hang", "thieu_hang"].includes(trangThaiTon(i))).length} SKU`}
                                             valueClass="text-bo-danger"
                                         />
                                     </>
@@ -727,8 +826,8 @@ export default function TonKhoTongQuan() {
                         {pageItems.map((item, idx) => {
                             // Kho Trung Chuyển: như bảng — không tồn tối thiểu, hết hàng thì không có tình trạng, không Yêu cầu nhập
                             const trungChuyen = laTrungChuyen(item);
-                            const statusKey = trangThaiTon(item, trungChuyen);
-                            const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? STATUS_CFG.binh_thuong : null;
+                            const statusKey = trangThaiTon(item);
+                            const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? null : null;
                             const coNutNhap = showNhapKho && !trungChuyen;
                             const { onHand, incoming, outgoing, freeToUse, giaTri } = soTon(item);
                             const mauCo = [item.tenMau, item.tenSize ?? item.maSize].filter(Boolean).join(" / ");
@@ -738,7 +837,7 @@ export default function TonKhoTongQuan() {
                                 <li key={`${item.bienTheId}-${item.khoId}-${idx}`} className="px-4 py-3">
                                     <div className="flex items-start justify-between gap-3">
                                         <p className="line-clamp-2 min-w-0 font-semibold leading-5 text-bo-foreground">{item.tenSanPham}</p>
-                                        {statusCfg ? <StatusBadge label={statusCfg.label} /> : null}
+                                        {statusCfg ? <span className="shrink-0" title={chuThichTinhTrang(item)}><StatusBadge label={statusCfg.label} /></span> : null}
                                     </div>
                                     <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[13px] text-slate-600">
                                         {item.maMauHex && (
@@ -769,7 +868,8 @@ export default function TonKhoTongQuan() {
                                     ) : null}
                                     <div className={`mt-2 flex items-center justify-between gap-3 ${coNutNhap ? "min-h-9" : ""}`}>
                                         <span className="min-w-0 text-[13px] text-bo-muted">
-                                            {t("Tối thiểu")} {trungChuyen || item.mucTonToiThieu == null ? "—" : formatNumber(item.mucTonToiThieu)}
+                                            {t("Tối thiểu")} {trungChuyen || item.tonToiThieu == null ? "—" : formatNumber(item.tonToiThieu)}
+                                            {!trungChuyen && item.tonToiThieuMacDinh ? ` (${t("mặc định")})` : ""}
                                             {xemGiaVon ? (
                                                 <>
                                                     {" · "}
@@ -818,33 +918,45 @@ export default function TonKhoTongQuan() {
                             );
                         })}
                     </ul>
-                    {/* Máy tính bảng dọc (cảm ứng): bỏ cột STT, Mã SP / SKU, Kho, Tồn tối thiểu, Tình trạng, Thao tác — SKU · kho,
-                        tình trạng và Yêu cầu nhập xuống dưới tên sản phẩm — để không vuốt ngang */}
+                    {/* Máy tính bảng dọc (cảm ứng): bỏ cột STT, Kho, Tồn tối thiểu, Tình trạng, Thao tác — SKU · kho,
+                        tình trạng và Yêu cầu nhập xuống dưới tên sản phẩm — để không vuốt ngang (bố cục riêng, không chia cột).
+                        Máy tính: cột có bề rộng theo BE_RONG_COT, giãn cùng tỉ lệ; bậc theo bề rộng khung bảng */}
                     {/* Lớp @container: bề rộng khung bảng đang thấy (100cqw), để phần lô đứng yên khi cuộn ngang bảng */}
-                    <div className="@container shrink-0 max-md:hidden">
-                    <table className="w-full min-w-[1320px] text-sm cam-ung:max-lg:min-w-0">
+                    <div ref={datKhungBang} className="@container shrink-0 max-md:hidden">
+                    <table
+                        className={bangCamUng ? "w-full min-w-0 text-sm" : "w-full table-fixed text-sm"}
+                        style={bangCamUng ? undefined : { minWidth: tongRongCot }}
+                    >
+                        {bangCamUng ? null : (
+                            <colgroup>
+                                {cotBang.map(([ma, rong]) => (
+                                    <col key={ma} style={{ width: `${((rong / tongRongCot) * 100).toFixed(3)}%` }} />
+                                ))}
+                            </colgroup>
+                        )}
                         <thead className="sticky top-0 z-10 bg-bo-surface-subtle">
                             <tr className="border-b border-bo-border">
-                                <th className={`${TH_CLASS} w-10 px-0`}><span className="sr-only">{t("Xem lô")}</span></th>
-                                <th className={`${TH_CLASS} text-center cam-ung:max-lg:hidden`}>{t("STT")}</th>
-                                <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Mã SP / SKU")}</th>
-                                <th className={`${TH_CLASS} min-w-[200px] text-left`}>{t("Sản phẩm & biến thể")}</th>
-                                <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Kho")}</th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="onHand">On Hand</ChuThichCot></th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="incoming">↓ Incoming</ChuThichCot></th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="outgoing">↑ Outgoing</ChuThichCot></th>
-                                <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="freeToUse">Free to Use</ChuThichCot></th>
-                                <th className={`${TH_CLASS} text-right tabular-nums cam-ung:max-lg:hidden`}>{t("Tồn tối thiểu")}</th>
-                                {xemGiaVon ? <th className={`${TH_CLASS} text-right tabular-nums`}>{t("Giá trị tồn")}</th> : null}
-                                <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Tình trạng")}</th>
-                                <th className={`${TH_CLASS} text-center cam-ung:max-lg:hidden`}>{t("Thao tác")}</th>
+                                <th className={`${thCot} w-10 px-0!`}><span className="sr-only">{t("Xem lô")}</span></th>
+                                {coCot.stt ? <th className={`${thCot} text-center ${anCamUng}`}>{t("STT")}</th> : null}
+                                <th className={`${thCot} text-left ${bangCamUng ? "min-w-[200px]" : ""}`}>{t("Sản phẩm & biến thể")}</th>
+                                {coCot.kho ? <th className={`${thCot} text-left ${anCamUng}`}>{t("Kho")}</th> : null}
+                                <th className={`${thCot} text-right tabular-nums`}><ChuThichCot cot="onHand">On Hand</ChuThichCot></th>
+                                {/* Tiêu đề 2 dòng (bảng hẹp): bỏ mũi tên để chữ không tách mũi tên một dòng riêng */}
+                                <th className={`${thCot} text-right tabular-nums`}><ChuThichCot cot="incoming">{haiDong ? "Incoming" : "↓ Incoming"}</ChuThichCot></th>
+                                <th className={`${thCot} text-right tabular-nums`}><ChuThichCot cot="outgoing">{haiDong ? "Outgoing" : "↑ Outgoing"}</ChuThichCot></th>
+                                <th className={`${thCot} text-right tabular-nums`}><ChuThichCot cot="freeToUse">Free to Use</ChuThichCot></th>
+                                <th className={`${thCot} text-right tabular-nums ${anCamUng}`}>{t("Tồn tối thiểu")}</th>
+                                {xemGiaVon ? <th className={`${thCot} text-right tabular-nums`}>{t("Giá trị tồn")}</th> : null}
+                                {/* Lề trái rộng: tách thẻ tình trạng (canh trái) khỏi số tiền canh phải ở cột trước */}
+                                <th className={`${thCot} pl-10 text-left ${anCamUng}`}>{t("Tình trạng")}</th>
+                                <th className={`${thCot} text-center ${anCamUng}`}>{t("Thao tác")}</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-bo-border">
                             {pageItems.map((item, idx) => {
                                 const trungChuyen = laTrungChuyen(item);
-                                const statusKey = trangThaiTon(item, trungChuyen);
-                                const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? STATUS_CFG.binh_thuong : null;
+                                const statusKey = trangThaiTon(item);
+                                const statusCfg = statusKey ? STATUS_CFG[statusKey] ?? null : null;
 
                                 const so = soTon(item);
                                 const { onHand, incoming, outgoing, freeToUse, giaTri } = so;
@@ -858,7 +970,7 @@ export default function TonKhoTongQuan() {
                                         onClick={() => batTatLo(khoaLo)}
                                         className={`cursor-pointer transition-colors hover:bg-bo-surface-subtle ${moLo ? "border-b-0! bg-bo-surface-subtle" : "bg-bo-surface"}`}
                                     >
-                                        <td className="w-10 py-3 pl-2 pr-0 text-center">
+                                        <td className="w-10 px-0 py-3 text-center">
                                             <button
                                                 type="button"
                                                 onClick={(e) => { e.stopPropagation(); batTatLo(khoaLo); }}
@@ -876,55 +988,66 @@ export default function TonKhoTongQuan() {
                                                 />
                                             </button>
                                         </td>
-                                        <td className="px-3 py-3 text-center text-xs text-bo-muted cam-ung:max-lg:hidden">{safePage * pageSize + idx + 1}</td>
+                                        {coCot.stt ? (
+                                            <td className={`px-3 py-3 text-center text-xs tabular-nums text-bo-muted ${anCamUng}`}>{safePage * pageSize + idx + 1}</td>
+                                        ) : null}
 
-                                        <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                                            <div className="flex flex-col gap-1">
-                                                <span className="text-[10px] font-semibold uppercase text-bo-muted">{item.maSanPham}</span>
-                                                <span className="font-mono text-xs font-semibold text-slate-700">{item.maSku}</span>
-                                            </div>
-                                        </td>
+                                        {bangCamUng ? (
+                                            <td className="max-w-[250px] px-3 py-3">
+                                                <p className="mb-1 truncate font-semibold text-bo-foreground">{item.tenSanPham}</p>
+                                                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                                                    {item.maMauHex && (
+                                                        <svg className="size-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
+                                                            <circle cx="6" cy="6" r="6" fill={item.maMauHex} />
+                                                        </svg>
+                                                    )}
+                                                    <span className="font-medium">{item.tenMau}</span>
+                                                    <span className="text-slate-300">|</span>
+                                                    <span className="font-medium">{item.tenSize ?? item.maSize}</span>
+                                                    <span className="text-slate-300">|</span>
+                                                    <span>{item.tenChatLieu}</span>
+                                                </div>
+                                                <p className="mt-1 hidden truncate text-xs text-bo-muted cam-ung:max-lg:block">
+                                                    <span className="font-mono font-semibold text-slate-700">{item.maSku}</span>
+                                                    {item.tenKho ? ` · ${item.tenKho}` : ""}
+                                                </p>
+                                                <div className="mt-1.5 hidden flex-wrap items-center gap-2 cam-ung:max-lg:flex">
+                                                    {statusCfg ? <span title={chuThichTinhTrang(item)}><StatusBadge label={statusCfg.label} /></span> : null}
+                                                    {showNhapKho && !trungChuyen ? (
+                                                        <Button
+                                                            type="button"
+                                                            variant="outline"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                navigate(`/purchase-requests/create?bienTheId=${item.bienTheId}&khoId=${item.khoId}`);
+                                                            }}
+                                                            className="h-9 gap-1.5 border-bo-input-border bg-bo-surface px-3 text-sm font-medium text-bo-foreground"
+                                                        >
+                                                            <PackagePlus className="size-4" aria-hidden="true" />
+                                                            {t("Yêu cầu nhập")}
+                                                        </Button>
+                                                    ) : null}
+                                                </div>
+                                            </td>
+                                        ) : (
+                                            <td className="px-3 py-3">
+                                                <OSanPhamBang
+                                                    item={item}
+                                                    skuRieng={haiDong}
+                                                    tenKho={coCot.kho || motKho ? null : tDuLieu(item.tenKho)}
+                                                />
+                                            </td>
+                                        )}
 
-                                        <td className="max-w-[250px] px-3 py-3">
-                                            <p className="mb-1 truncate font-semibold text-bo-foreground">{item.tenSanPham}</p>
-                                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                                                {item.maMauHex && (
-                                                    <svg className="size-3 shrink-0" viewBox="0 0 12 12" aria-hidden="true">
-                                                        <circle cx="6" cy="6" r="6" fill={item.maMauHex} />
-                                                    </svg>
+                                        {coCot.kho ? (
+                                            <td className={`px-3 py-3 ${anCamUng}`}>
+                                                {bangCamUng ? (
+                                                    <span className="whitespace-nowrap text-slate-700">{item.tenKho}</span>
+                                                ) : (
+                                                    <span className="block truncate text-slate-700" title={tDuLieu(item.tenKho)}>{tDuLieu(item.tenKho)}</span>
                                                 )}
-                                                <span className="font-medium">{item.tenMau}</span>
-                                                <span className="text-slate-300">|</span>
-                                                <span className="font-medium">{item.tenSize ?? item.maSize}</span>
-                                                <span className="text-slate-300">|</span>
-                                                <span>{item.tenChatLieu}</span>
-                                            </div>
-                                            <p className="mt-1 hidden truncate text-xs text-bo-muted cam-ung:max-lg:block">
-                                                <span className="font-mono font-semibold text-slate-700">{item.maSku}</span>
-                                                {item.tenKho ? ` · ${item.tenKho}` : ""}
-                                            </p>
-                                            <div className="mt-1.5 hidden flex-wrap items-center gap-2 cam-ung:max-lg:flex">
-                                                {statusCfg ? <StatusBadge label={statusCfg.label} /> : null}
-                                                {showNhapKho && !trungChuyen ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="outline"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            navigate(`/purchase-requests/create?bienTheId=${item.bienTheId}&khoId=${item.khoId}`);
-                                                        }}
-                                                        className="h-9 gap-1.5 border-bo-input-border bg-bo-surface px-3 text-sm font-medium text-bo-foreground"
-                                                    >
-                                                        <PackagePlus className="size-4" aria-hidden="true" />
-                                                        {t("Yêu cầu nhập")}
-                                                    </Button>
-                                                ) : null}
-                                            </div>
-                                        </td>
-
-                                        <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                                            <span className="whitespace-nowrap text-slate-700">{item.tenKho}</span>
-                                        </td>
+                                            </td>
+                                        ) : null}
 
                                         <td className="px-3 py-3 text-right tabular-nums">
                                             <SoLuong value={onHand} className="font-semibold text-bo-foreground" />
@@ -940,33 +1063,57 @@ export default function TonKhoTongQuan() {
 
                                         <td className="px-3 py-3 text-right tabular-nums">
                                             <SoLuong value={freeToUse} className="font-semibold text-bo-foreground" />
-                                            {item.dangKiemKe ? (
+                                            {item.dangKiemKe && haiDong ? (
+                                                // Bảng hẹp: cột không đủ chỗ cho chữ "Đang kiểm kê N" — biểu tượng kiểm kê + số, rê chuột xem đủ
+                                                <span
+                                                    className="mt-0.5 flex items-center justify-end gap-1 whitespace-nowrap text-[11px] font-medium text-amber-700"
+                                                    title={nhanDangKiemKe(item.dangKiemKe)}
+                                                >
+                                                    <ClipboardCheck className="size-3 shrink-0" aria-hidden="true" />
+                                                    <span aria-hidden="true">{formatNumber(item.dangKiemKe.soLuong)}</span>
+                                                    <span className="sr-only">{t("Đang kiểm kê {{so}}", { so: formatNumber(item.dangKiemKe.soLuong) })}</span>
+                                                </span>
+                                            ) : item.dangKiemKe ? (
                                                 <span className="block whitespace-nowrap text-[11px] font-medium text-amber-700" title={nhanDangKiemKe(item.dangKiemKe)}>
                                                     {t("Đang kiểm kê {{so}}", { so: formatNumber(item.dangKiemKe.soLuong) })}
                                                 </span>
                                             ) : null}
                                         </td>
 
-                                        <td className="px-3 py-3 text-right text-xs tabular-nums cam-ung:max-lg:hidden">
-                                            {trungChuyen || item.mucTonToiThieu == null ? (
+                                        <td className={`px-3 py-3 text-right tabular-nums ${anCamUng}`}>
+                                            {trungChuyen || item.tonToiThieu == null ? (
                                                 <span className="text-bo-muted">—</span>
                                             ) : (
-                                                <span className="font-semibold text-slate-600">{formatNumber(item.mucTonToiThieu)}</span>
+                                                <>
+                                                    <span className="text-slate-600">{formatNumber(item.tonToiThieu)}</span>
+                                                    {/* Sản phẩm để trống tồn tối thiểu: đang dùng ngưỡng mặc định ở Cấu hình */}
+                                                    {item.tonToiThieuMacDinh ? (
+                                                        <span className="block whitespace-nowrap text-[11px] font-normal text-bo-muted" title={t("Sản phẩm chưa đặt tồn tối thiểu: dùng ngưỡng mặc định ở Cấu hình")}>
+                                                            {t("mặc định")}
+                                                        </span>
+                                                    ) : null}
+                                                </>
                                             )}
                                         </td>
                                         {xemGiaVon ? (
-                                            <td className="whitespace-nowrap px-3 py-3 text-right text-xs font-bold tabular-nums text-bo-foreground">{formatCurrency(giaTri)}</td>
+                                            // Giá trị 0 chữ xám thường: dòng kho chưa có hàng nhạt đi, mắt dồn vào dòng có hàng
+                                            <td className={bangCamUng
+                                                ? "whitespace-nowrap px-3 py-3 text-right text-xs font-bold tabular-nums text-bo-foreground"
+                                                : `whitespace-nowrap px-3 py-3 text-right text-[13px] tabular-nums ${giaTri ? "font-semibold text-bo-foreground" : "text-bo-muted"}`}
+                                            >
+                                                {formatCurrency(giaTri)}
+                                            </td>
                                         ) : null}
 
-                                        <td className="px-3 py-3 cam-ung:max-lg:hidden">
+                                        <td className={`py-3 pl-10 pr-3 ${anCamUng}`}>
                                             {statusCfg ? (
-                                                <StatusBadge label={statusCfg.label} />
+                                                <span title={chuThichTinhTrang(item)}><StatusBadge label={statusCfg.label} /></span>
                                             ) : (
                                                 <span className="text-bo-muted">—</span>
                                             )}
                                         </td>
 
-                                        <td className="px-3 py-3 text-center cam-ung:max-lg:hidden">
+                                        <td className={`px-3 py-3 text-center ${anCamUng}`}>
                                             {showNhapKho && !trungChuyen && (
                                                 <RowActions>
                                                     <RowActionButton
@@ -980,7 +1127,7 @@ export default function TonKhoTongQuan() {
                                     </tr>
                                     {moLo && !laDienThoai ? (
                                         <tr className="bg-bo-surface-subtle">
-                                            <td colSpan={xemGiaVon ? 13 : 12} className="px-3 pb-3.5 pt-0.5 cam-ung:max-lg:px-2">
+                                            <td colSpan={soCotBang} className="px-3 pb-3.5 pt-0.5 cam-ung:max-lg:px-2">
                                                 <BangLoTonKho
                                                     item={item}
                                                     so={so}
@@ -1006,6 +1153,46 @@ export default function TonKhoTongQuan() {
 }
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
+/**
+ * Ô Sản phẩm & biến thể của bảng máy tính: tên tối đa 2 dòng (rê chuột xem đủ), màu | cỡ | chất liệu (bỏ phần trống),
+ * SKU ở cuối dòng đó; skuRieng (bảng hẹp): SKU một dòng riêng, kèm tên kho khi cột Kho đã bỏ.
+ */
+function OSanPhamBang({ item, skuRieng, tenKho }) {
+    const bienThe = [
+        [item.tenMau, "font-medium"],
+        [item.tenSize ?? item.maSize, "font-medium"],
+        [item.tenChatLieu, ""],
+    ].filter(([giaTri]) => giaTri);
+    const skuCuoiDong = !skuRieng && item.maSku;
+    return (
+        <div className="min-w-0" title={item.tenSanPham}>
+            <p className="line-clamp-2 font-semibold leading-5 text-bo-foreground">{item.tenSanPham}</p>
+            {bienThe.length || skuCuoiDong ? (
+                <p className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-600">
+                    {bienThe.map(([giaTri, kieu], i) => (
+                        <Fragment key={i}>
+                            {i > 0 ? <span className="text-slate-300" aria-hidden="true">|</span> : null}
+                            <span className={kieu}>{giaTri}</span>
+                        </Fragment>
+                    ))}
+                    {skuCuoiDong ? (
+                        <span className="whitespace-nowrap">
+                            {bienThe.length ? <span className="mr-1.5 text-slate-300" aria-hidden="true">·</span> : null}
+                            <span className="font-mono text-[11.5px] font-medium text-slate-500">{item.maSku}</span>
+                        </span>
+                    ) : null}
+                </p>
+            ) : null}
+            {skuRieng ? (
+                <p className="mt-0.5 truncate text-xs text-bo-muted" title={tenKho ? `${item.maSku} · ${tenKho}` : item.maSku}>
+                    <span className="font-mono text-[11.5px] font-medium text-slate-500">{item.maSku}</span>
+                    {tenKho ? <> · <span className="text-slate-700">{tenKho}</span></> : null}
+                </p>
+            ) : null}
+        </div>
+    );
+}
+
 /** Bốn số tồn + giá trị của một dòng (máy chủ cũ trả tên trường khác nên đọc cả hai). */
 function soTon(item) {
     const onHand = Number(item.onHand ?? item.tongSoLuongKhaDung ?? 0);

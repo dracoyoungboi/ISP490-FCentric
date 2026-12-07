@@ -115,4 +115,13 @@ class TongQuanVaiTroTest {
         // Ký tự không độ rộng nằm giữa chữ và dấu rời (NFD) vẫn được ghép lại
         assertEquals("váy xòe", TongQuanVaiTroServiceImpl.chuanHoaTuKhoa("va\u200B\u0301y xo\u0300e"));
     }
+
+    @Test
+    void gioCua_docGioTuMocChuoi_mocLaThiAm1() {
+        assertEquals(9, TongQuanVaiTroServiceImpl.gioCua("2026-12-01 09"));
+        assertEquals(23, TongQuanVaiTroServiceImpl.gioCua("2026-11-30 23"));
+        assertEquals(-1, TongQuanVaiTroServiceImpl.gioCua("2026-12-01"));
+        assertEquals(-1, TongQuanVaiTroServiceImpl.gioCua(null));
+        assertEquals(-1, TongQuanVaiTroServiceImpl.gioCua("2026-12-01 xx"));
+    }
 }

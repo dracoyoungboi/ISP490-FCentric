@@ -9,10 +9,10 @@ import { t } from "@/i18n";
  * Chữ gạch chân chấm mở hộp giải thích cách tính (đặc tả bản 2): tiêu đề, một đoạn nói số này là gì, phép tính bằng chính số
  * đang hiện (mỗi dòng [tên, giá trị, là dòng tổng?]), một câu so sánh và liên kết sang báo cáo. Số trong hộp lấy từ cùng
  * lần tải với số trên màn, nên luôn khớp. congThuc (tùy chọn): các dòng công thức viết bằng chữ, đặt đầu khung xám, trên
- * các dòng số.
+ * các dòng số. chiTiet (tùy chọn): { cauHoi, dong, ghiChu } — phần giải thích thêm gấp sẵn dưới câu ghi chú.
  * Đặt được bên trong nút (ô chỉ số): bấm chữ không chọn ô.
  */
-export default function GiaiThich({ children, tieuDe, moTa, congThuc, dong, ghiChu, lienKet, className, align = "start" }) {
+export default function GiaiThich({ children, tieuDe, moTa, congThuc, dong, ghiChu, chiTiet, lienKet, className, align = "start" }) {
   const [mo, setMo] = useState(false);
   const dung = (e) => e.stopPropagation();
   return (
@@ -75,6 +75,7 @@ export default function GiaiThich({ children, tieuDe, moTa, congThuc, dong, ghiC
           </div>
         ) : null}
         {ghiChu ? <p className="mt-2.5 text-bo-muted">{ghiChu}</p> : null}
+        {chiTiet ? <ChiTietGap {...chiTiet} /> : null}
         {lienKet ? (
           <Link
             to={lienKet.to}
@@ -86,5 +87,34 @@ export default function GiaiThich({ children, tieuDe, moTa, congThuc, dong, ghiC
         ) : null}
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Phần giải thích thêm, gấp sẵn: bấm câu hỏi mới mở các dòng tính và câu ghi chú. */
+function ChiTietGap({ cauHoi, dong, ghiChu }) {
+  const [mo, setMo] = useState(false);
+  return (
+    <div className="mt-2.5">
+      <button
+        type="button"
+        aria-expanded={mo}
+        onClick={() => setMo((x) => !x)}
+        className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-left font-medium text-bo-foreground hover:text-bo-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bo-primary/30"
+      >
+        <ChevronRight className={cn("size-4 shrink-0 text-bo-muted transition-transform", mo && "rotate-90")} aria-hidden="true" />
+        {cauHoi}
+      </button>
+      {mo ? (
+        <div className="mt-1.5 rounded-lg bg-bo-surface-subtle px-3 py-2 tabular-nums">
+          {dong.map(([ten, giaTri, tong]) => (
+            <div key={ten} className={cn("flex justify-between gap-4 py-0.5", tong && "mt-1 border-t border-bo-border pt-1.5 font-semibold")}>
+              <span className={tong ? "" : "text-bo-muted"}>{ten}</span>
+              <span className="whitespace-nowrap text-right">{giaTri}</span>
+            </div>
+          ))}
+          {ghiChu ? <p className="mt-1.5 text-bo-muted">{ghiChu}</p> : null}
+        </div>
+      ) : null}
+    </div>
   );
 }

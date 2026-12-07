@@ -149,4 +149,43 @@ class NguoiDungServiceCapNhatThongTinTest {
         when(repository.findAllBySoDienThoai("0912345678")).thenReturn(List.of(nhanVien, khac));
         assertDoesNotThrow(() -> service.updateMe(yeuCau));
     }
+
+    @Test
+    @DisplayName("Sửa người dùng: nhân viên không lấy được số điện thoại của tài khoản khác")
+    void suaNguoiDung_nhanVienKhongLaySoNguoiKhac() {
+        dangNhap(nhanVien);
+        NguoiDung khac = NguoiDung.builder().id(1).soDienThoai("0901234567").build();
+        when(repository.findAllBySoDienThoai("0901234567")).thenReturn(List.of(khac));
+        CommonException ex = assertThrows(CommonException.class, () -> service.update(
+                UpdateNguoiDungRequest.builder().id(52).soDienThoai("0901234567").build()));
+        assertTrue(ex.getMessage().contains("tài khoản khác"), ex.getMessage());
+        assertNull(nhanVien.getSoDienThoai());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Sửa người dùng: quản trị viên cũng không gán được số đang thuộc tài khoản khác")
+    void suaNguoiDung_quanTriVienCungBiChan() {
+        dangNhap(admin);
+        NguoiDung khac = NguoiDung.builder().id(77).soDienThoai("0912345678").build();
+        when(repository.findAllBySoDienThoai("0912345678")).thenReturn(List.of(khac));
+        assertThrows(CommonException.class, () -> service.update(
+                UpdateNguoiDungRequest.builder().id(52).soDienThoai("0912345678").build()));
+        assertNull(nhanVien.getSoDienThoai());
+    }
+
+    @Test
+    @DisplayName("Sửa người dùng: số mới chưa ai dùng, hoặc giữ nguyên số của mình (kể cả đã lỡ trùng), vẫn lưu được")
+    void suaNguoiDung_soMoiHoacGiuNguyen() {
+        dangNhap(nhanVien);
+        when(repository.findAllBySoDienThoai("0987654321")).thenReturn(List.of());
+        service.update(UpdateNguoiDungRequest.builder().id(52).soDienThoai("0987654321").build());
+        assertEquals("0987654321", nhanVien.getSoDienThoai());
+
+        NguoiDung khac = NguoiDung.builder().id(77).soDienThoai("0987654321").build();
+        when(repository.findAllBySoDienThoai("0987654321")).thenReturn(List.of(nhanVien, khac));
+        assertDoesNotThrow(() -> service.update(
+                UpdateNguoiDungRequest.builder().id(52).soDienThoai("0987654321").hoTen("Trần Văn Bình C").build()));
+        assertEquals("Trần Văn Bình C", nhanVien.getHoTen());
+    }
 }

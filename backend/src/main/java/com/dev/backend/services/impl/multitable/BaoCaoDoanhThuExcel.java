@@ -175,9 +175,10 @@ public final class BaoCaoDoanhThuExcel extends KhuonExcelBaoCao {
         DoanhThuTongHopDTO.Tong a = dt.getKyNay();
         DoanhThuTongHopDTO.Tong b = dt.getCungKy();
         int rDt = r;
-        dongSoSanh(s, r++, "1", "Doanh thu bán hàng (chưa gồm thuế GTGT, phí vận chuyển)", a.getDoanhThu(), b.getDoanhThu(), true);
-        dongSoSanh(s, r++, "", "   Tiền hàng khách trả (gồm thuế GTGT, đã trừ hàng trả)", a.getTienHang(), b.getTienHang(), false);
-        dongSoSanh(s, r++, "", "   Phí vận chuyển thu của khách (không tính doanh thu)", a.getPhiVanChuyen(), b.getPhiVanChuyen(), false);
+        // Doanh thu gồm thuế GTGT và phí giao (chốt 02/12/2026); hai dòng con cộng lại đúng bằng doanh thu
+        dongSoSanh(s, r++, "1", "Doanh thu bán hàng (gồm thuế GTGT và phí vận chuyển, đã trừ hàng trả)", a.getDoanhThu(), b.getDoanhThu(), true);
+        dongSoSanh(s, r++, "", "   Tiền hàng khách trả (gồm thuế GTGT)", a.getTienHang(), b.getTienHang(), false);
+        dongSoSanh(s, r++, "", "   Phí vận chuyển thu của khách", a.getPhiVanChuyen(), b.getPhiVanChuyen(), false);
         if (gv) {
             int rGv = r;
             dongSoSanh(s, r++, "2", "Giá vốn hàng bán", a.getGiaVon(), b.getGiaVon(), true);

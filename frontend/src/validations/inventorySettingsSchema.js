@@ -152,7 +152,8 @@ const soVi = (value) => Number(value).toLocaleString("vi-VN");
 export function moTaTacDong(code, value) {
   switch (code) {
     case "DEFAULT_MIN_STOCK_ALERT":
-      return [t("Báo thiếu hàng khi tồn khả dụng còn "), t("{{so}} cái", { count: Number(value), so: soVi(value) }), t(" trở xuống.")];
+      // Chỉ áp cho sản phẩm để trống Mức tồn tối thiểu; so với số còn bán được, như Báo cáo tồn kho
+      return [t("Sản phẩm để trống tồn tối thiểu báo Sắp hết hàng khi còn bán được "), t("{{so}} cái", { count: Number(value), so: soVi(value) }), t(" trở xuống.")];
     case "OMNI_SYNC_INTERVAL_MINS":
       return [t("Lấy đơn mới và đẩy tồn lên kênh bán "), t("mỗi {{so}} phút", { count: Number(value), so: soVi(value) }), t(", khoảng {{soLan}} lần/ngày.", { count: Math.floor(1440 / Number(value)), soLan: soVi(Math.floor(1440 / Number(value))) })];
     case "REALTIME_SYNC_THRESHOLD":

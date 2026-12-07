@@ -791,5 +791,7 @@
   "Lọc giá bán: {{khoang}}": "Price filter: {{khoang}}",
   "Lọc theo giá bán": "Filter by price",
   "Mã hoặc tên": "Code or name",
-  "Sản phẩm, SKU, lô, kệ, chứng từ": "Product, SKU, lot, shelf, document"
+  "Sản phẩm, SKU, lô, kệ, chứng từ": "Product, SKU, lot, shelf, document",
+  "Để trống: dùng mức mặc định trong Cấu hình.": "Leave blank to use the default in Settings."
+
 }

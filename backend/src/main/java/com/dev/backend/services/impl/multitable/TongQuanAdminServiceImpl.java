@@ -24,6 +24,7 @@ import com.dev.backend.dto.response.TongQuanAdminResponse.Viec;
 import com.dev.backend.dto.response.TongQuanAdminResponse.ViecKenh;
 import com.dev.backend.i18n.ThongDiep;
 import com.dev.backend.i18n.LoiThamSoException;
+import com.dev.backend.repository.PhanLoaiTonKho;
 import com.dev.backend.repository.TongQuanAdminRepository;
 import com.dev.backend.repository.TongQuanAdminRepository.KhoDong;
 import com.dev.backend.repository.TongQuanQuanTriRepository;
@@ -63,13 +64,6 @@ import java.util.function.Supplier;
 public class TongQuanAdminServiceImpl implements TongQuanAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(TongQuanAdminServiceImpl.class);
-
-    /** Dùng khi chưa cấu hình DEFAULT_MIN_STOCK_ALERT. */
-    public static final int NGUONG_TON_MAC_DINH = 10;
-    /** Hệ số Dư hàng của Tổng quan theo vai trò và API /admin/dashboard cũ (khả dụng > ngưỡng × hệ số). */
-    public static final int HE_SO_DU_MAC_DINH = 3;
-    /** Số ngày xét hàng dư "chưa bán được" (ghi đè bằng cấu hình SLOW_MOVING_DAYS). */
-    public static final int SO_NGAY_CHAM_BAN_MAC_DINH = 60;
 
     static final int SO_SAN_PHAM_BAN_CHAY = 5;
     static final int SO_DONG_BO_SUNG = 4;
@@ -139,8 +133,8 @@ public class TongQuanAdminServiceImpl implements TongQuanAdminService {
         // Kỳ không hợp lệ (tùy chọn sai) là lỗi của yêu cầu, báo cả trang
         KyXemTongQuan k = KyXemTongQuan.tao(kyXem, tuNgay, denNgay, bayGio, dauDuLieu == null ? null : dauDuLieu.toLocalDate());
 
-        int nguong = cauHinh("DEFAULT_MIN_STOCK_ALERT", NGUONG_TON_MAC_DINH);
-        int soNgayCham = cauHinh("SLOW_MOVING_DAYS", SO_NGAY_CHAM_BAN_MAC_DINH);
+        int nguong = PhanLoaiTonKho.nguongMacDinh(phu("cauHinh " + PhanLoaiTonKho.MA_CAU_HINH_NGUONG,
+                () -> goc.cauHinhSo(PhanLoaiTonKho.MA_CAU_HINH_NGUONG)));
 
         Map<Integer, KhoDong> khoTheoId = new LinkedHashMap<>();
         dsKho.forEach(x -> khoTheoId.put(x.id(), x));
@@ -161,7 +155,7 @@ public class TongQuanAdminServiceImpl implements TongQuanAdminService {
                 : chay(TongQuanAdminResponse.KHOI_PHAN_BO, khoiLoi, () -> tinhPhanBo(k, khoXem, nay, truoc, khoTheoId, ngayMo));
         List<SanPhamBanChay> banChay = chay(TongQuanAdminResponse.KHOI_BAN_CHAY, khoiLoi, () -> tinhBanChay(k, khoId));
         TonKho tonKho = chay(TongQuanAdminResponse.KHOI_TON_KHO, khoiLoi,
-                () -> tinhTonKho(khoXem, khoTheoId, nguong, soNgayCham, bayGio));
+                () -> tinhTonKho(khoXem, khoTheoId, nguong));
         List<Viec> viec = chay(TongQuanAdminResponse.KHOI_VIEC, khoiLoi, () -> tinhViec(khoXem, dsKho, bayGio));
         HoatDong hoatDong = chay(TongQuanAdminResponse.KHOI_HOAT_DONG, khoiLoi, () -> tinhHoatDong(khoId, bayGio));
 
@@ -371,10 +365,9 @@ public class TongQuanAdminServiceImpl implements TongQuanAdminService {
      * TỒN KHO
      * ====================================================================== */
 
-    private TonKho tinhTonKho(KhoDong khoXem, Map<Integer, KhoDong> khoTheoId, int nguong, int soNgayCham,
-                              LocalDateTime bayGio) {
+    private TonKho tinhTonKho(KhoDong khoXem, Map<Integer, KhoDong> khoTheoId, int nguong) {
         Integer khoId = khoXem == null ? null : khoXem.id();
-        TonTongDong t = repo.tonTong(khoId, nguong, soNgayCham, bayGio);
+        TonTongDong t = repo.tonTong(khoId, nguong);
         long giaTriChuyen = khoId == null ? Objects.requireNonNullElse(phu("giaTriDangChuyen", () -> so(repo.giaTriDangChuyen())), 0L) : 0;
         TongQuanQuanTriRepository.DangChuyenDong dc = repo.dangChuyen(khoId);
         long dangVe = so(goc.hangDangVe(khoId));
@@ -403,8 +396,7 @@ public class TongQuanAdminServiceImpl implements TongQuanAdminService {
         long giuKhac = so(t.daDat());
         return new TonKho(so(t.giaTri()) + giaTriChuyen, giaTriChuyen, ton, giuDon, giuChuyen, giuKhac, so(t.coTheBan()),
                 dangVe, so(dc.di()), so(dc.den()), hangLoi == null ? 0 : hangLoi,
-                t.soBienThe(), khoId == null ? khoTheoId.size() : 1, t.het(), t.sap(), t.binhThuong(), t.du(),
-                so(t.giaTriDu()), t.duChamBan(), soNgayCham, nguong, theoKho, canBoSung);
+                t.soBienThe(), khoId == null ? khoTheoId.size() : 1, t.het(), t.sap(), t.conHang(), nguong, theoKho, canBoSung);
     }
 
     static DongBoSung dongBoSung(BoSungDong r, boolean khoXemLaKhoTong) {
@@ -495,11 +487,6 @@ public class TongQuanAdminServiceImpl implements TongQuanAdminService {
     /* ======================================================================
      * TIỆN ÍCH
      * ====================================================================== */
-
-    private int cauHinh(String ma, int macDinh) {
-        Integer v = phu("cauHinh " + ma, () -> goc.cauHinhSo(ma));
-        return v != null && v > 0 ? v : macDinh;
-    }
 
     static long so(BigDecimal v) {
         return v == null ? 0L : v.setScale(0, RoundingMode.HALF_UP).longValue();

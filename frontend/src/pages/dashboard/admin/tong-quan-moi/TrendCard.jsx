@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BarChart3, LineChart as LineChartIcon, Table2, TrendingUp } from "lucide-react";
-import { Area, Bar, CartesianGrid, Cell, ComposedChart, Line, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, Bar, CartesianGrid, Cell, ComposedChart, Line, Rectangle, Tooltip, XAxis, YAxis } from "recharts";
 import KhungBieuDo from "@/components/shared/KhungBieuDo";
 import { cn } from "@/lib/utils";
 import { Card, LE, MoreLink } from "./ui";
@@ -14,6 +14,15 @@ import { t } from "@/i18n";
 const nfTruc = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
 const nf1 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const DO_AM = "#d92d20";
+
+/**
+ * Cột của biểu đồ: giá trị âm (khách trả nhiều hơn số bán) vẽ dưới trục 0, bo góc ở đáy. recharts đưa chiều cao âm cho
+ * cột âm; đổi về chiều cao dương để thẻ SVG không mang kích thước âm.
+ */
+function Cot({ y, height, ...p }) {
+  if (!(height < 0)) return <Rectangle {...p} y={y} height={height} />;
+  return <Rectangle {...p} y={y + height} height={-height} radius={[0, 0, 2, 2]} />;
+}
 
 const KIEU = [
   { value: "duong", ten: t("Biểu đồ đường"), icon: LineChartIcon },
@@ -217,8 +226,8 @@ export default function TrendCard({ data, k, chon, loading, error, onRetry, clas
                     <Line key="diem" type="linear" dataKey="nay" stroke="none" dot={false} activeDot={{ r: 4, fill: "#fff", stroke: MAU2.chinh, strokeWidth: 2 }} isAnimationActive={false} legendType="none" />,
                   ]
                 : [
-                    <Bar key="truoc" dataKey="truoc" fill="#cdd5e0" radius={[2, 2, 0, 0]} maxBarSize={18} isAnimationActive={false} />,
-                    <Bar key="nay" dataKey="nay" fill={MAU2.chinh} radius={[2, 2, 0, 0]} maxBarSize={18} isAnimationActive={false}>
+                    <Bar key="truoc" dataKey="truoc" fill="#cdd5e0" radius={[2, 2, 0, 0]} maxBarSize={18} isAnimationActive={false} shape={<Cot />} />,
+                    <Bar key="nay" dataKey="nay" fill={MAU2.chinh} radius={[2, 2, 0, 0]} maxBarSize={18} isAnimationActive={false} shape={<Cot />}>
                       {rows.map((r) => <Cell key={r.i} fill={r.nay < 0 ? DO_AM : MAU2.chinh} />)}
                     </Bar>,
                   ]}

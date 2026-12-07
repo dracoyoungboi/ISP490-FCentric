@@ -54,6 +54,7 @@ import {
     useCuonToiLoiSauKhiLuu,
     useHoiTruocKhiBo,
     xuLyLoiTenTrung,
+    giaTriMucTon,
 } from "./dungChungForm";
 import {
     SO_BIEN_THE_TOI_DA,
@@ -88,9 +89,11 @@ const addProductSchema = yup.object({
         .required(t("Vui lòng chọn chất liệu"))
         .typeError(t("Vui lòng chọn chất liệu"))
         .positive(t("Vui lòng chọn chất liệu hợp lệ")),
+    // Để trống = dùng ngưỡng mặc định ở Cấu hình (gửi null); 0 = không báo sắp hết
     mucTonToiThieu: yup
         .number()
-        .transform((value) => (isNaN(value) ? 0 : value))
+        .transform((value, goc) => (goc === "" || goc == null || Number.isNaN(value) ? null : value))
+        .nullable()
         .min(0, t("Vui lòng nhập mức tồn từ 0 trở lên"))
         .integer(t("Vui lòng nhập số nguyên")),
     moTa: yup.string(),
@@ -101,7 +104,7 @@ const GIA_TRI_MAC_DINH = {
     danhMucId: "",
     thuongHieuId: null,
     chatLieuId: null,
-    mucTonToiThieu: 0,
+    mucTonToiThieu: "",
     moTa: "",
 };
 
@@ -304,7 +307,7 @@ export default function AddProductModal({ isOpen, onClose, onSuccess }) {
                 maVach: "",
                 tenSanPham: data.tenSanPham.trim(),
                 maSanPham: "",
-                mucTonToiThieu: Number(data.mucTonToiThieu) || 0,
+                mucTonToiThieu: giaTriMucTon(data.mucTonToiThieu),
                 moTa: data.moTa || "",
                 danhMucId: Number(data.danhMucId),
                 thuongHieuId: data.thuongHieuId ? Number(data.thuongHieuId) : null,

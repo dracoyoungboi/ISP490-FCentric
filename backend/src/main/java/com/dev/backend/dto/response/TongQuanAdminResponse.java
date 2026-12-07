@@ -49,8 +49,10 @@ public record TongQuanAdminResponse(
     public record Kho(Integer id, String maKho, String tenKho, boolean laKhoTong, String ngayMo) {}
 
     /**
-     * Tổng của một khoảng. doanhThu = tienHangXuat − tienHangTra − thueGtgt; loiNhuan = doanhThu − giaVonXuat + giaVonTraTot
-     * (giá vốn hàng trả bị lỗi không cộng lại); soDon = donXuat − donTra.
+     * Tổng của một khoảng. doanhThu = tienHangXuat − tienHangTra: tổng cộng của đơn (gồm thuế GTGT, gồm phí giao; đơn sàn
+     * là tiền sàn trả về) trừ khách trả, đơn hoàn. thueGtgt: thuế GTGT đã ghi trên đơn tại quầy, chỉ để xem (đã nằm trong
+     * doanh thu). loiNhuan = doanhThu − giaVonXuat + giaVonTraTot (giá vốn hàng trả bị lỗi không cộng lại); soDon = donXuat
+     * − donTra.
      */
     public record TongSo(long doanhThu, long tienHangXuat, long tienHangTra, long thueGtgt, long giaVonXuat,
                          long giaVonTraTot, long giaVonTraLoi, long loiNhuan, long donXuat, long donTra, long soDon) {}
@@ -93,8 +95,7 @@ public record TongQuanAdminResponse(
      */
     public record TonKho(long giaTri, long giaTriDangChuyen, long tonThucTe, long giuDon, long giuChuyen, long giuKhac,
                          long coTheBan, long dangVe, long dangChuyenDi, long dangChuyenDen, long hangLoiChoTra,
-                         long soMa, long soKho, long het, long sap, long binhThuong, long du, long giaTriDu,
-                         Long duChamBan, int soNgayChamBan, int nguongMacDinh,
+                         long soMa, long soKho, long het, long sap, long conHang, int nguongMacDinh,
                          List<TonKhoKho> theoKho, CanBoSung canBoSung) {}
 
     public record TonKhoKho(Integer khoId, String tenKho, boolean laKhoTong, long giaTri, long coTheBan, long het, long sap) {}

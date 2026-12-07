@@ -1,6 +1,8 @@
 import { Card } from "@/pages/dashboard/admin/tong-quan-moi/ui";
 import { formatCurrency, formatNumber } from "@/utils/formatters";
 import { t } from "@/i18n";
+import { ChuKemNut } from "@/components/shared/NutGiaiThich";
+import { GiaiThichThuOnline, GiaiThichTienThu, KemGiaiThich } from "./GiaiThichDoanhThu";
 
 /** Màu hai cách thu (cùng sắc xanh hệ thống, khác độ đậm để phân biệt được cả khi không thấy màu). */
 const MAU_TIEN_MAT = "#0b4fb3";
@@ -19,7 +21,7 @@ function Dong({ mau, ten, phu, so, am = false }) {
 
 /**
  * Thẻ "Tiền thu trong kỳ" của Báo cáo doanh thu (máy chủ: /admin/dashboard/bao-cao/tien-thu): tiền thu tại quầy (tiền mặt,
- * chuyển khoản QR payOS), tiền hoàn khi nhận trả hàng tại quầy và sàn thu hộ. Tính theo ngày thu tiền nên khác doanh thu
+ * chuyển khoản QR payOS), tiền hoàn khi nhận trả hàng tại quầy và tiền thu qua kênh online (đơn sàn và Shopify đã giao). Tính theo ngày thu tiền nên khác doanh thu
  * (theo ngày giao hàng) là bình thường. Tải riêng: lỗi ở đây không chặn phần doanh thu.
  * anGhiChuKho: trang đã ghi tên cửa hàng của người xem (nhân viên bán hàng một cửa hàng) nên bỏ dòng "Chỉ tính nơi làm việc…".
  */
@@ -36,7 +38,7 @@ export default function KhoiTienThu({ tienThu, loi, loading, onTaiLai, className
       error={Boolean(loi)}
       loading={loading && !tt}
       onRetry={onTaiLai}
-      scope={t("theo ngày thu")}
+      scope={<KemGiaiThich chu={t("theo ngày thu")}><GiaiThichTienThu /></KemGiaiThich>}
       title={t("Tiền thu trong kỳ")}
     >
       {tt ? (
@@ -55,7 +57,12 @@ export default function KhoiTienThu({ tienThu, loi, loading, onTaiLai, className
             <Dong mau={MAU_TIEN_MAT} phu={t("Tại quầy, gồm phần khách trả trước khi quét QR")} so={formatCurrency(tm)} ten={t("Tiền mặt")} />
             <Dong mau={MAU_CHUYEN_KHOAN} phu={t("QR payOS tại quầy")} so={formatCurrency(ck)} ten={t("Chuyển khoản")} />
             <Dong am={Number(tt.hoan) > 0} phu={t("{{soPhieuHoan}} phiếu trả hàng tại quầy", { soPhieuHoan: formatNumber(tt.soPhieuHoan), count: Number(tt.soPhieuHoan) })} so={Number(tt.hoan) > 0 ? `−${formatCurrency(tt.hoan)}` : formatCurrency(0)} ten={t("Hoàn tiền")} />
-            <Dong phu={t("{{soDonSan}} đơn sàn đã giao · đối soát với sàn", { soDonSan: formatNumber(tt.soDonSan), count: Number(tt.soDonSan) })} so={formatCurrency(tt.sanThuHo)} ten={t("Sàn thu hộ")} />
+            {/* Máy chủ gộp cả đơn Shopify vào sanThuHo / soDonSan nên dòng gọi là "Thu qua kênh online" */}
+            <Dong
+              phu={t("{{soDon}} đơn sàn và Shopify đã giao · đối soát với từng kênh", { soDon: formatNumber(tt.soDonSan), count: Number(tt.soDonSan) })}
+              so={formatCurrency(tt.sanThuHo)}
+              ten={<ChuKemNut chu={t("Thu qua kênh online")} nutClassName="-my-1"><GiaiThichThuOnline /></ChuKemNut>}
+            />
           </dl>
           {tt.theoKhoPhuTrach && !anGhiChuKho ? <p className="m-0 text-xs text-bo-muted">{t("Chỉ tính nơi làm việc của bạn.")}</p> : null}
         </div>

@@ -119,8 +119,13 @@ public class BaoCaoSanPhamDTO {
         private BigDecimal duBanNgay;
         /** Số ngày dùng tính bình quân bán một ngày: số ngày của kỳ, hoặc từ ngày hàng về nếu hàng về kho giữa kỳ. */
         private Integer soNgayBan;
-        /** HET_HANG (khả dụng 0), BAN_CHAY_SAP_HET, DU_HANG, KHONG_BAN, BINH_THUONG. */
+        /**
+         * Cùng luật Báo cáo tồn kho, mức tệ nhất của các mã ở các kho trong phạm vi: HET_HANG, SAP_HET, CON_HANG; null khi
+         * không có mã nào để xét (chưa từng nhập về kho trong phạm vi, ngừng kinh doanh).
+         */
         private String tinhTrang;
+        /** Còn hàng mà không bán ở kênh nào trong kỳ (không tính hàng về kho lần đầu trong kỳ): tab Không bán. */
+        private boolean khongBan;
         private LocalDate ngayBanCuoi;
         private LocalDate ngayNhapDau;
         /** Số lượng bán từng ngày của kỳ (đủ soNgay phần tử); rỗng khi không bán. */
@@ -159,5 +164,7 @@ public class BaoCaoSanPhamDTO {
         private BigDecimal dangVe;
         /** Như SanPham.duBanNgay nhưng của riêng mã này (số bán mọi kênh, cùng soNgayBan của sản phẩm). */
         private BigDecimal duBanNgay;
+        /** Như SanPham.tinhTrang nhưng của riêng mã này (các kho trong phạm vi). */
+        private String tinhTrang;
     }
 }

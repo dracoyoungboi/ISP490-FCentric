@@ -77,7 +77,7 @@ public record TongQuanVaiTroResponse(
     /** Đơn bán của kho còn phải xử lý (chờ nhặt, chờ đóng gói, chờ xuất, đã xuất một phần); choLau: đặt quá N giờ. */
     public record DonChoXuat(long tong, long choLau) {}
 
-    public record TonKho(long khaDung, long giaTri, long soDong, long het, long thieu, long binhThuong, long du) {}
+    public record TonKho(long khaDung, long giaTri, long soDong, long het, long thieu, long conHang) {}
 
     public record NghiepVu(NhanHang nhanHang, NhatHang nhatHang, DongGoi dongGoi, XuatKho xuatKho,
                            ChuyenKho chuyenKho, long kiemKeDangMo) {}
@@ -196,7 +196,11 @@ public record TongQuanVaiTroResponse(
 
     public record BanHang(ChiSoBan chiSo, TheoGio theoGio, List<DonCuaToi> don, List<BanChayDong> banChay) {}
 
-    public record ChiSoBan(SoHomNay doanhThu, DonHomNay donHomNay, TrungBinhDon trungBinhDon,
+    /**
+     * doanhThu: gồm thuế GTGT và phí giao, đã trừ hàng khách trả và đơn hoàn trong ngày (cùng luật Báo cáo doanh thu);
+     * daTruHangTra: tiền hàng trả và đơn hoàn đã trừ hôm nay (0 = không có).
+     */
+    public record ChiSoBan(SoHomNay doanhThu, long daTruHangTra, DonHomNay donHomNay, TrungBinhDon trungBinhDon,
                            DonCuaToiTom donCuaToi) {}
 
     /** Đơn mới hôm nay của kho (trừ nháp, đã hủy); taiQuay: đơn tạo từ quầy POS. */

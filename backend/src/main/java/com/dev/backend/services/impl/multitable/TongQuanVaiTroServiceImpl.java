@@ -33,10 +33,11 @@ import com.dev.backend.dto.response.TongQuanVaiTroResponse.TraTonSanPham;
 import com.dev.backend.dto.response.TongQuanVaiTroResponse.TrungBinhDon;
 import com.dev.backend.dto.response.TongQuanVaiTroResponse.Viec;
 import com.dev.backend.dto.response.TongQuanVaiTroResponse.ViecChung;
+import com.dev.backend.dto.response.TongQuanAdminResponse.TongSo;
 import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.exception.customize.CommonException;
+import com.dev.backend.repository.PhanLoaiTonKho;
 import com.dev.backend.repository.TongQuanAdminRepository;
-import com.dev.backend.repository.TongQuanAdminRepository.DoanhThuGio;
 import com.dev.backend.repository.TongQuanAdminRepository.DoanhThuNgay;
 import com.dev.backend.repository.TongQuanAdminRepository.HangCanBoSungDong;
 import com.dev.backend.repository.TongQuanAdminRepository.HomNayDong;
@@ -45,6 +46,8 @@ import com.dev.backend.repository.TongQuanAdminRepository.NhapXuatNgay;
 import com.dev.backend.repository.TongQuanAdminRepository.SanPhamBanChayDong;
 import com.dev.backend.repository.TongQuanAdminRepository.SoDonNgay;
 import com.dev.backend.repository.TongQuanAdminRepository.TonKhoTongHopDong;
+import com.dev.backend.repository.TongQuanQuanTriRepository;
+import com.dev.backend.repository.TongQuanQuanTriRepository.DiemChuoi;
 import com.dev.backend.repository.TongQuanVaiTroRepository;
 import com.dev.backend.repository.TongQuanVaiTroRepository.BienTheTim;
 import com.dev.backend.repository.TongQuanVaiTroRepository.GiaoHanNcc;
@@ -100,8 +103,6 @@ import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_BAN_HA
 import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_MUA_HANG;
 import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_NHAN_VIEN_KHO;
 import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_QUAN_LY_KHO;
-import static com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl.HE_SO_DU_MAC_DINH;
-import static com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl.NGUONG_TON_MAC_DINH;
 import static com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl.so;
 import com.dev.backend.i18n.ThongDiep;
 
@@ -144,16 +145,18 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
     private record BanDaTinh(long luc, TongQuanVaiTroResponse duLieu) {}
 
     private final TongQuanAdminRepository admin;
+    private final TongQuanQuanTriRepository quanTri;
     private final TongQuanVaiTroRepository repo;
     private final KhaDungChuyenKhoService khaDungChuyenKhoService;
     private final BanDuocTaiQuayService banDuocTaiQuayService;
     private final JwtService jwtService;
     private final Map<String, BanDaTinh> banDaTinh = new ConcurrentHashMap<>();
 
-    public TongQuanVaiTroServiceImpl(TongQuanAdminRepository admin, TongQuanVaiTroRepository repo,
-                                     KhaDungChuyenKhoService khaDungChuyenKhoService,
+    public TongQuanVaiTroServiceImpl(TongQuanAdminRepository admin, TongQuanQuanTriRepository quanTri,
+                                     TongQuanVaiTroRepository repo, KhaDungChuyenKhoService khaDungChuyenKhoService,
                                      BanDuocTaiQuayService banDuocTaiQuayService, JwtService jwtService) {
         this.admin = admin;
+        this.quanTri = quanTri;
         this.repo = repo;
         this.khaDungChuyenKhoService = khaDungChuyenKhoService;
         this.banDuocTaiQuayService = banDuocTaiQuayService;
@@ -241,8 +244,7 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
         final CauHinh cauHinh = new CauHinh(
                 cauHinh(CH_GIO_CHO_LAU, GIO_CHO_LAU_MAC_DINH),
                 cauHinh(CH_NGAY_CHO_BAO_GIA, NGAY_CHO_BAO_GIA_MAC_DINH));
-        final int nguong = cauHinh("DEFAULT_MIN_STOCK_ALERT", NGUONG_TON_MAC_DINH);
-        final int heSoDu = cauHinh("SURPLUS_STOCK_RATIO", HE_SO_DU_MAC_DINH);
+        final int nguong = nguongMacDinh();
         final LocalDateTime mocChoLau = bayGio.minusHours(cauHinh.gioChoLau());
 
         LocalDateTime ngay(int lech) {
@@ -304,9 +306,9 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
             return new ChiSoKho(nhap, xuat, null, repo.donChoXuat(k, bc.mocChoLau));
         });
 
-        TonKhoTongHopDong tongHop = bc.chay(KHOI_TON_KHO, () -> admin.tonKhoTongHop(k, bc.nguong, bc.heSoDu));
+        TonKhoTongHopDong tongHop = bc.chay(KHOI_TON_KHO, () -> admin.tonKhoTongHop(k, bc.nguong));
         TonKho tonKho = tongHop == null ? null : new TonKho(so(tongHop.khaDung()), so(tongHop.giaTri()),
-                tongHop.soDong(), tongHop.hetHang(), tongHop.thieuHang(), tongHop.binhThuong(), tongHop.duHang());
+                tongHop.soDong(), tongHop.hetHang(), tongHop.thieuHang(), tongHop.conHang());
 
         var nghiepVu = bc.chay(KHOI_NGHIEP_VU, () -> repo.nghiepVu(k, bc.dauNgay, bc.mocChoLau));
         List<Viec> viec = bc.chay(KHOI_VIEC, () -> danhSachViec(repo.viecQuanLyKho(k, nguoiDungId), bc.mocChoLau));
@@ -493,8 +495,14 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
         ChiSoBan chiSo = bc.chay(KHOI_CHI_SO, () -> {
             HomNayDong h = admin.homNay(bc.bayGio, k);
             List<DoanhThuNgay> muoiBonNgay = admin.doanhThuTheoNgay(bc.ngay(-13), bc.ngay(1), k);
-            List<Diem> dt7 = bayNgayDoanhThu(bc, muoiBonNgay, so(h.doanhThu()));
-            SoHomNay doanhThu = new SoHomNay(so(h.doanhThu()), so(h.doanhThuCungGioTuanTruoc()), dt7, h.soDonGiao());
+            // Doanh thu cùng luật Báo cáo doanh thu và Tổng quan quản trị: gồm thuế, phí giao, trừ hàng khách trả và đơn
+            // hoàn ở ngày trả / ngày hoàn. Trung bình mỗi đơn vẫn lấy tiền bán (không trừ hàng trả) nên không ra số âm.
+            TongSo nay = TongQuanAdminServiceImpl.tong(quanTri.tongTheoNhom(k, bc.dauNgay, bc.bayGio.plusSeconds(1)));
+            TongSo truoc = TongQuanAdminServiceImpl.tong(
+                    quanTri.tongTheoNhom(k, bc.ngay(-7), bc.bayGio.minusDays(7).plusSeconds(1)));
+            List<Diem> dt7 = bayNgayDoanhThu(bc, quanTri.chuoi(k, bc.ngay(-6), bc.ngay(1),
+                    TongQuanQuanTriRepository.DINH_DANG_NGAY_SQL), nay.doanhThu());
+            SoHomNay doanhThu = new SoHomNay(nay.doanhThu(), truoc.doanhThu(), dt7, h.soDonGiao());
 
             Map<LocalDate, SoDonNgay> donNgay = new HashMap<>();
             admin.soDonMoiTheoNgay(bc.ngay(-6), bc.ngay(1), k).forEach(r -> donNgay.put(r.ngay(), r));
@@ -506,19 +514,22 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
             DonHomNay donHomNay = new DonHomNay(h.soDonMoi(), repo.demDonTaiQuay(k, bc.dauNgay, bc.bayGio),
                     h.soDonMoiCungGioTuanTruoc(), don7);
 
-            return new ChiSoBan(doanhThu, donHomNay, trungBinhDon(bc, muoiBonNgay, h),
+            return new ChiSoBan(doanhThu, nay.tienHangTra(), donHomNay, trungBinhDon(bc, muoiBonNgay, h),
                     repo.donCuaToiTom(nguoiDungId, bc.mocChoLau));
         });
 
         TheoGio theoGio = bc.chay(KHOI_THEO_GIO, () -> {
             int gio = bc.bayGio.getHour();
             long[] nay = new long[gio + 1];
-            for (DoanhThuGio r : admin.doanhThuTheoGio(bc.dauNgay, bc.bayGio, k)) {
-                if (r.gio() >= 0 && r.gio() <= gio) nay[r.gio()] += so(r.doanhThu());
+            for (DiemChuoi r : quanTri.chuoi(k, bc.dauNgay, bc.bayGio.plusSeconds(1),
+                    TongQuanQuanTriRepository.DINH_DANG_GIO_SQL)) {
+                int g = gioCua(r.moc());
+                if (g >= 0 && g <= gio) nay[g] += so(r.doanhThu());
             }
             long[] truoc = new long[24];
-            for (DoanhThuGio r : admin.doanhThuTheoGio(bc.ngay(-7), bc.ngay(-6).minusSeconds(1), k)) {
-                if (r.gio() >= 0 && r.gio() < 24) truoc[r.gio()] += so(r.doanhThu());
+            for (DiemChuoi r : quanTri.chuoi(k, bc.ngay(-7), bc.ngay(-6), TongQuanQuanTriRepository.DINH_DANG_GIO_SQL)) {
+                int g = gioCua(r.moc());
+                if (g >= 0 && g < 24) truoc[g] += so(r.doanhThu());
             }
             return new TheoGio(gio, danhSach(nay), danhSach(truoc));
         });
@@ -642,6 +653,16 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
      * TIỆN ÍCH
      * ====================================================================== */
 
+    /** Tồn tối thiểu cho mã chưa đặt mức: cấu hình DEFAULT_MIN_STOCK_ALERT (nhận cả 0), như mọi màn tồn kho. */
+    private int nguongMacDinh() {
+        try {
+            return PhanLoaiTonKho.nguongMacDinh(admin.cauHinhSo(PhanLoaiTonKho.MA_CAU_HINH_NGUONG));
+        } catch (RuntimeException e) {
+            log.warn("Tổng quan theo vai trò: không đọc được ngưỡng tồn mặc định, dùng {}", PhanLoaiTonKho.NGUONG_MAC_DINH, e);
+            return PhanLoaiTonKho.NGUONG_MAC_DINH;
+        }
+    }
+
     private int cauHinh(String ma, int macDinh) {
         try {
             Integer v = admin.cauHinhSo(ma);
@@ -658,17 +679,27 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
         return m;
     }
 
-    /** 7 ngày doanh thu đến hôm nay; điểm hôm nay lấy đúng số của thẻ. */
-    private static List<Diem> bayNgayDoanhThu(BoiCanh bc, List<DoanhThuNgay> ds, long homNay) {
-        Map<LocalDate, DoanhThuNgay> m = new HashMap<>();
-        ds.forEach(r -> m.put(r.ngay(), r));
+    /** Doanh thu 7 ngày gần nhất từ chuỗi theo ngày (mốc yyyy-MM-dd); hôm nay lấy số đã tính đến bây giờ. */
+    private static List<Diem> bayNgayDoanhThu(BoiCanh bc, List<DiemChuoi> ds, long homNay) {
+        Map<String, DiemChuoi> m = new HashMap<>();
+        ds.forEach(r -> m.put(r.moc(), r));
         List<Diem> kq = new ArrayList<>();
         for (int i = 6; i >= 0; i--) {
             LocalDate d = bc.homNay.minusDays(i);
-            DoanhThuNgay r = m.get(d);
+            DiemChuoi r = m.get(d.toString());
             kq.add(new Diem(d.toString(), i == 0 ? homNay : r == null ? 0 : so(r.doanhThu())));
         }
         return kq;
+    }
+
+    /** Giờ của mốc chuỗi theo giờ ("yyyy-MM-dd HH"); mốc lạ trả −1. */
+    static int gioCua(String moc) {
+        if (moc == null || moc.length() < 13) return -1;
+        try {
+            return Integer.parseInt(moc.substring(11, 13));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     private static long cuoi(List<Diem> ds) {

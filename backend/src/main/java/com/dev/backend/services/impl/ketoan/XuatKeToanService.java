@@ -449,6 +449,7 @@ public class XuatKeToanService {
         BigDecimal baoCao = TachThue.dong(nguon.doanhThuBaoCao(tu, den));
         BigDecimal loTruoc = TachThue.dong(nguon.doanhThuDaGiao(ch.getNgayMoc(), denNgay));
         BigDecimal trongLo = doanhThuThuan(kq.chungTu());
+        BigDecimal thueTrongLo = thueThuan(kq.chungTu());
         BigDecimal biChan = BigDecimal.ZERO;
         for (DungChungTuAmis.VanDe v : kq.chan()) {
             if (v.idNguon() == null) continue;
@@ -463,6 +464,8 @@ public class XuatKeToanService {
         }
         XemTruocXuatKeToanDto.DoiChieu doiChieu = XemTruocXuatKeToanDto.DoiChieu.builder()
                 .doanhThuBaoCao(baoCao)
+                .thueTrongLo(thueTrongLo)
+                .doanhThuChuaThueTrongLo(trongLo.subtract(thueTrongLo))
                 .doanhThuLoTruoc(loTruoc)
                 .doanhThuTrongLo(trongLo)
                 .doanhThuBiChan(biChan)
@@ -1002,14 +1005,20 @@ public class XuatKeToanService {
         return ds;
     }
 
+    private static String so(BigDecimal v) {
+        return v == null ? "0" : v.toPlainString();
+    }
+
     private static List<String[]> dongDoiChieu(XemTruocXuatKeToanDto.DoiChieu d) {
         if (d == null) return List.of();
         return List.of(
-                new String[]{"Doanh thu theo Báo cáo doanh thu (đơn đã xuất đủ / hoàn thành, trừ tiền hoàn tại quầy)", d.getDoanhThuBaoCao().toPlainString()},
+                new String[]{"Doanh thu theo Báo cáo doanh thu, gồm thuế GTGT và phí giao (đơn đã xuất đủ / hoàn thành, trừ tiền hoàn tại quầy)", d.getDoanhThuBaoCao().toPlainString()},
                 new String[]{"Đã giao kế toán ở các lô trước", d.getDoanhThuLoTruoc().toPlainString()},
                 new String[]{"Trong lô này", d.getDoanhThuTrongLo().toPlainString()},
                 new String[]{"Bị chặn, để lại lô sau", d.getDoanhThuBiChan().toPlainString()},
-                new String[]{"Chênh lệch (đơn hoàn trả hoặc phiếu trả tại quầy kế toán lập tay)", d.getChenhLech().toPlainString()});
+                new String[]{"Chênh lệch (đơn hoàn trả hoặc phiếu trả tại quầy kế toán lập tay)", d.getChenhLech().toPlainString()},
+                new String[]{"Thuế GTGT trong lô (bán trừ hàng bán trả lại)", so(d.getThueTrongLo())},
+                new String[]{"Doanh thu chưa thuế trong lô (ghi vào tài khoản doanh thu trên AMIS)", so(d.getDoanhThuChuaThueTrongLo())});
     }
 
     record TongBan(BigDecimal truocThue, BigDecimal thue, BigDecimal tongCong) {
@@ -1023,6 +1032,19 @@ public class XuatKeToanService {
                 kq = kq.add(c.tongTien());
             } else if (NHOM_TRA_LAI.equals(nhomHienThi(c.loai()))) {
                 kq = kq.subtract(c.tongTien());
+            }
+        }
+        return kq;
+    }
+
+    /** Thuế GTGT trong lô: thuế của chứng từ bán trừ thuế của chứng từ hàng bán trả lại (cùng phạm vi doanhThuThuan). */
+    static BigDecimal thueThuan(List<DungChungTuAmis.ChungTu> ds) {
+        BigDecimal kq = BigDecimal.ZERO;
+        for (DungChungTuAmis.ChungTu c : ds) {
+            if (ChungTuXuatKeToan.LOAI_BAN_HANG.equals(c.loai())) {
+                kq = kq.add(c.thue());
+            } else if (NHOM_TRA_LAI.equals(nhomHienThi(c.loai()))) {
+                kq = kq.subtract(c.thue());
             }
         }
         return kq;

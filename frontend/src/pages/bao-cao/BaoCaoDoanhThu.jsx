@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { BarChart3, LineChart as LineChartIcon, RefreshCcw, TrendingUp } from "lucide-react";
-import { Area, Bar, CartesianGrid, ComposedChart, Line, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, Bar, CartesianGrid, ComposedChart, Line, Rectangle, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import PageContainer from "@/components/backoffice/PageContainer";
 import PageHeader from "@/components/backoffice/PageHeader";
 import ErrorState from "@/components/shared/ErrorState";
@@ -18,6 +18,7 @@ import useCoQuyenXuatBaoCao from "@/hooks/useCoQuyenXuatBaoCao";
 import { cn } from "@/lib/utils";
 import { formatAxisMoney, formatCurrency, formatCurrencyCompact, formatNumber, formatPercent } from "@/utils/formatters";
 import { KhoangTuyChon, Menu, Muc } from "./BoLocKy";
+import { GiaiThichBang, GiaiThichBieuDo, GiaiThichChiSo, KemGiaiThich } from "./GiaiThichDoanhThu";
 import KhoiTienThu from "./KhoiTienThu";
 import { TheTheoKenh, TheTheoNhanVien } from "./TheKenhNhanVien";
 import {
@@ -63,6 +64,25 @@ function SoVoi({ tyLe, sau = t("so với cùng kỳ") }) {
   );
 }
 
+/**
+ * Dòng nhỏ dưới số Doanh thu: "Gồm thuế GTGT", có số cùng kỳ thì thêm "· ▲ 12,8%" (chữ "so với cùng kỳ" ở title và cho
+ * trình đọc màn hình, để dòng vừa ô hẹp).
+ */
+function GomThue({ tyLe }) {
+  return (
+    <span className="whitespace-nowrap max-md:whitespace-normal" title={tyLe == null ? undefined : t("so với cùng kỳ")}>
+      <span className="text-bo-muted">{t("Gồm thuế GTGT")}</span>
+      {tyLe == null ? null : (
+        <>
+          <span className="text-bo-muted">{" · "}</span>
+          <SoVoi sau="" tyLe={tyLe} />
+          <span className="sr-only"> {t("so với cùng kỳ")}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 function BienLai({ a, b }) {
   const nay = bienLai(a?.loiNhuan, a?.doanhThu);
   const truoc = bienLai(b?.loiNhuan, b?.doanhThu);
@@ -98,13 +118,14 @@ function DauTrang({ boLoc, setBoLoc, dsKho, data, loading, gio, onTaiLai, chiSo,
   const a = data?.kyNay;
   const b = data?.cungKy;
   const toi = cuaToi(data);
+  const phuDoanhThu = <GomThue tyLe={tyLeTang(a?.doanhThu, b?.doanhThu)} />;
   const o = coGiaVon ? [
-    { ...CHI_SO[0], gt: a?.doanhThu, phu: <SoVoi tyLe={tyLeTang(a?.doanhThu, b?.doanhThu)} /> },
+    { ...CHI_SO[0], gt: a?.doanhThu, phu: phuDoanhThu },
     { ...CHI_SO[1], gt: a?.loiNhuan, phu: <BienLai a={a} b={b} /> },
     { ...CHI_SO[2], gt: a?.giaVon, phu: <span className="text-bo-muted">{a && Number(a.doanhThu) ? t("{{tyLe}} doanh thu", { tyLe: formatPercent(Number(a.giaVon) / Number(a.doanhThu)) }) : "—"}</span> },
     { ...CHI_SO[3], gt: a?.soDon, phu: <span className="text-bo-muted">{a && Number(a.soDon) > 0 ? t("TB {{tb}} / đơn", { tb: formatCurrency(Number(a.doanhThu) / Number(a.soDon)) }) : "—"}</span> },
   ] : [
-    { ...CHI_SO[0], gt: a?.doanhThu, phu: <SoVoi tyLe={tyLeTang(a?.doanhThu, b?.doanhThu)} /> },
+    { ...CHI_SO[0], gt: a?.doanhThu, phu: phuDoanhThu },
     { ...CHI_SO[3], gt: a?.soDon, phu: <span className="text-bo-muted">{a && Number(a.soDon) > 0 ? t("TB {{tb}} / đơn", { tb: formatCurrency(Number(a.doanhThu) / Number(a.soDon)) }) : "—"}</span> },
     {
       ma: "cuaToi", ten: t("Đơn của bạn"), tien: false, chiXem: true, gt: toi.soDon,
@@ -173,7 +194,10 @@ function DauTrang({ boLoc, setBoLoc, dsKho, data, loading, gio, onTaiLai, chiSo,
             );
             const noiDung = (
               <>
-                <span className={cn("truncate text-sm", on ? "font-medium text-bo-foreground" : "text-bo-muted")}>{c.ten}</span>
+                <span className="-my-1 flex min-w-0 items-center gap-0.5">
+                  <span className={cn("truncate text-sm", on ? "font-medium text-bo-foreground" : "text-bo-muted")}>{c.ten}</span>
+                  <GiaiThichChiSo coGiaVon={coGiaVon} ma={c.ma} />
+                </span>
                 {loading && !data ? (
                   <span className="flex flex-col gap-1.5 py-1" aria-hidden="true">
                     <Skeleton className="h-6 w-3/4 bg-slate-100" />
@@ -189,18 +213,25 @@ function DauTrang({ boLoc, setBoLoc, dsKho, data, loading, gio, onTaiLai, chiSo,
                 )}
               </>
             );
+            // Ô chỉ số là div role="tab" (không phải <button>) vì bên trong có nút chữ "i" — nút lồng trong nút không hợp lệ
             return (
-              <button
+              <div
                 key={c.ma}
-                type="button"
                 role="tab"
+                tabIndex={0}
                 aria-selected={on}
                 aria-controls="bc-bieu-do"
                 onClick={() => setChiSo(c.ma)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setChiSo(c.ma);
+                  }
+                }}
                 className={cn(FOCUS, lop, "cursor-pointer", !on && "hover:bg-bo-surface-subtle")}
               >
                 {noiDung}
-              </button>
+              </div>
             );
           })}
           </div>
@@ -262,6 +293,16 @@ function TipBieuDo({ active, payload, fmt, coTruoc }) {
   );
 }
 
+/**
+ * Cột của biểu đồ cột: Recharts đưa cột âm với height < 0 (vẽ từ đỉnh số âm ngược lên mốc 0), thuộc tính height âm thì
+ * trình duyệt báo lỗi. Đổi về y ở mốc 0 và height dương; bo hai góc ở đầu xa mốc 0 (cột dương bo trên, cột âm bo dưới).
+ */
+function CotBieuDo({ x, y, width, height, fill }) {
+  if (!height || !width) return null;
+  const am = height < 0;
+  return <Rectangle fill={fill} height={Math.abs(height)} radius={am ? [0, 0, 3, 3] : [3, 3, 0, 0]} width={width} x={x} y={am ? y + height : y} />;
+}
+
 const KIEU = [
   { value: "cot", ten: t("Biểu đồ cột"), icon: BarChart3 },
   { value: "duong", ten: t("Biểu đồ đường"), icon: LineChartIcon },
@@ -284,6 +325,10 @@ function TheBieuDo({ data, chiSo, loading, loi, onTaiLai, className }) {
     viTri.push(cuoi);
   }
   const nhanX = viTri.map((i) => rows[i].nhan);
+  // Kỳ có hàng trả, hàng hoàn nhiều hơn hàng bán thì số âm: trục dọc tự mở xuống dưới 0 (miền mặc định [0, auto] lấy
+  // min(0, số nhỏ nhất)), cột âm vẽ từ mốc 0 xuống, vùng của biểu đồ đường tô về mốc 0. Kẻ thêm vạch 0 đậm hơn lưới
+  // để thấy rõ phần âm; nhãn trục có dấu trừ nên trục rộng thêm.
+  const coAm = rows.some((r) => Number(r.nay) < 0 || Number(r.truoc) < 0);
   return (
     <Card
       bodyClassName={cn(LE, "pb-4 pt-3.5")}
@@ -306,7 +351,7 @@ function TheBieuDo({ data, chiSo, loading, loi, onTaiLai, className }) {
           })}
         </div>
       )}
-      scope={cs.tien ? t("đồng") : t("đơn")}
+      scope={<KemGiaiThich chu={cs.tien ? t("đồng, gồm thuế GTGT") : t("đơn")}><GiaiThichBieuDo coTruoc={coTruoc} moiKy={moiKy} /></KemGiaiThich>}
       title={t("{{ten}} theo {{moiKy}}", { ten: cs.ten, moiKy })}
     >
       {trong ? (
@@ -334,12 +379,13 @@ function TheBieuDo({ data, chiSo, loading, loi, onTaiLai, className }) {
               <ComposedChart accessibilityLayer barCategoryGap="30%" data={rows} margin={{ top: 8, right: 18, bottom: 0, left: 0 }}>
                 <CartesianGrid stroke={MAU2.luoi} vertical={false} />
                 <XAxis axisLine={{ stroke: MAU2.truc }} dataKey="nhan" interval={0} tick={{ fill: MAU2.chu, fontSize: 12 }} tickLine={false} tickMargin={8} ticks={nhanX} />
-                <YAxis axisLine={false} tick={{ fill: MAU2.chu, fontSize: 12 }} tickFormatter={cs.tien ? formatAxisMoney : (v) => formatNumber(v)} tickLine={false} width={44} />
+                <YAxis axisLine={false} tick={{ fill: MAU2.chu, fontSize: 12 }} tickFormatter={cs.tien ? formatAxisMoney : (v) => formatNumber(v)} tickLine={false} width={coAm ? 52 : 44} />
+                {coAm ? <ReferenceLine ifOverflow="extendDomain" stroke={MAU2.truc} y={0} /> : null}
                 <Tooltip content={<TipBieuDo coTruoc={coTruoc} fmt={fmt} />} cursor={kieu === "cot" ? { fill: "rgba(22, 119, 255, 0.06)" } : { stroke: MAU2.truc, strokeWidth: 1 }} isAnimationActive={false} wrapperStyle={{ outline: "none", zIndex: 10 }} />
                 {kieu === "duong" ? (
                   <Area activeDot={false} dataKey="nay" fill={MAU2.nenVung} fillOpacity={1} isAnimationActive={false} stroke="none" type="linear" />
                 ) : (
-                  <Bar dataKey="nay" fill={MAU2.chinh} isAnimationActive={false} maxBarSize={28} radius={[3, 3, 0, 0]} />
+                  <Bar dataKey="nay" fill={MAU2.chinh} isAnimationActive={false} maxBarSize={28} shape={CotBieuDo} />
                 )}
                 {coTruoc ? (
                   <Line activeDot={{ r: 5, fill: MAU2.kyTruoc, stroke: "#fff", strokeWidth: 2 }} dataKey="truoc" dot={false} isAnimationActive={false} stroke={MAU2.kyTruoc} strokeDasharray="5 4" strokeWidth={2} type="linear" />
@@ -380,7 +426,12 @@ function BangChiTiet({ data, tienThu, loading, loi, onTaiLai, coGiaVon }) {
       error={Boolean(loi)}
       loading={loading && !data}
       onRetry={onTaiLai}
-      right={<span className="hidden text-xs text-bo-muted @min-[720px]:inline">{t("Doanh thu theo ngày giao hàng, chưa gồm thuế GTGT và phí vận chuyển · tiền thu theo ngày thu")}</span>}
+      right={(
+        <>
+          <span className="hidden text-xs text-bo-muted @min-[720px]:inline">{t("Doanh thu gồm thuế GTGT và phí giao, theo ngày giao hàng · tiền thu theo ngày thu")}</span>
+          <GiaiThichBang coGiaVon={coGiaVon} coThu={coThu} />
+        </>
+      )}
       scope={data ? t("{{count}} {{donVi}} có số liệu", { count: rows.length, donVi: tenKy.toLowerCase() }) : null}
       title={t("Chi tiết theo {{donVi}}", { donVi: tenKy.toLowerCase() })}
     >

@@ -11,8 +11,7 @@ import { t, tDuLieu } from "@/i18n";
 const MUC = [
   { key: "het", ten: t("Hết hàng"), tab: "het-hang", mau: MAU2.tinhTrang.hetHang },
   { key: "sap", ten: t("Sắp hết hàng"), tab: "thieu-hang", mau: MAU2.tinhTrang.thieuHang },
-  { key: "binhThuong", ten: t("Bình thường"), tab: "binh-thuong", mau: MAU2.tinhTrang.binhThuong },
-  { key: "du", ten: t("Dư hàng"), tab: "du-hang", mau: MAU2.tinhTrang.duHang },
+  { key: "conHang", ten: t("Còn hàng"), tab: "con-hang", mau: MAU2.tinhTrang.conHang },
 ];
 
 /* Bảng bốn cột (Theo kho / Sắp hết cần bổ sung): tên | 3 cột số. Thẻ hẹp (≤ 440px) bỏ cột thứ hai để tên đủ chỗ. */
@@ -21,7 +20,7 @@ const AN_HEP = "@max-[440px]:hidden";
 
 /**
  * Tồn kho hiện tại (đặc tả bản 2, mục 6), không đổi theo kỳ: 4 con số (giá trị, có thể bán, đang về, đang chuyển), tình trạng
- * tồn (bấm từng mức mở Báo cáo tồn kho đúng tab), hàng dư, rồi bảng Theo kho (tất cả kho, bấm dòng để lọc theo kho đó) hoặc
+ * tồn (bấm từng mức mở Báo cáo tồn kho đúng tab), rồi bảng Theo kho (tất cả kho, bấm dòng để lọc theo kho đó) hoặc
  * Sắp hết, cần bổ sung (một kho; bấm dòng mở sẵn phiếu chuyển từ Kho tổng hoặc yêu cầu nhập).
  */
 export default function StockFlow({ data, khoId, setKhoId, dsKho, loading, error, onRetry, className }) {
@@ -133,19 +132,18 @@ function BonSo({ tk, tatCa }) {
 }
 
 function TinhTrang({ tk, kho, tatCa, khoXem }) {
-  const dem = { het: tk.het, sap: tk.sap, binhThuong: tk.binhThuong, du: tk.du };
+  const dem = { het: tk.het, sap: tk.sap, conHang: tk.conHang };
   const soMaChu = tatCa ? t("{{soMa}} mã × {{soKho}} kho", { soMa: formatSo(tk.soMa), soKho: tk.soKho, count: Number(tk.soMa) }) : t("{{soMa}} mã tại kho này", { soMa: formatSo(tk.soMa), count: Number(tk.soMa) });
   return (
     <div className={cn(LE, "border-b border-[#eef1f5] py-3.5")}>
       <div className="mb-2 flex items-center justify-between gap-3 text-[13px]">
         <GiaiThich
           tieuDe={t("Tình trạng tồn")}
-          moTa={t("Mỗi mã hàng ở mỗi kho tính một dòng. Tồn tối thiểu lấy theo thứ tự: mức đặt riêng cho mã ở kho đó, mức đặt cho sản phẩm, rồi mức mặc định ({{nguong}} cái). Dư hàng khi số có thể bán vượt 1,5 lần tồn tối thiểu, như Báo cáo tồn kho.", { nguong: formatSo(tk.nguongMacDinh) })}
+          moTa={t("Mỗi mã hàng ở mỗi kho tính một dòng, như Báo cáo tồn kho. Tồn tối thiểu là mức đặt ở sản phẩm; sản phẩm để trống thì dùng mức mặc định ({{nguong}} cái).", { nguong: formatSo(tk.nguongMacDinh) })}
           dong={[
             [t("Hết hàng: có thể bán = 0"), formatSo(tk.het)],
             [t("Sắp hết: còn ≤ tồn tối thiểu"), formatSo(tk.sap)],
-            [t("Bình thường"), formatSo(tk.binhThuong)],
-            [t("Dư hàng: vượt 1,5 lần tồn tối thiểu"), formatSo(tk.du)],
+            [t("Còn hàng: trên tồn tối thiểu"), formatSo(tk.conHang)],
           ]}
           ghiChu={t("Bấm từng mức để mở Báo cáo tồn kho đúng tab.")}
           className="font-medium text-bo-foreground"
@@ -172,10 +170,6 @@ function TinhTrang({ tk, kho, tatCa, khoXem }) {
           </li>
         ))}
       </ul>
-      <p className="mt-2 text-[13px] text-bo-muted">
-        {t("Hàng dư giữ")} <b className="font-semibold text-bo-foreground">{formatTienNgan(tk.giaTriDu)}</b>
-        {tk.duChamBan ? t(" · {{so}} mã {{soNgay}} ngày chưa bán được.", { so: formatSo(tk.duChamBan), soNgay: tk.soNgayChamBan }) : "."}
-      </p>
     </div>
   );
 }
@@ -234,7 +228,7 @@ function CanBoSung({ tk, khoXem, khoTongId, kho }) {
         <span>{t("Sắp hết, cần bổ sung")}</span>
         <span className={cn("text-right", AN_HEP)}>{t("Có thể bán")}</span>
         <span className="text-right">
-          <GiaiThich align="end" tieuDe={t("Tồn tối thiểu")} moTa={t("Số cái ít nhất nên có sẵn ở kho này. Còn bằng hoặc ít hơn mức này là Sắp hết. Lấy theo thứ tự: mức đặt riêng cho mã ở kho này, mức đặt cho sản phẩm, rồi mức mặc định ({{nguong}} cái).", { nguong: formatSo(tk.nguongMacDinh) })}>
+          <GiaiThich align="end" tieuDe={t("Tồn tối thiểu")} moTa={t("Số cái ít nhất nên có sẵn ở kho này. Còn bằng hoặc ít hơn mức này là Sắp hết. Là mức đặt ở sản phẩm; sản phẩm để trống thì dùng mức mặc định ({{nguong}} cái).", { nguong: formatSo(tk.nguongMacDinh) })}>
             {t("Tồn tối thiểu")}
           </GiaiThich>
         </span>

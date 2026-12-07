@@ -30,3 +30,17 @@ Claude outputs/
 # UI Prototypes
 prototype/
 
+# Tệp test chỉ nằm trên máy người viết, không đưa lên git (từ 07/12/2026). Test cũ đã theo dõi vẫn còn trên git;
+# VPS build bằng -Dmaven.test.skip=true nên test không làm hỏng build.
+frontend/src/tests/
+src/tests/
+**/tests/
+*.test.js
+*.test.jsx
+*.test.mjs
+*.spec.js
+*.spec.jsx
+backend/src/test/
+*Test.java
+
+/frontend-tu-chay-lai.log

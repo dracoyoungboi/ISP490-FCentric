@@ -63,8 +63,8 @@ public class DoanhThuReportService {
 
     // ================= Trừ hàng trả về (GBR-RET-06) =================
     // Các câu doanh thu theo kỳ chỉ cộng đơn bán (gồm đơn sau này bị hoàn); hàng trả tại quầy và đơn sàn bị hoàn trừ doanh
-    // thu (bỏ thuế GTGT), giá vốn (phần hàng còn bán được) và số đơn (đơn trả hết) vào kỳ chứa NGÀY TRẢ / NGÀY HOÀN. Kỳ chỉ
-    // có hàng trả (không có đơn) vẫn hiện, số âm.
+    // thu (gồm thuế GTGT; đơn hoàn trừ cả phí giao), giá vốn (phần hàng còn bán được) và số đơn (đơn trả hết) vào kỳ chứa
+    // NGÀY TRẢ / NGÀY HOÀN. Kỳ chỉ có hàng trả (không có đơn) vẫn hiện, số âm.
 
     private List<DoanhThuChartDTO> bcNgay(LocalDate tuNgay, LocalDate denNgay, Integer khoId) {
         return truHangTra(repo.baoCaoTheoNgay(tuNgay, denNgay, khoId), tuNgay, denNgay, khoId,
@@ -124,6 +124,8 @@ public class DoanhThuReportService {
                 themDong = true;
             }
             d.setTienHang(so(d.getTienHang()).subtract(tienHangTra));
+            // Đơn hoàn trừ cả phí giao: tiền hàng + phí vận chuyển vẫn bằng doanh thu (trả tại quầy: hai số bằng nhau)
+            d.setPhiVanChuyen(so(d.getPhiVanChuyen()).subtract(hoan.subtract(tienHangTra)));
             d.setDoanhThu(so(d.getDoanhThu()).subtract(hoan));
             d.setSoLuongDon(dem(d.getSoLuongDon()) - donTra);
             d.setGiaVon(so(d.getGiaVon()).subtract(giaVon));

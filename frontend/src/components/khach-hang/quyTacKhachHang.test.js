@@ -110,7 +110,7 @@ test("email, mã nhập tay, độ dài tối đa", () => {
   }));
   assert.equal(loi.tenKhachHang, "Tên khách hàng tối đa 200 ký tự");
   assert.equal(loi.maKhachHang, "Mã gồm chữ không dấu, số và . _ -, mở đầu bằng chữ hoặc số");
-  assert.equal(loi.email, "Email chưa đúng, VD: ten@congty.vn");
+  assert.equal(loi.email, "Email chưa đúng, VD: nguyenvana@gmail.com");
   assert.equal(loi.diaChi, "Địa chỉ tối đa 500 ký tự");
   assert.equal(kiemTraForm(them({ tenKhachHang: "An", email: "a@b.vn", maKhachHang: "KH-CU_01.2" })).maKhachHang, undefined);
   assert.equal(kiemTraForm(them({ tenKhachHang: "An", email: "a@b.vn", maKhachHang: "KHÁCH01" })).maKhachHang,

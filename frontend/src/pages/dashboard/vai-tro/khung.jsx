@@ -20,6 +20,7 @@ import {
   Table2,
 } from "lucide-react";
 import KhungBieuDo from "@/components/shared/KhungBieuDo";
+import NutGiaiThich, { ChuKemNut } from "@/components/shared/NutGiaiThich";
 import { cn } from "@/lib/utils";
 import { Card, CardError, LE, MoreLink } from "@/pages/dashboard/admin/tong-quan-moi/ui";
 import { MAU2 } from "@/pages/dashboard/admin/tong-quan-moi/mau";
@@ -150,10 +151,32 @@ export function DaySo({ the, loading, error, onRetry }) {
   );
 }
 
-function OSo({ ten, so, donVi, phu, bd, xuHuong, thanh, chia, to, className }) {
+/** Nút "i" của ô số từ dữ liệu thuần `{ label, tieuDe, doan[], ghiChu }` (soLieuVaiTro.js không có JSX). */
+function NutGiaiThichSo({ giaiThich, className }) {
+  if (!giaiThich) return null;
+  return (
+    <NutGiaiThich label={giaiThich.label} tieuDe={giaiThich.tieuDe} className={className}>
+      {giaiThich.doan.map((d, k) => (
+        <p key={k} className={k ? "mt-2" : undefined}>{d}</p>
+      ))}
+      {giaiThich.ghiChu ? <p className="mt-2 text-bo-muted">{giaiThich.ghiChu}</p> : null}
+    </NutGiaiThich>
+  );
+}
+
+/* `giaiThich`: nút "i" cạnh tên ô; `phu2`: { chu, giaiThich } dòng phụ thứ hai (vd. "đã trừ hàng trả …"). Ô có `to` là
+   liên kết nên không đặt nút "i" bên trong. */
+function OSo({ ten, so, donVi, phu, phu2, bd, xuHuong, thanh, chia, to, giaiThich, className }) {
+  const coNut = !to;
   const noiDung = (
     <>
-      <span className="text-[13px] leading-5 text-bo-muted">{ten}</span>
+      <span className="text-[13px] leading-5 text-bo-muted">
+        {coNut && giaiThich ? (
+          <ChuKemNut chu={ten}>
+            <NutGiaiThichSo giaiThich={giaiThich} className="-my-1 size-6" />
+          </ChuKemNut>
+        ) : ten}
+      </span>
       <span className="mt-1 text-2xl font-semibold leading-8 tracking-[-0.02em] text-bo-heading @max-[200px]/so:text-xl">
         <span className="whitespace-nowrap">{so}</span>
         {donVi ? (
@@ -169,6 +192,15 @@ function OSo({ ten, so, donVi, phu, bd, xuHuong, thanh, chia, to, className }) {
         {!bd && phu ? <span>{phu}</span> : null}
       </span>
       {bd && phu && thanh == null ? <span className="text-xs leading-5 text-bo-muted">{phu}</span> : null}
+      {phu2 ? (
+        <span className="text-xs leading-5 text-bo-muted">
+          {coNut && phu2.giaiThich ? (
+            <ChuKemNut chu={phu2.chu}>
+              <NutGiaiThichSo giaiThich={phu2.giaiThich} className="-my-1 size-6" />
+            </ChuKemNut>
+          ) : phu2.chu}
+        </span>
+      ) : null}
       <span className="mt-auto block pt-3">
         {xuHuong ? <DuongXuHuong {...xuHuong} ten={ten} /> : null}
         {thanh != null ? <ThanhTyLe phanTram={thanh} phu={bd ? phu : null} /> : null}
@@ -577,13 +609,12 @@ function TipNgay({ active, payload, chuoi, gio }) {
   );
 }
 
-/* ================= TỒN KHO: 4 MỨC + MÃ CẦN BỔ SUNG =================
-   Một thanh mảnh: hết hàng đỏ, sắp hết cam, còn lại xám (bình thường nhạt, dư đậm hơn). Số đọc bằng chữ. */
+/* ================= TỒN KHO: 3 MỨC + MÃ CẦN BỔ SUNG =================
+   Một thanh mảnh: hết hàng đỏ, sắp hết cam, còn hàng xám. Số đọc bằng chữ. Cùng luật với Báo cáo tồn kho. */
 const MUC = [
   { key: "het", ten: t("Hết hàng"), mau: MAU_DO, chu: DO, tab: "het-hang" },
   { key: "thieu", ten: t("Sắp hết"), mau: MAU_CAM, chu: CAM, tab: "thieu-hang" },
-  { key: "binhThuong", ten: t("Bình thường"), mau: "#dfe4ea", tab: "binh-thuong" },
-  { key: "du", ten: t("Dư hàng"), mau: "#a6b0bf", tab: "du-hang" },
+  { key: "conHang", ten: t("Còn hàng"), mau: "#dfe4ea", tab: "con-hang" },
 ];
 
 export function TonKhoKho({ khoId, ton, boSung, className, loading, error, loiTon, onRetry, children }) {
@@ -602,7 +633,7 @@ export function TonKhoKho({ khoId, ton, boSung, className, loading, error, loiTo
           <div className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-[#f1f4f8]" role="img" aria-label={MUC.map((m) => `${m.ten} ${ton[m.key]}`).join(", ")}>
             {MUC.map((m) => (ton[m.key] ? <span key={m.key} className="block h-full" style={{ flexGrow: ton[m.key], flexBasis: 0, background: m.mau }} /> : null))}
           </div>
-          <ul className="mt-3 grid grid-cols-4 gap-2">
+          <ul className="mt-3 grid grid-cols-3 gap-2">
             {MUC.map((m) => (
               <li key={m.key} className="min-w-0">
                 <Link to={`/reports/inventory?kho=${khoId}&tinhTrang=${m.tab}`} className={cn(FOCUS, "group block rounded")}>
