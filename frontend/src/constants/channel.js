@@ -350,6 +350,7 @@ export const LIEN_KET_STATUS = {
 export const LIEN_KET_TABS = [
   { ma: "tat-ca", label: "Tất cả", trangThai: null },
   { ma: "dang-dong-bo", label: LIEN_KET_STATUS.da_lien_ket.label, trangThai: "da_lien_ket" },
+  { ma: "co-thay-doi", label: "Có thay đổi", trangThai: "co_thay_doi" },
   { ma: "ngung-dong-bo", label: LIEN_KET_STATUS.chua_lien_ket.label, trangThai: "chua_lien_ket" },
   { ma: "loi", label: LIEN_KET_STATUS.loi.label, trangThai: "loi" },
 ];

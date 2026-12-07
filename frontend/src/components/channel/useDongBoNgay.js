@@ -194,5 +194,9 @@ export default function useDongBoNgay(maKenh, { enabled = true, onXong, onMatKet
     sanSang: enabled,
     batDau,
     dung,
+    nhanPhien: (p) => {
+      if (p?.maPhien) theoDoi(p.maPhien);
+      nhan(p);
+    },
   };
 }
