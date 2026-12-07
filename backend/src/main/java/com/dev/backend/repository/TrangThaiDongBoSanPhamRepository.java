@@ -45,6 +45,10 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
              OR (:trangThai = 'da_lien_ket' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'thanh_cong')
              OR (:trangThai = 'chua_lien_ket' AND (t.choPhepDongBo = false OR t.trangThaiDongBo = 'chua_dong_bo' OR t.trangThaiDongBo = 'ngung_dong_bo'))
              OR (:trangThai = 'loi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'that_bai')
+             OR (:trangThai = 'co_thay_doi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+                 AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+                 AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true
+                      OR (t.giaBanSan IS NOT NULL AND bt.giaBan IS NOT NULL AND t.giaBanSan <> bt.giaBan)))
              OR t.trangThaiDongBo = :trangThai)
         AND (:search IS NULL OR LOWER(bt.maSku) LIKE LOWER(CONCAT('%', :search, '%'))
              OR LOWER(sp.tenSanPham) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -70,6 +74,10 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
              OR (:trangThai = 'da_lien_ket' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'thanh_cong')
              OR (:trangThai = 'chua_lien_ket' AND (t.choPhepDongBo = false OR t.trangThaiDongBo = 'chua_dong_bo' OR t.trangThaiDongBo = 'ngung_dong_bo'))
              OR (:trangThai = 'loi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'that_bai')
+             OR (:trangThai = 'co_thay_doi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+                 AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+                 AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true
+                      OR (t.giaBanSan IS NOT NULL AND bt.giaBan IS NOT NULL AND t.giaBanSan <> bt.giaBan)))
              OR t.trangThaiDongBo = :trangThai)
         AND (:search IS NULL OR LOWER(bt.maSku) LIKE LOWER(CONCAT('%', :search, '%'))
              OR LOWER(sp.tenSanPham) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -85,6 +93,10 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
              OR (:trangThai = 'da_lien_ket' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'thanh_cong')
              OR (:trangThai = 'chua_lien_ket' AND (t.choPhepDongBo = false OR t.trangThaiDongBo = 'chua_dong_bo' OR t.trangThaiDongBo = 'ngung_dong_bo'))
              OR (:trangThai = 'loi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'that_bai')
+             OR (:trangThai = 'co_thay_doi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+                 AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+                 AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true
+                      OR (t.giaBanSan IS NOT NULL AND bt.giaBan IS NOT NULL AND t.giaBanSan <> bt.giaBan)))
              OR t.trangThaiDongBo = :trangThai)
         AND (:search IS NULL OR LOWER(bt.maSku) LIKE LOWER(CONCAT('%', :search, '%'))
              OR LOWER(sp.tenSanPham) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -110,6 +122,10 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
              OR (:trangThai = 'da_lien_ket' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'thanh_cong')
              OR (:trangThai = 'chua_lien_ket' AND (t.choPhepDongBo = false OR t.trangThaiDongBo = 'chua_dong_bo' OR t.trangThaiDongBo = 'ngung_dong_bo'))
              OR (:trangThai = 'loi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'that_bai')
+             OR (:trangThai = 'co_thay_doi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+                 AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+                 AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true
+                      OR (t.giaBanSan IS NOT NULL AND bt.giaBan IS NOT NULL AND t.giaBanSan <> bt.giaBan)))
              OR t.trangThaiDongBo = :trangThai)
         AND (:search IS NULL OR LOWER(bt.maSku) LIKE LOWER(CONCAT('%', :search, '%'))
              OR LOWER(sp.tenSanPham) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -139,6 +155,10 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
              OR (:trangThai = 'da_lien_ket' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'thanh_cong')
              OR (:trangThai = 'chua_lien_ket' AND (t.choPhepDongBo = false OR t.trangThaiDongBo = 'chua_dong_bo' OR t.trangThaiDongBo = 'ngung_dong_bo'))
              OR (:trangThai = 'loi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true) AND t.trangThaiDongBo = 'that_bai')
+             OR (:trangThai = 'co_thay_doi' AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+                 AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+                 AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true
+                      OR (t.giaBanSan IS NOT NULL AND bt.giaBan IS NOT NULL AND t.giaBanSan <> bt.giaBan)))
              OR t.trangThaiDongBo = :trangThai)
         AND (:search IS NULL OR LOWER(bt.maSku) LIKE LOWER(CONCAT('%', :search, '%'))
              OR LOWER(sp.tenSanPham) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -212,6 +232,35 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
         ORDER BY sp.id ASC
     """)
     List<Integer> findDirtySanPhamIdsByKenhId(@Param("kenhBanId") Integer kenhBanId);
+
+    /** Nạp đủ mọi liên kết theo danh sách ID thuộc đúng kênh bán (chống IDOR) kèm thông tin sản phẩm/biến thể. */
+    @Query("""
+        SELECT t FROM TrangThaiDongBoSanPham t
+        JOIN FETCH t.kenhBanHang k
+        JOIN FETCH t.bienTheSanPham bt
+        JOIN FETCH bt.sanPham sp
+        LEFT JOIN FETCH bt.mauSac
+        LEFT JOIN FETCH bt.size
+        LEFT JOIN FETCH bt.chatLieu
+        WHERE k.id = :kenhBanId
+        AND t.id IN :ids
+        ORDER BY sp.id ASC, bt.id ASC
+    """)
+    List<TrangThaiDongBoSanPham> findByIdInAndKenhBanHangIdWithDetails(
+            @Param("ids") Collection<Integer> ids,
+            @Param("kenhBanId") Integer kenhBanId);
+
+    /** Đếm số SKU đang bật đồng bộ có cờ dirty (thông tin/giá/ảnh) hoặc đang lệch giá bán so với sàn. */
+    @Query("""
+        SELECT COUNT(t.id) FROM TrangThaiDongBoSanPham t
+        JOIN t.bienTheSanPham bt
+        WHERE t.kenhBanHang.id = :kenhBanId
+        AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+        AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+        AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true
+             OR (t.giaBanSan IS NOT NULL AND bt.giaBan IS NOT NULL AND t.giaBanSan <> bt.giaBan))
+    """)
+    long countCoThayDoiByKenhId(@Param("kenhBanId") Integer kenhBanId);
 
     /** Nạp đủ mọi liên kết đang bật đồng bộ (gồm cả SKU anh em không dirty) của nhóm sản phẩm theo kênh. */
     @Query("""
