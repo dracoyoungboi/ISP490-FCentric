@@ -1117,13 +1117,30 @@ public class KenhBanHangController {
 
     @PostMapping("/dong-bo-tat-ca")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
-    @Operation(summary = "Chạy đợt đồng bộ tồn kho và đơn hàng cho toàn bộ các gian hàng active")
-    public ResponseEntity<ResponseData<DayTonResultDto>> dongBoTatCa() {
+    @Operation(summary = "Khởi chạy song song không chặn đợt đồng bộ ngay cho tất cả các gian hàng sẵn sàng (HTTP 202)")
+    public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.DongBoTatCaDto>> dongBoTatCa() {
+        com.dev.backend.dto.response.customize.DongBoTatCaDto kq = dongBoNgayService.batDauTatCa();
+        String msg = kq.getTongKenh() > 0
+                ? ThongDiep.dich("kenhBan.daBatDauDongBoTatCa", kq.getTongKenh())
+                : ThongDiep.dich("kenhBan.khongCoKenhKhaDungDongBo");
+        return ResponseEntity.accepted().body(
+                ResponseData.<com.dev.backend.dto.response.customize.DongBoTatCaDto>builder()
+                        .status(HttpStatus.ACCEPTED.value())
+                        .data(kq)
+                        .message(msg)
+                        .build()
+        );
+    }
+
+    @GetMapping("/dong-bo-ngay/tat-ca")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Ảnh chụp tiến độ tổng hợp của các đợt đồng bộ đang chạy / gần nhất trên tất cả sàn")
+    public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.DongBoTatCaDto>> layDongBoTatCa() {
         return ResponseEntity.ok(
-                ResponseData.<DayTonResultDto>builder()
+                ResponseData.<com.dev.backend.dto.response.customize.DongBoTatCaDto>builder()
                         .status(HttpStatus.OK.value())
-                        .data(dichLoiKenh(kenhBanHangDongBoService.dongBoTatCa()))
-                        .message(ThongDiep.dich("kenhBan.chayDongBoToanBoThanhCong"))
+                        .data(dongBoNgayService.hienTaiTatCa())
+                        .message(ThongDiep.dich("kenhBan.layTienDoDongBoThanhCong"))
                         .build()
         );
     }
