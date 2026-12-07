@@ -199,5 +199,37 @@ public interface TrangThaiDongBoSanPhamRepository extends JpaRepository<TrangTha
         WHERE sp.id = :sanPhamId
     """)
     List<TrangThaiDongBoSanPham> findBySanPhamIdWithDetails(@Param("sanPhamId") Integer sanPhamId);
+
+    /** Lấy danh sách ID sản phẩm còn ít nhất 1 liên kết đang bật đồng bộ có cờ thay đổi chưa đẩy lên kênh. */
+    @Query("""
+        SELECT DISTINCT sp.id FROM TrangThaiDongBoSanPham t
+        JOIN t.bienTheSanPham bt
+        JOIN bt.sanPham sp
+        WHERE t.kenhBanHang.id = :kenhBanId
+        AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+        AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+        AND (t.infoDirty = true OR t.priceDirty = true OR t.imageDirty = true)
+        ORDER BY sp.id ASC
+    """)
+    List<Integer> findDirtySanPhamIdsByKenhId(@Param("kenhBanId") Integer kenhBanId);
+
+    /** Nạp đủ mọi liên kết đang bật đồng bộ (gồm cả SKU anh em không dirty) của nhóm sản phẩm theo kênh. */
+    @Query("""
+        SELECT t FROM TrangThaiDongBoSanPham t
+        JOIN FETCH t.kenhBanHang k
+        JOIN FETCH t.bienTheSanPham bt
+        JOIN FETCH bt.sanPham sp
+        LEFT JOIN FETCH bt.mauSac
+        LEFT JOIN FETCH bt.size
+        LEFT JOIN FETCH bt.chatLieu
+        WHERE t.kenhBanHang.id = :kenhBanId
+        AND sp.id IN :sanPhamIds
+        AND (t.choPhepDongBo IS NULL OR t.choPhepDongBo = true)
+        AND (t.trangThaiDongBo IS NULL OR (t.trangThaiDongBo <> 'chua_dong_bo' AND t.trangThaiDongBo <> 'ngung_dong_bo'))
+        ORDER BY sp.id ASC, bt.id ASC
+    """)
+    List<TrangThaiDongBoSanPham> findActiveByKenhIdAndSanPhamIdsWithDetails(
+            @Param("kenhBanId") Integer kenhBanId,
+            @Param("sanPhamIds") Collection<Integer> sanPhamIds);
 }
 
