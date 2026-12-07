@@ -818,7 +818,7 @@ export default function TonKhoTongQuan() {
                             );
                         })}
                     </ul>
-                    {/* Máy tính bảng dọc (cảm ứng): bỏ cột STT, Mã SP / SKU, Kho, Tồn tối thiểu, Tình trạng, Thao tác — SKU · kho,
+                    {/* Máy tính bảng dọc (cảm ứng): bỏ cột STT, SKU, Kho, Tồn tối thiểu, Tình trạng, Thao tác — SKU · kho,
                         tình trạng và Yêu cầu nhập xuống dưới tên sản phẩm — để không vuốt ngang */}
                     {/* Lớp @container: bề rộng khung bảng đang thấy (100cqw), để phần lô đứng yên khi cuộn ngang bảng */}
                     <div className="@container shrink-0 max-md:hidden">
@@ -827,7 +827,7 @@ export default function TonKhoTongQuan() {
                             <tr className="border-b border-bo-border">
                                 <th className={`${TH_CLASS} w-10 px-0`}><span className="sr-only">{t("Xem lô")}</span></th>
                                 <th className={`${TH_CLASS} text-center cam-ung:max-lg:hidden`}>{t("STT")}</th>
-                                <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Mã SP / SKU")}</th>
+                                <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("SKU")}</th>
                                 <th className={`${TH_CLASS} min-w-[200px] text-left`}>{t("Sản phẩm & biến thể")}</th>
                                 <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Kho")}</th>
                                 <th className={`${TH_CLASS} text-right tabular-nums`}><ChuThichCot cot="onHand">On Hand</ChuThichCot></th>
@@ -879,10 +879,8 @@ export default function TonKhoTongQuan() {
                                         <td className="px-3 py-3 text-center text-xs text-bo-muted cam-ung:max-lg:hidden">{safePage * pageSize + idx + 1}</td>
 
                                         <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                                            <div className="flex flex-col gap-1">
-                                                <span className="text-[10px] font-semibold uppercase text-bo-muted">{item.maSanPham}</span>
-                                                <span className="font-mono text-xs font-semibold text-slate-700">{item.maSku}</span>
-                                            </div>
+                                            {/* Chỉ hiện SKU: SKU đã bắt đầu bằng mã SP nên không lặp lại mã SP */}
+                                            <span className="font-mono text-xs font-semibold text-slate-700">{item.maSku}</span>
                                         </td>
 
                                         <td className="max-w-[250px] px-3 py-3">
