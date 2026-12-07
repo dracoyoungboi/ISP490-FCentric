@@ -47,6 +47,9 @@ public final class TikTokShopConstants {
     /** Đường dẫn mẫu cập nhật tồn kho biến thể theo sản phẩm cha */
     public static final String PATH_INVENTORY_UPDATE = "/product/202309/products/%s/inventory/update";
 
+    /** Đường dẫn mẫu cập nhật giá riêng cho biến thể theo sản phẩm cha (miễn kiểm duyệt lại v2) */
+    public static final String PATH_PRICES_UPDATE = "/product/202309/products/%s/prices/update";
+
     /** Đường dẫn API tìm kiếm danh sách đơn hàng */
     public static final String PATH_ORDERS_SEARCH = "/order/202309/orders/search";
 
