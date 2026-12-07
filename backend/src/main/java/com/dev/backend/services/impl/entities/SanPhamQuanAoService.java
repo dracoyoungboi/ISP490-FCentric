@@ -17,6 +17,7 @@ import com.dev.backend.dto.request.SanPhamQuanAoUpdating;
 import com.dev.backend.dto.response.ResponseData;
 import com.dev.backend.dto.response.entities.SanPhamQuanAoDto;
 import com.dev.backend.entities.*;
+import com.dev.backend.event.SanPhamDaCapNhatEvent;
 import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.exception.customize.InvalidFieldException;
 import com.dev.backend.exception.customize.LoiCoMaException;
@@ -44,6 +45,7 @@ import jakarta.persistence.Query;
 import lombok.extern.slf4j.Slf4j;
 import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
@@ -85,6 +87,15 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
         @Autowired(required = false)
         @org.springframework.context.annotation.Lazy
         private ThongBaoXuatKhoService thongBaoXuatKhoService;
+        /** Phát sự kiện đồng bộ đa kênh sau khi sửa thông tin/giá/ảnh/trạng thái SP; null khi unit test dựng tay. */
+        @Autowired(required = false)
+        private ApplicationEventPublisher eventPublisher;
+
+        private void phatSuKienDongBoSanPham(SanPhamDaCapNhatEvent suKien) {
+                if (eventPublisher != null && suKien != null && suKien.coThayDoiDongBo()) {
+                        eventPublisher.publishEvent(suKien);
+                }
+        }
 
         /**
          * Đổi danh mục của sản phẩm khi danh mục cũ hoặc mới (kể cả danh mục con tạo sau, xét theo cha) đang được kiểm kê ở
@@ -679,6 +690,11 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
 
                 // ===================== GHI DỮ LIỆU =====================
                 // Ảnh chụp trước khi sửa (nhật ký chỉ giữ trường đổi); các mục biến thể / ảnh thêm vào sau
+                Integer trangThaiCu = sanPhamQuanAo.getTrangThai();
+                String tenCu = sanPhamQuanAo.getTenSanPham();
+                String moTaCu = sanPhamQuanAo.getMoTa();
+                Integer danhMucCuId = sanPhamQuanAo.getDanhMuc() != null ? sanPhamQuanAo.getDanhMuc().getId() : null;
+                Integer thuongHieuCuId = sanPhamQuanAo.getThuongHieu() != null ? sanPhamQuanAo.getThuongHieu().getId() : null;
                 Map<String, Object> truocSua = anhSanPham(sanPhamQuanAo);
                 kiemTraDoiDanhMucKhiKiemKe(sanPhamQuanAo, sanPhamQuanAo.getDanhMuc(), danhMucQuanAo);
                 sanPhamQuanAo.setTenSanPham(tenMoi);
@@ -717,6 +733,11 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                 List<Map<String, Object>> trangThaiBienTheCu = new ArrayList<>();
                 List<Map<String, Object>> trangThaiBienTheMoi = new ArrayList<>();
                 List<String> bienTheDoiAnh = new ArrayList<>();
+                Set<Integer> bienTheDoiGiaIds = new LinkedHashSet<>();
+                Set<Integer> bienTheDoiAnhIds = new LinkedHashSet<>();
+                Set<Integer> bienTheThemMoiIds = new LinkedHashSet<>();
+                Set<Integer> bienTheDoiTrangThaiIds = new LinkedHashSet<>();
+                boolean doiThuocTinhBienThe = false;
                 String tienToMaVach = keHoachBienThes.stream().anyMatch(k -> k.bienThe == null) ? tienToMaVach() : null;
                 NguoiDung nguoiDoiGia = null;
                 for (KeHoachBienThe keHoach : keHoachBienThes) {
@@ -725,6 +746,7 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                         if (keHoach.bienThe != null) {
                                 bienThe = keHoach.bienThe;
                                 if (keHoach.doiThuocTinh) {
+                                        doiThuocTinhBienThe = true;
                                         thuocTinhCu.add(moTaBienThe(bienThe));
                                         bienThe.setMauSac(keHoach.mauSac);
                                         bienThe.setSize(keHoach.size);
@@ -743,10 +765,12 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                                 if (duLieu.getTrangThai() != null && !Objects.equals(bienThe.getTrangThai(), duLieu.getTrangThai())) {
                                         trangThaiBienTheCu.add(NhatKyNghiepVu.anh("sku", bienThe.getMaSku(), "trangThai", bienThe.getTrangThai()));
                                         trangThaiBienTheMoi.add(NhatKyNghiepVu.anh("sku", bienThe.getMaSku(), "trangThai", duLieu.getTrangThai()));
+                                        bienTheDoiTrangThaiIds.add(bienThe.getId());
                                 }
                                 bienThe.setTrangThai(duLieu.getTrangThai());
                                 bienThe = bienTheSanPhamService.update(bienThe.getId(), bienThe);
                                 if (keHoach.doiGiaBan) {
+                                        bienTheDoiGiaIds.add(bienThe.getId());
                                         if (nguoiDoiGia == null) nguoiDoiGia = giaBanBienTheService.nguoiDangThucHien();
                                         giaBanBienTheService.ghiLichSuDoiGia(bienThe.getId(), keHoach.giaBanCu, keHoach.giaBanMoi,
                                                 GiaBanBienTheService.LY_DO_SUA_SAN_PHAM, nguoiDoiGia, bayGio);
@@ -765,6 +789,9 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                                                 .ngayTao(bayGio)
                                                 .build()
                                 );
+                                if (bienThe.getId() != null) {
+                                        bienTheThemMoiIds.add(bienThe.getId());
+                                }
                                 ganMaVachTuSinh(bienThe, tienToMaVach);
                                 // Giữ danh sách biến thể trong bộ nhớ khớp DB để bước tính giá phía sau thấy biến thể mới.
                                 if (sanPhamQuanAo.getBienTheSanPhams() != null
@@ -775,6 +802,9 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                         }
                         if (keHoach.bienThe != null && (duLieu.getViTriAnh() != null || duLieu.isImageUpdated())) {
                                 bienTheDoiAnh.add(bienThe.getMaSku());
+                                if (bienThe.getId() != null) {
+                                        bienTheDoiAnhIds.add(bienThe.getId());
+                                }
                         }
                         if (duLieu.getViTriAnh() != null) {
                                 int viTriAnh = duLieu.getViTriAnh();
@@ -831,6 +861,27 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                         dongSua.ghiChu("Sửa sản phẩm" + (noiDung.isEmpty() ? "" : ": " + String.join(", ", noiDung)));
                         ghiNhatKy(dongSua);
                 }
+                Integer danhMucMoiId = sanPhamQuanAo.getDanhMuc() != null ? sanPhamQuanAo.getDanhMuc().getId() : null;
+                Integer thuongHieuMoiId = sanPhamQuanAo.getThuongHieu() != null ? sanPhamQuanAo.getThuongHieu().getId() : null;
+                boolean doiThongTin = !Objects.equals(tenCu, sanPhamQuanAo.getTenSanPham())
+                        || !Objects.equals(moTaCu, sanPhamQuanAo.getMoTa())
+                        || !Objects.equals(danhMucCuId, danhMucMoiId)
+                        || !Objects.equals(thuongHieuCuId, thuongHieuMoiId)
+                        || doiThuocTinhBienThe;
+                boolean ngungKinhDoanh = laNgungKinhDoanh(trangThaiCu, sanPhamQuanAo.getTrangThai());
+                boolean moLaiKinhDoanh = Objects.equals(trangThaiCu, TRANG_THAI_NGUNG_KINH_DOANH)
+                        && !Objects.equals(sanPhamQuanAo.getTrangThai(), TRANG_THAI_NGUNG_KINH_DOANH);
+                phatSuKienDongBoSanPham(SanPhamDaCapNhatEvent.builder()
+                        .sanPhamId(sanPhamQuanAo.getId())
+                        .bienTheDoiGiaIds(bienTheDoiGiaIds)
+                        .bienTheDoiAnhIds(bienTheDoiAnhIds)
+                        .bienTheThemMoiIds(bienTheThemMoiIds)
+                        .bienTheDoiTrangThaiIds(bienTheDoiTrangThaiIds)
+                        .doiThongTin(doiThongTin)
+                        .doiAnhSanPham(updating.isImageUpdated())
+                        .ngungKinhDoanh(ngungKinhDoanh)
+                        .moLaiKinhDoanh(moLaiKinhDoanh)
+                        .build());
                 return ResponseEntity.ok(
                         ResponseData.<SanPhamQuanAoDto>builder()
                                 .status(HttpStatus.OK.value())
@@ -1202,6 +1253,10 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
         public SanPhamQuanAoDto updateBasicInfo(Integer id, SanPhamQuanAoBasicInfoUpdating dto) {
                 SanPhamQuanAo sp = getOne(id).orElseThrow(
                         () -> new CommonException(ThongDiep.of("sanPhamMuaHang.sanPhamKhongTimThay", id)));
+                String tenCu = sp.getTenSanPham();
+                String moTaCu = sp.getMoTa();
+                Integer danhMucCuId = sp.getDanhMuc() != null ? sp.getDanhMuc().getId() : null;
+                Integer thuongHieuCuId = sp.getThuongHieu() != null ? sp.getThuongHieu().getId() : null;
                 // Nhật ký: so ảnh chụp trước / sau (danh mục, thương hiệu ghi tên)
                 Map<String, Object> truocSua = anhSanPham(sp);
 
@@ -1251,6 +1306,19 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                         .ma(sp.getMaSanPham())
                         .thayDoi(truocSua, anhSanPham(sp))
                         .ghiChu("Sửa nhanh thông tin cơ bản sản phẩm"));
+
+                Integer danhMucMoiId = sp.getDanhMuc() != null ? sp.getDanhMuc().getId() : null;
+                Integer thuongHieuMoiId = sp.getThuongHieu() != null ? sp.getThuongHieu().getId() : null;
+                boolean doiThongTin = !Objects.equals(tenCu, sp.getTenSanPham())
+                        || !Objects.equals(moTaCu, sp.getMoTa())
+                        || !Objects.equals(danhMucCuId, danhMucMoiId)
+                        || !Objects.equals(thuongHieuCuId, thuongHieuMoiId);
+                if (doiThongTin) {
+                        phatSuKienDongBoSanPham(SanPhamDaCapNhatEvent.builder()
+                                .sanPhamId(sp.getId())
+                                .doiThongTin(true)
+                                .build());
+                }
 
                 return getDetail(id);
         }
@@ -1381,6 +1449,16 @@ public class SanPhamQuanAoService extends BaseServiceImpl<SanPhamQuanAo, Integer
                                 .ma(daLuu.getMaSanPham())
                                 .thayDoi(NhatKyNghiepVu.anh("trangThai", trangThaiCu), NhatKyNghiepVu.anh("trangThai", status))
                                 .ghiChu("Đổi trạng thái sản phẩm"));
+                }
+                boolean ngungKinhDoanh = laNgungKinhDoanh(trangThaiCu, status);
+                boolean moLaiKinhDoanh = Objects.equals(trangThaiCu, TRANG_THAI_NGUNG_KINH_DOANH)
+                        && !Objects.equals(status, TRANG_THAI_NGUNG_KINH_DOANH);
+                if (ngungKinhDoanh || moLaiKinhDoanh) {
+                        phatSuKienDongBoSanPham(SanPhamDaCapNhatEvent.builder()
+                                .sanPhamId(daLuu.getId())
+                                .ngungKinhDoanh(ngungKinhDoanh)
+                                .moLaiKinhDoanh(moLaiKinhDoanh)
+                                .build());
                 }
                 return daLuu;
         }

@@ -248,5 +248,11 @@ public interface KenhBanHangDongBoService {
      * Cập nhật cấu hình ánh xạ kho sàn với kho FCentric.
      */
     com.dev.backend.dto.channel.warehouse.KenhKhoMappingConfigDto luuCauHinhKhoMapping(String maKenh, com.dev.backend.dto.channel.warehouse.KenhKhoMappingUpdateRequest request);
+
+    /** Đánh dấu cờ dirty cho các liên kết đang bật đồng bộ khi sản phẩm gốc thay đổi (BEFORE_COMMIT). */
+    default void danhDauDirtyTheoSuKien(com.dev.backend.event.SanPhamDaCapNhatEvent event) {}
+
+    /** Đẩy ngầm các thay đổi (thông tin, giá, ảnh hoặc tồn = 0 khi ngừng KD) sau khi transaction lưu sản phẩm đã commit. */
+    default void xuLySuKienCapNhatSanPham(com.dev.backend.event.SanPhamDaCapNhatEvent event) {}
 }
 
