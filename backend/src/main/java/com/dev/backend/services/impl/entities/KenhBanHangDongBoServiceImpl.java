@@ -320,6 +320,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     JsonNode products = root.path("products");
                     if (products.isArray()) {
                         for (JsonNode productNode : products) {
+                            String productStatus = productNode.path("status").asText("active").trim().toLowerCase(Locale.ROOT);
+                            boolean tamNgungTrenSan = "draft".equals(productStatus) || "archived".equals(productStatus);
                             JsonNode variants = productNode.path("variants");
                             if (variants.isArray()) {
                                 for (JsonNode varNode : variants) {
@@ -352,8 +354,13 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                                             record = mappingOpt.get();
                                             record.setMaSanPhamKenh(variantId);
                                             record.setGiaBanSan(priceOnChannel);
-                                            // Dòng người dùng đã ngừng đồng bộ thì giữ nguyên trạng thái ngừng
-                                            if (!TRANG_THAI_NGUNG.equals(record.getTrangThaiDongBo())) {
+                                            if (tamNgungTrenSan) {
+                                                // Giữ nguyên maSanPhamKenh, tạm tắt đồng bộ và ghi rõ lý do để hiển thị dưới SKU
+                                                record.setChoPhepDongBo(false);
+                                                record.setTrangThaiDongBo("that_bai");
+                                                record.setChiTietLoi(ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopify", productStatus));
+                                            } else if (!TRANG_THAI_NGUNG.equals(record.getTrangThaiDongBo())) {
+                                                // Dòng người dùng đã ngừng đồng bộ thì giữ nguyên trạng thái ngừng
                                                 record.setTrangThaiDongBo("thanh_cong");
                                                 record.setChiTietLoi(null);
                                             }
@@ -365,9 +372,12 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                                                     .kenhBanHang(kenh)
                                                     .maSanPhamKenh(variantId)
                                                     .giaBanSan(priceOnChannel)
-                                                    .trangThaiDongBo("thanh_cong")
+                                                    .choPhepDongBo(!tamNgungTrenSan)
+                                                    .trangThaiDongBo(tamNgungTrenSan ? "that_bai" : "thanh_cong")
                                                     .ngayDongBoCuoi(Instant.now())
-                                                    .chiTietLoi(null)
+                                                    .chiTietLoi(tamNgungTrenSan
+                                                            ? ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopify", productStatus)
+                                                            : null)
                                                     .build();
                                             soMoi++;
                                         }
@@ -5530,6 +5540,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             boolean chuyenSangDayLe = false;
             boolean daRefreshToken = false;
             boolean daLayKhoGoc = false;
+            boolean sanPhamBiKhoaTikTok = false;
             String loiBatch = null;
             Map<String, String> failedBySkuId = new HashMap<>();
             int retries = 0;
@@ -5584,9 +5595,16 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             chuyenSangDayLe = true;
                             break;
                         }
+                        int parsedCode = trichXuatMaLoiTikTok(errCode, errMsg);
+                        if (parsedCode == 12052528 || parsedCode == 12052901) {
+                            sanPhamBiKhoaTikTok = true;
+                        }
                         KetQuaGuiTon kq = phanLoaiLoiTikTok(errCode, errMsg, null);
                         loiBatch = kq.lyDo();
-                        if (kq.loiKenh()) loiKenh = kq.lyDo();
+                        if (kq.loiKenh()) {
+                            loiKenh = kq.lyDo();
+                            ghiNhanSuCoKenhTuLoi(kenh, kq.lyDo(), 0, errCode + " " + errMsg);
+                        }
                         log.warn("[TIKTOK-SYNC] Cập nhật tồn thất bại cho sản phẩm {}: code={} - {}", prodId, errCode, errMsg);
                         break;
                     }
@@ -5614,6 +5632,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                             continue;
                         }
                         loiKenh = ThongDiep.vi("hienThiKenhPos.tiktokUyQuyenHetHan");
+                        ghiNhanSuCoKenhTuLoi(kenh, loiKenh, 401, e.getMessage());
                         break;
                     } else if (!daLayKhoGoc && laLoiKhoGoc12052533(-1, e.getMessage())) {
                         daLayKhoGoc = true;
@@ -5624,9 +5643,16 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         chuyenSangDayLe = true;
                         break;
                     } else {
+                        int parsedExCode = trichXuatMaLoiTikTok(-1, e.getMessage());
+                        if (parsedExCode == 12052528 || parsedExCode == 12052901) {
+                            sanPhamBiKhoaTikTok = true;
+                        }
                         KetQuaGuiTon kq = phanLoaiLoiTikTok(-1, e.getMessage(), null);
                         loiBatch = kq.lyDo();
-                        if (kq.loiKenh()) loiKenh = kq.lyDo();
+                        if (kq.loiKenh()) {
+                            loiKenh = kq.lyDo();
+                            ghiNhanSuCoKenhTuLoi(kenh, kq.lyDo(), 0, e.getMessage());
+                        }
                         break;
                     }
                 } catch (org.springframework.web.client.HttpStatusCodeException e) {
@@ -5640,13 +5666,19 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     }
                     KetQuaGuiTon kq = phanLoaiLoiTikTok(e.getStatusCode().value(), e.getStatusText(), e.getResponseBodyAsString());
                     loiBatch = kq.lyDo();
-                    if (kq.loiKenh()) loiKenh = kq.lyDo();
+                    if (kq.loiKenh()) {
+                        loiKenh = kq.lyDo();
+                        ghiNhanSuCoKenhTuLoi(kenh, kq.lyDo(), e.getStatusCode().value(), e.getResponseBodyAsString());
+                    }
                     break;
                 } catch (Exception e) {
                     log.warn("[TIKTOK-SYNC] Lỗi kết nối khi cập nhật sản phẩm {}: {}", prodId, e.getMessage());
                     KetQuaGuiTon kq = phanLoaiLoiTikTok(-1, e.getMessage(), null);
                     loiBatch = kq.lyDo();
-                    if (kq.loiKenh()) loiKenh = kq.lyDo();
+                    if (kq.loiKenh()) {
+                        loiKenh = kq.lyDo();
+                        ghiNhanSuCoKenhTuLoi(kenh, kq.lyDo(), 0, e.getMessage());
+                    }
                     break;
                 }
             }
@@ -5673,6 +5705,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         theoDoi.daDay(item.sellerSku(), null, true, null);
                     } else if (kqLe.loiKenh()) {
                         loiKenh = kqLe.lyDo();
+                        ghiNhanSuCoKenhTuLoi(kenh, kqLe.lyDo(), 0, kqLe.lyDo());
                         break;
                     } else {
                         item.dong().setTrangThaiDongBo("that_bai");
@@ -5705,6 +5738,9 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             } else if (loiKenh == null) {
                 String errorMsg = loiBatch != null ? loiBatch : "Cập nhật tồn thất bại trên TikTok Shop";
                 for (DongCanCapNhat item : validItems) {
+                    if (sanPhamBiKhoaTikTok) {
+                        item.dong().setChoPhepDongBo(false);
+                    }
                     item.dong().setTrangThaiDongBo("that_bai");
                     item.dong().setChiTietLoi(errorMsg);
                     item.dong().setNgayDongBoCuoi(now);
@@ -6001,16 +6037,33 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                     }
 
                     String friendlyMsg = dichLoiLazada(code, msg);
-                    boolean biXoaTrenSan = "ERR_ITEM_NOT_FOUND".equalsIgnoreCase(code)
-                            || (msg != null && (msg.toLowerCase(Locale.ROOT).contains("not found") || msg.toLowerCase(Locale.ROOT).contains("does not exist") || msg.toLowerCase(Locale.ROOT).contains("deleted")));
+                    String lowerMsg = msg != null ? msg.toLowerCase(Locale.ROOT) : "";
+                    String lowerCode = code != null ? code.toLowerCase(Locale.ROOT) : "";
+                    boolean laLoiShop = lowerMsg.contains("invalid access token") || lowerMsg.contains("illegal access token")
+                            || lowerMsg.contains("token expired") || lowerMsg.contains("seller suspended")
+                            || lowerCode.contains("illegalaccesstoken");
+                    if (laLoiShop) {
+                        loiKenh = friendlyMsg;
+                        ghiNhanSuCoKenhTuLoi(kenh, friendlyMsg, 0, code + " " + msg);
+                    }
+                    boolean biTamKhoaTrenSan = !laLoiShop && (lowerMsg.contains("inactive") || lowerMsg.contains("suspended")
+                            || lowerMsg.contains("rejected") || lowerMsg.contains("qc") || lowerMsg.contains("locked"));
+                    boolean biXoaTrenSan = !laLoiShop && !biTamKhoaTrenSan && ("ERR_ITEM_NOT_FOUND".equalsIgnoreCase(code)
+                            || lowerMsg.contains("not found") || lowerMsg.contains("does not exist") || lowerMsg.contains("deleted"));
                     for (DongCanCapNhat item : batch) {
-                        if (biXoaTrenSan) {
+                        if (biTamKhoaTrenSan) {
+                            item.dong().setChoPhepDongBo(false);
+                            item.dong().setTrangThaiDongBo("that_bai");
+                            item.dong().setChiTietLoi(ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Lazada", friendlyMsg));
+                        } else if (biXoaTrenSan) {
                             item.dong().setMaSanPhamKenh(null);
+                            item.dong().setChoPhepDongBo(false);
                             item.dong().setTrangThaiDongBo("chua_dong_bo");
-                            item.dong().setChiTietLoi("Sản phẩm đã bị xóa hoặc ngừng bán trên Lazada. Hệ thống đã tự động hủy liên kết.");
+                            item.dong().setChiTietLoi("Sản phẩm đã bị xóa trên Lazada. Hệ thống đã tự động hủy liên kết.");
                         } else {
                             item.dong().setTrangThaiDongBo("that_bai");
                             item.dong().setChiTietLoi(friendlyMsg);
+                            item.dong().setNgayDayTonCuoi(now);
                         }
                         soLoi++;
                         theoDoi.daDay(item.sellerSku(), tenHienThi(item.dong().getBienTheSanPham()), false, item.dong().getChiTietLoi());
@@ -6090,6 +6143,9 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         // Không ném lỗi: các dòng Shopify đã nhận trước khi gặp lỗi cả gian hàng vẫn phải được lưu
         KetNoiDayTon ketNoi = moKetNoiDayTon(kenh);
         String loiKenh = ketNoi.lyDoLoi();
+        if (loiKenh != null) {
+            ghiNhanSuCoKenhTuLoi(kenh, loiKenh, 0, loiKenh);
+        }
         int soThanhCong = 0;
         int soLoi = 0;
         int daXuLy = 0;
@@ -6161,6 +6217,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         : dayTonChoDong(dong, ketNoi, item.soDay(), epDayToanBo);
                 if (kq.loiKenh()) {
                     loiKenh = kq.lyDo();
+                    ghiNhanSuCoKenhTuLoi(kenh, loiKenh, 0, loiKenh);
                     break;
                 }
                 daXuLy++;
@@ -9742,15 +9799,43 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 String rawErr = res != null ? res.path("error").asText("") : "";
                 String rawMsg = res != null ? res.path("message").asText("Lỗi cập nhật tồn Shopee") : "";
                 String combined = (rawErr + " " + rawMsg).toLowerCase(Locale.ROOT);
-                if (combined.contains("status is abnormal") || combined.contains("abnormal")
-                        || combined.contains("not exist") || combined.contains("deleted") || combined.contains("not_found")) {
+                KetQuaGuiTon kqLoi = phanLoaiKetQuaLoiShopee(rawErr, rawMsg);
+                if (kqLoi.loiKenh()) {
+                    ghiNhanSuCoKenhTuLoi(kenh, kqLoi.lyDo(), 0, rawErr);
+                    return kqLoi;
+                }
+                boolean biTamKhoaTrenSan = combined.contains("status is abnormal") || combined.contains("abnormal")
+                        || combined.contains("banned") || combined.contains("unlist") || combined.contains("reviewing");
+                boolean biXoaHanTrenSan = !biTamKhoaTrenSan && (combined.contains("not exist") || combined.contains("deleted") || combined.contains("not_found"));
+                if (biTamKhoaTrenSan) {
+                    String lyDoTamNgung = ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopee",
+                            rawMsg != null && !rawMsg.isBlank() ? rawMsg : kqLoi.lyDo());
+                    dong.setChoPhepDongBo(false);
+                    dong.setChiTietLoi(lyDoTamNgung);
+                    xuLySanPhamBiTamKhoaShopee(kenh, itemId, lyDoTamNgung);
+                    return KetQuaGuiTon.loiSku(lyDoTamNgung);
+                }
+                if (biXoaHanTrenSan) {
                     xuLySanPhamBiXoaHoacBatThuongShopee(kenh, itemId, null);
                 }
-                String err = phanLoaiLoiShopee(rawErr, rawMsg);
-                return KetQuaGuiTon.loiSku(err);
+                return kqLoi;
             }
         } catch (Exception ex) {
-            if (ex.getMessage() != null && (ex.getMessage().toLowerCase(Locale.ROOT).contains("abnormal") || ex.getMessage().toLowerCase(Locale.ROOT).contains("not found"))) {
+            String rawExMsg = ex.getMessage() != null ? ex.getMessage() : "";
+            String lowerEx = rawExMsg.toLowerCase(Locale.ROOT);
+            KetQuaGuiTon kqEx = phanLoaiKetQuaLoiShopee("EXCEPTION", rawExMsg);
+            if (kqEx.loiKenh()) {
+                ghiNhanSuCoKenhTuLoi(kenh, kqEx.lyDo(), 0, rawExMsg);
+                return kqEx;
+            }
+            if (lowerEx.contains("abnormal") || lowerEx.contains("banned") || lowerEx.contains("unlist")) {
+                String lyDoTamNgung = ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopee", rawExMsg);
+                dong.setChoPhepDongBo(false);
+                dong.setChiTietLoi(lyDoTamNgung);
+                xuLySanPhamBiTamKhoaShopee(kenh, itemId, lyDoTamNgung);
+                return KetQuaGuiTon.loiSku(lyDoTamNgung);
+            }
+            if (lowerEx.contains("not found") || lowerEx.contains("deleted")) {
                 xuLySanPhamBiXoaHoacBatThuongShopee(kenh, itemId, null);
             }
             return KetQuaGuiTon.loiSku(ThongDiep.vi("hienThiKenhPos.shopeeLoiDayTon", ex.getMessage()));
@@ -10655,6 +10740,9 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         if (ma == 401 || ma == 403) {
             return KetQuaGuiTon.loiCaKenh("Khóa truy cập Shopify không hợp lệ hoặc thiếu quyền ghi tồn kho");
         }
+        if (ma == 402 || ma == 423) {
+            return KetQuaGuiTon.loiCaKenh(ThongDiep.vi("kenhBan.shopifyGianHangBiKhoa402"));
+        }
         if (ma == 429) {
             return KetQuaGuiTon.loiCaKenh("Shopify đang giới hạn số lần gọi, vui lòng thử lại sau ít phút");
         }
@@ -10694,6 +10782,64 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             return;
         }
         node.forEach(con -> gomCauLoi(con, cau));
+    }
+
+    /** Phân loại phản hồi lỗi Shopee thành lỗi cả kênh (khóa shop/auth/rate limit) hoặc lỗi riêng SKU. */
+    KetQuaGuiTon phanLoaiKetQuaLoiShopee(String error, String rawMessage) {
+        String errLower = error != null ? error.toLowerCase(Locale.ROOT) : "";
+        String msgLower = rawMessage != null ? rawMessage.toLowerCase(Locale.ROOT) : "";
+        String combined = (errLower + " " + msgLower).trim();
+        if (combined.contains("shop is frozen") || combined.contains("shop is banned")
+                || combined.contains("error_shop_frozen") || combined.contains("error_shop_banned")
+                || errLower.contains("frozen") || errLower.contains("banned")) {
+            String statusText = error != null && !error.isBlank() ? error : rawMessage;
+            return KetQuaGuiTon.loiCaKenh(ThongDiep.vi("kenhBan.gianHangSanBiKhoa", "Shopee",
+                    statusText != null && !statusText.isBlank() ? statusText : "FROZEN/BANNED"));
+        }
+        if (combined.contains("error_auth") || combined.contains("invalid_access_token")
+                || combined.contains("invalid_refresh_token") || combined.contains("access_token")
+                || combined.contains("authorize")) {
+            return KetQuaGuiTon.loiCaKenh(phanLoaiLoiShopee(error, rawMessage));
+        }
+        if (combined.contains("rate limit") || combined.contains("too many") || combined.contains("429")) {
+            return KetQuaGuiTon.loiCaKenh(phanLoaiLoiShopee(error, rawMessage));
+        }
+        return KetQuaGuiTon.loiSku(phanLoaiLoiShopee(error, rawMessage));
+    }
+
+    /**
+     * Chỉ tự tạm ngưng kênh với lỗi persistent cấp gian hàng (shop bị khóa, 402/423, 401/403, token bị thu hồi/FROZEN/BANNED).
+     * Lỗi tạm thời (429, 5xx, timeout, giới hạn tần suất) tuyệt đối không tự tạm ngưng kênh.
+     */
+    void ghiNhanSuCoKenhTuLoi(KenhBanHang kenh, String lyDoLoi, int maHttp, String maLoiSan) {
+        if (kenh == null || kenh.getMaKenh() == null || kenhBanHangService == null) return;
+        String combined = ((lyDoLoi != null ? lyDoLoi : "") + " " + (maLoiSan != null ? maLoiSan : ""))
+                .toLowerCase(Locale.ROOT);
+        if (maHttp == 429 || maHttp >= 500
+                || combined.contains("429") || combined.contains("rate limit") || combined.contains("too many")
+                || combined.contains("frequency limit") || combined.contains("appcalllimit")
+                || combined.contains("giới hạn") || combined.contains("quá tải") || combined.contains("timeout")
+                || combined.contains("thử lại sau") || combined.contains("105003")) {
+            return;
+        }
+        if (maHttp == 402 || maHttp == 423
+                || combined.contains("frozen") || combined.contains("banned") || combined.contains("suspended")
+                || combined.contains("deactivated") || combined.contains("vacation")
+                || combined.contains("105004") || combined.contains("shop_status")
+                || combined.contains("tạm khóa") || combined.contains("đóng băng") || combined.contains("chưa thanh toán")) {
+            kenhBanHangService.ghiNhanSuCoKenh(kenh.getMaKenh(), KenhBanHangServiceImpl.SUC_KHOE_BI_KHOA, lyDoLoi, true);
+            return;
+        }
+        if (maHttp == 401 || maHttp == 403
+                || combined.contains("unauthorized") || combined.contains("forbidden")
+                || combined.contains("105001") || combined.contains("105002") || combined.contains("shop_cipher is invalid")
+                || combined.contains("illegalaccesstoken") || combined.contains("invalidaccesstoken")
+                || combined.contains("invalid access token") || combined.contains("token expired")
+                || combined.contains("error_auth") || combined.contains("invalid_access_token")
+                || combined.contains("invalid_refresh_token") || combined.contains("khóa truy cập")
+                || combined.contains("phiên kết nối") || combined.contains("ủy quyền lại")) {
+            kenhBanHangService.ghiNhanSuCoKenh(kenh.getMaKenh(), KenhBanHangServiceImpl.SUC_KHOE_LOI_UY_QUYEN, lyDoLoi, true);
+        }
     }
 
     /**
@@ -13733,6 +13879,33 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
     private static final Map<String, ShopeeCatalogCache> SHOPEE_CATALOG_CACHE_BY_SHOP = new ConcurrentHashMap<>();
 
     /**
+     * Xử lý riêng trường hợp sản phẩm trên Shopee bị tạm khóa / đình chỉ / bất thường / ẩn / chờ duyệt:
+     * GIỮ NGUYÊN maSanPhamKenh (không xóa về null), tắt đồng bộ tự động (choPhepDongBo = false),
+     * đặt trạng thái lỗi (that_bai) và ghi rõ nguyên nhân để hiển thị bên dưới SKU trên giao diện.
+     */
+    public void xuLySanPhamBiTamKhoaShopee(KenhBanHang kenh, Long itemId, String lyDoLoi) {
+        if (kenh == null || itemId == null || itemId <= 0) return;
+        log.warn("[SHOPEE-PRODUCT-LOCK] Sản phẩm Item ID {} trên Shopee đang tạm ngưng/bất thường. Giữ liên kết, tắt đồng bộ và ghi lý do.", itemId);
+        List<TrangThaiDongBoSanPham> list = trangThaiDongBoSanPhamRepository.findByKenhBanHangId(kenh.getId());
+        Instant now = Instant.now();
+        String prefix = itemId + ":";
+        String idStr = String.valueOf(itemId);
+        String reason = (lyDoLoi != null && !lyDoLoi.isBlank())
+                ? lyDoLoi
+                : ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopee", "abnormal/suspended");
+        for (TrangThaiDongBoSanPham m : list) {
+            String mspk = m.getMaSanPhamKenh();
+            if (mspk != null && (mspk.startsWith(prefix) || mspk.equals(idStr))) {
+                m.setChoPhepDongBo(false);
+                m.setTrangThaiDongBo("that_bai");
+                m.setChiTietLoi(reason);
+                m.setNgayDongBoCuoi(now);
+                trangThaiDongBoSanPhamRepository.save(m);
+            }
+        }
+    }
+
+    /**
      * Tự động xử lý khi phát hiện sản phẩm trên Shopee bị xóa hoặc ở trạng thái bất thường (abnormal/banned/deleted).
      * 1. Xóa sản phẩm khỏi bộ nhớ đệm ShopeeCatalogCache trong RAM.
      * 2. Gỡ bỏ maSanPhamKenh (= null) và chuyển về trạng thái chua_dong_bo cho toàn bộ các biến thể thuộc itemId đó.
@@ -15863,20 +16036,34 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                         String rawErr = res != null ? res.path("error").asText("") : "";
                         String rawMsg = res != null ? res.path("message").asText("Lỗi cập nhật tồn Shopee") : "";
                         String combined = (rawErr + " " + rawMsg).toLowerCase(Locale.ROOT);
-                        boolean biXoaTrenSan = combined.contains("not_found") || combined.contains("not exist")
+                        boolean biTamKhoaTrenSan = combined.contains("status is abnormal") || combined.contains("abnormal")
+                                || combined.contains("banned") || combined.contains("unlist") || combined.contains("reviewing");
+                        boolean biXoaHanTrenSan = !biTamKhoaTrenSan && (combined.contains("not_found") || combined.contains("not exist")
                                 || combined.contains("does not exist") || combined.contains("deleted")
-                                || combined.contains("item_status_deleted") || combined.contains("100010041")
-                                || combined.contains("status is abnormal") || combined.contains("abnormal");
+                                || combined.contains("item_status_deleted") || combined.contains("100010041"));
 
-                        String err = phanLoaiLoiShopee(rawErr, rawMsg);
-                        dong.setChiTietLoi(err);
-                        if (biXoaTrenSan) {
+                        KetQuaGuiTon kqLoi = phanLoaiKetQuaLoiShopee(rawErr, rawMsg);
+                        if (kqLoi.loiKenh()) {
+                            ghiNhanSuCoKenhTuLoi(kenh, kqLoi.lyDo(), 0, rawErr);
+                        }
+                        if (biTamKhoaTrenSan) {
+                            String lyDoTamNgung = ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopee",
+                                    rawMsg != null && !rawMsg.isBlank() ? rawMsg : kqLoi.lyDo());
+                            dong.setChoPhepDongBo(false);
+                            dong.setTrangThaiDongBo("that_bai");
+                            dong.setChiTietLoi(lyDoTamNgung);
+                            dong.setNgayDongBoCuoi(now);
+                            xuLySanPhamBiTamKhoaShopee(kenh, itemId, lyDoTamNgung);
+                        } else if (biXoaHanTrenSan) {
                             dong.setMaSanPhamKenh(null);
+                            dong.setChoPhepDongBo(false);
                             dong.setTrangThaiDongBo("chua_dong_bo");
-                            dong.setChiTietLoi("Sản phẩm đã bị xóa hoặc ở trạng thái bất thường trên Shopee. Hệ thống đã tự động gỡ liên kết để sẵn sàng tạo mới.");
+                            dong.setChiTietLoi("Sản phẩm đã bị xóa trên Shopee. Hệ thống đã tự động gỡ liên kết để sẵn sàng tạo mới.");
                             xuLySanPhamBiXoaHoacBatThuongShopee(kenh, itemId, String.valueOf(shopId) + (OmnichannelOrderSyncJob.isShopeeSandbox(kenh.getMaKenh()) ? "_SANDBOX" : "_OFFICIAL"));
                         } else {
+                            dong.setChiTietLoi(kqLoi.lyDo());
                             dong.setTrangThaiDongBo("that_bai");
+                            dong.setNgayDayTonCuoi(now);
                         }
                         trangThaiDongBoSanPhamRepository.save(dong);
                         soLoi++;
@@ -15885,22 +16072,38 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 }
             } catch (Exception ex) {
                 log.error("[SHOPEE-STOCK-BATCH] Lỗi đẩy tồn theo lô cho Item ID {}: {}", itemId, ex.getMessage());
-                String err = phanLoaiLoiShopee("EXCEPTION", ex.getMessage());
-                boolean biXoaTrenSan = ex.getMessage() != null && (ex.getMessage().toLowerCase(Locale.ROOT).contains("not found")
-                        || ex.getMessage().toLowerCase(Locale.ROOT).contains("404")
-                        || ex.getMessage().toLowerCase(Locale.ROOT).contains("abnormal"));
-                if (biXoaTrenSan) {
+                String rawExMsg = ex.getMessage() != null ? ex.getMessage() : "";
+                String lowerEx = rawExMsg.toLowerCase(Locale.ROOT);
+                KetQuaGuiTon kqLoi = phanLoaiKetQuaLoiShopee("EXCEPTION", rawExMsg);
+                if (kqLoi.loiKenh()) {
+                    ghiNhanSuCoKenhTuLoi(kenh, kqLoi.lyDo(), 0, rawExMsg);
+                }
+                boolean biTamKhoaTrenSan = lowerEx.contains("abnormal") || lowerEx.contains("banned") || lowerEx.contains("unlist");
+                boolean biXoaHanTrenSan = !biTamKhoaTrenSan && (lowerEx.contains("not found") || lowerEx.contains("404") || lowerEx.contains("100010041"));
+                String lyDoTamNgung = biTamKhoaTrenSan
+                        ? ThongDiep.vi("kenhBan.sanPhamNgungKinhDoanhTrenSan", "Shopee", rawExMsg)
+                        : null;
+                if (biTamKhoaTrenSan) {
+                    xuLySanPhamBiTamKhoaShopee(kenh, itemId, lyDoTamNgung);
+                } else if (biXoaHanTrenSan) {
                     xuLySanPhamBiXoaHoacBatThuongShopee(kenh, itemId, String.valueOf(shopId) + (OmnichannelOrderSyncJob.isShopeeSandbox(kenh.getMaKenh()) ? "_SANDBOX" : "_OFFICIAL"));
                 }
                 for (DongCanCapNhatShopee item : nhomDong) {
                     TrangThaiDongBoSanPham dong = item.dong();
-                    if (biXoaTrenSan) {
+                    if (biTamKhoaTrenSan) {
+                        dong.setChoPhepDongBo(false);
+                        dong.setTrangThaiDongBo("that_bai");
+                        dong.setChiTietLoi(lyDoTamNgung);
+                        dong.setNgayDongBoCuoi(now);
+                    } else if (biXoaHanTrenSan) {
                         dong.setMaSanPhamKenh(null);
+                        dong.setChoPhepDongBo(false);
                         dong.setTrangThaiDongBo("chua_dong_bo");
                         dong.setChiTietLoi("Sản phẩm không tìm thấy trên Shopee (đã bị xóa). Hệ thống đã tự động hủy liên kết.");
                     } else {
-                        dong.setChiTietLoi(err);
+                        dong.setChiTietLoi(kqLoi.lyDo());
                         dong.setTrangThaiDongBo("that_bai");
+                        dong.setNgayDayTonCuoi(now);
                     }
                     trangThaiDongBoSanPhamRepository.save(dong);
                     soLoi++;
