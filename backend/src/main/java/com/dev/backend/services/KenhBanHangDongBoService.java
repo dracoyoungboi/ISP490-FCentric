@@ -83,6 +83,15 @@ public interface KenhBanHangDongBoService {
 
         /** Ghi nhận số SKU bị bỏ qua trong đợt do tồn kho chưa đổi (hoặc đang backoff). */
         default void daBoQuaKhongDoi(int soSkuKhongDoi) {}
+
+        /** Ghi nhận tổng số sản phẩm có thay đổi thông tin/giá/ảnh cần đẩy ở bước cập nhật sản phẩm. */
+        default void batDauCapNhatSanPham(int tongSpDirty) {}
+
+        /** Cập nhật mã/tên sản phẩm đang xử lý lên snapshot tiến độ. */
+        default void dangCapNhatSanPham(String tenHoacMa) {}
+
+        /** Ghi nhận kết quả đẩy xong một sản phẩm dirty (số thông tin, số giá SKU và lỗi nếu có). */
+        default void daCapNhatSanPham(int thongTinOk, int giaOk, List<DongBoNgayDto.LoiSkuDto> loiMoi) {}
     }
 
     /** Có kênh bán hàng với mã (hoặc id) này không, cùng cách tìm kênh với các thao tác đồng bộ. */
@@ -254,5 +263,10 @@ public interface KenhBanHangDongBoService {
 
     /** Đẩy ngầm các thay đổi (thông tin, giá, ảnh hoặc tồn = 0 khi ngừng KD) sau khi transaction lưu sản phẩm đã commit. */
     default void xuLySuKienCapNhatSanPham(com.dev.backend.event.SanPhamDaCapNhatEvent event) {}
+
+    /** Đẩy toàn bộ sản phẩm đang có cờ thay đổi (dirty) của kênh trước pha đẩy tồn (Đồng bộ ngay). */
+    default DayThayDoiDirtyResultDto dayThayDoiSanPhamDirty(String maKenh, TheoDoiDayTon theoDoi) {
+        return DayThayDoiDirtyResultDto.builder().build();
+    }
 }
 
