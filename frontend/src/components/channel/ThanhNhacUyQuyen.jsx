@@ -2,25 +2,78 @@ import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "@/lib/thongBaoNhanh";
 import { xinRoiTrang } from "@/lib/chanRoiTrang";
+import { getApiErrorMessage } from "@/utils/apiError";
+import { kenhBanHangService } from "@/services/kenhBanHangService";
+import { taiLaiKenhDaKetNoi } from "@/components/channel/kenhDaKetNoi";
 import AttentionBar from "@/components/shared/AttentionBar";
 import { ngayThang } from "@/components/channel/ngay";
-import { hanUyQuyen, trangThaiKetNoi } from "@/components/channel/ketNoiKenh";
+import { hanUyQuyen, sucKhoeKenh, trangThaiKetNoi } from "@/components/channel/ketNoiKenh";
 import { cauLoiUyQuyen, moTrangUyQuyen } from "@/components/channel/uyQuyen";
-import { t } from "@/i18n";
+import { t, tDuLieu } from "@/i18n";
 
 /**
- * Thanh nhắc ủy quyền của sàn ủy quyền (KH mục B.5): hết hạn → đỏ (kể cả khi máy chủ không trả ngày hết hạn);
- * còn ≤ 7 ngày → vàng. "Ủy quyền lại" mở thẳng trang đồng ý của sàn (giữ nguyên cấu hình); đã hết hạn mà sàn có
- * nhập mã tay (tài khoản thử TikTok Shop) thì mở bước 1 Thiết lập để chọn cách. Shopify và gian hàng chưa kết nối
- * không có thanh này.
+ * Thanh nhắc sức khỏe & ủy quyền cho cả 4 sàn (Shopify, Lazada, TikTok Shop, Shopee):
+ * - Gian hàng bị khóa / tạm ngưng hoặc mất ủy quyền ở máy chủ (sucKhoeKenh.coSuCo) -> đỏ, kèm nút "Kiểm tra lại kết nối".
+ * - Ủy quyền hết hạn -> đỏ; còn ≤ 7 ngày -> vàng ("Ủy quyền lại").
  */
-export default function ThanhNhacUyQuyen({ san, ketNoi }) {
+export default function ThanhNhacUyQuyen({ san, ketNoi, onKhoiPhuc }) {
   const navigate = useNavigate();
   const [dangMo, setDangMo] = useState(false);
+  const [dangKiemTra, setDangKiemTra] = useState(false);
   const dangMoRef = useRef(false);
-  if (san?.kieuKetNoi !== "uy_quyen") return null;
-  const hetHan = trangThaiKetNoi(ketNoi) === "het_han";
+
+  const sucKhoe = sucKhoeKenh(ketNoi);
+  const ttKetNoi = trangThaiKetNoi(ketNoi);
+  const hetHan = ttKetNoi === "het_han";
   const han = hanUyQuyen(ketNoi);
+  const laSanUyQuyen = san?.kieuKetNoi === "uy_quyen";
+
+  const kiemTraLaiKetNoi = async () => {
+    if (dangKiemTra || !san?.ma) return;
+    setDangKiemTra(true);
+    try {
+      const kq = await kenhBanHangService.kiemTraSucKhoeKenh(san.ma);
+      await taiLaiKenhDaKetNoi();
+      const sau = sucKhoeKenh(kq);
+      if (!sau.coSuCo) {
+        toast.success(t("Kết nối {{ten}} đã hoạt động lại, đồng bộ tự động đã được khôi phục.", { ten: san.ten }));
+        onKhoiPhuc?.(kq);
+      } else {
+        toast.warning(tDuLieu(sau.lyDoLoiKenh) || t("Gian hàng {{ten}} vẫn đang gặp sự cố kết nối.", { ten: san.ten }));
+        onKhoiPhuc?.(kq);
+      }
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, t("Không kiểm tra được sức khỏe kênh {{ten}}", { ten: san.ten })));
+    } finally {
+      setDangKiemTra(false);
+    }
+  };
+
+  if (sucKhoe.coSuCo) {
+    const laBiKhoa = sucKhoe.trangThaiSucKhoe === "bi_khoa";
+    const tone = laBiKhoa || sucKhoe.trangThaiSucKhoe === "loi_uy_quyen" || ttKetNoi === "loi" ? "danger" : "warning";
+    const noiDungMacDinh = laBiKhoa
+      ? t("Gian hàng {{ten}} đang tạm khóa hoặc hạn chế trên sàn.", { ten: san?.ten ?? "" })
+      : t("Kết nối {{ten}} đang gặp sự cố.", { ten: san?.ten ?? "" });
+    const chiTiet = sucKhoe.lyDoLoiKenh ? tDuLieu(sucKhoe.lyDoLoiKenh) : noiDungMacDinh;
+    return (
+      <AttentionBar
+        count={1}
+        tone={tone}
+        actionLabel={dangKiemTra ? t("Đang kiểm tra…") : t("Kiểm tra lại kết nối")}
+        onAction={kiemTraLaiKetNoi}
+      >
+        <span>{chiTiet}</span>
+        {sucKhoe.tamNgungTuDong ? (
+          <span className="ml-1.5 font-medium">
+            {t("Đồng bộ tự động đang tạm ngưng để tránh lỗi lặp lại.")}
+          </span>
+        ) : null}
+      </AttentionBar>
+    );
+  }
+
+  if (!laSanUyQuyen) return null;
   if (!hetHan && !han?.sapHet) return null;
 
   // Mục nhập mã tay chỉ có ở khối "Ủy quyền đã hết hạn" của bước 1: sắp hết hạn thì mở thẳng trang của sàn

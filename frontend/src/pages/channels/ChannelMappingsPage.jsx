@@ -828,6 +828,13 @@ export default function ChannelMappingsPage() {
               {dangXuLyDong && dangChay?.ten === "thu-lai" ? t("Đang thử lại…") : t("Thử lại")}
             </button>
           </div>
+        ) : dong.chiTietLoi ? (
+          <p
+            className={cn("mt-1 max-w-[260px] truncate text-xs", laTamGiu ? "text-amber-700 font-normal" : "text-bo-danger")}
+            title={tDuLieu(dong.chiTietLoi)}
+          >
+            {tDuLieu(dong.chiTietLoi)}
+          </p>
         ) : null}
       </>
     );
@@ -922,7 +929,7 @@ export default function ChannelMappingsPage() {
           {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} className="shrink-0" /> : null}
           {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} className="shrink-0" /> : null}
         </div>
-        {dong.trangThaiLienKet !== "da_lien_ket" ? <div className="mt-1">{oTrangThai(dong, meta, dangXuLyDong)}</div> : null}
+        {dong.trangThaiLienKet !== "da_lien_ket" || Boolean(dong.chiTietLoi) ? <div className="mt-1">{oTrangThai(dong, meta, dangXuLyDong)}</div> : null}
       </div>
     );
     return (
@@ -1174,7 +1181,7 @@ export default function ChannelMappingsPage() {
             ) : null}
             {choDay ? <span className="font-medium text-amber-600">{coSo(seDay) ? t("→ sẽ đẩy {{seDay}}", { seDay: formatNumberOrDash(seDay) }) : t("Chờ đẩy")}</span> : null}
           </span>
-          {dong.trangThaiLienKet !== "da_lien_ket" ? (
+          {dong.trangThaiLienKet !== "da_lien_ket" || Boolean(dong.chiTietLoi) ? (
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
               {laLoiTamGiu(dong.chiTietLoi) ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20">
@@ -1184,7 +1191,7 @@ export default function ChannelMappingsPage() {
               ) : (
                 <StatusBadge label={meta.label} />
               )}
-              {dong.trangThaiLienKet === "loi" && dong.chiTietLoi ? (
+              {dong.chiTietLoi ? (
                 <span className={cn("w-full text-xs leading-4", laLoiTamGiu(dong.chiTietLoi) ? "text-amber-700 font-normal" : "text-bo-danger")}>{tDuLieu(dong.chiTietLoi)}</span>
               ) : null}
             </span>
@@ -1316,7 +1323,7 @@ export default function ChannelMappingsPage() {
       </div>
 
       <MockModeNotice show={isChannelMock} note={GHI_CHU_DU_LIEU_MAU_KENH} />
-      <ThanhNhacUyQuyen san={SAN} ketNoi={cfg.data} />
+      <ThanhNhacUyQuyen san={SAN} ketNoi={cfg.data} onKhoiPhuc={() => { cfg.reload(); taiLaiTatCa(); }} />
       {/* Lý do khóa các nút gọi sàn cho trình đọc màn hình (aria-describedby); người dùng chuột đọc ở chú thích của nút */}
       {lyDoHetHan ? (
         <span id={idLyDoHetHan} className="sr-only">

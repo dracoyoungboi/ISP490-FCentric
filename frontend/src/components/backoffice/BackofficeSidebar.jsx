@@ -26,7 +26,7 @@ import {
   hienKhoLamViecODaySidebar,
 } from "./sidebar.config";
 import SidebarKhoLamViec from "./SidebarKhoLamViec";
-import { useKenhDaKetNoi } from "@/components/channel/kenhDaKetNoi";
+import { useKenhDaKetNoi, useSucKhoeKenh } from "@/components/channel/kenhDaKetNoi";
 import { useSoChuyenKhoanCanXuLy } from "@/components/pos/payosCanXuLy";
 import { useSoHangChuaCoKe } from "@/components/kiem-ke/soHangChuaCoKe";
 import { useTaiTruocLienKet } from "@/lib/taiTrang";
@@ -173,6 +173,7 @@ export default function BackofficeSidebar() {
   const { open, isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   // Mục của từng sàn (khai báo `maKenh`) chỉ hiện khi gian hàng đã kết nối
   const kenhDaKetNoi = useKenhDaKetNoi();
+  const sucKhoeTheoKenh = useSucKhoeKenh();
   // Số đếm cạnh mục con khai báo `badge`
   const soChuyenKhoanCanXuLy = useSoChuyenKhoanCanXuLy();
   const soLoChuaCoKe = useSoHangChuaCoKe();
@@ -837,6 +838,12 @@ export default function BackofficeSidebar() {
     const isParentActive = visibleChildren.some((child) =>
       namTrongMuc(child.to, location.pathname),
     );
+    const sucKhoeMuc = item.maKenh ? sucKhoeTheoKenh[String(item.maKenh).toUpperCase()] : null;
+    const coSuCoKenh = Boolean(sucKhoeMuc?.coSuCo);
+    const laSuCoNang =
+      sucKhoeMuc?.trangThaiSucKhoe === "bi_khoa" ||
+      sucKhoeMuc?.trangThaiSucKhoe === "loi_uy_quyen" ||
+      Boolean(sucKhoeMuc?.tamNgungTuDong);
 
     // Mục có menu con giữ cùng một cây DOM ở cả hai trạng thái, chỉ đổi hành vi:
     // - Expanded: accordion một nhóm mở; thu gọn sidebar thì nhóm đang mở co lại
@@ -902,16 +909,25 @@ export default function BackofficeSidebar() {
             <Icon className="size-[18px]" />
             <span data-nhan className={cn("truncate", SIDEBAR_FADE)}>{item.label}</span>
             <span aria-hidden="true" className={cn("ml-auto flex shrink-0 items-center gap-2", SIDEBAR_FADE)}>
+              {coSuCoKenh ? (
+                <span
+                  title={t("Gian hàng đang gặp sự cố kết nối")}
+                  className={cn("size-2 rounded-full", laSuCoNang ? "bg-red-500" : "bg-amber-400")}
+                />
+              ) : null}
               {hienSoNhom ? <SoDemMenu so={tongSoDem} anChuDoc /> : null}
               <ChevronDown className="size-4 transition-transform group-data-[state=open]/collapsible:rotate-180" />
             </span>
           </SidebarMenuButton>
 
-          {/* Menu thu gọn: chấm đỏ góc trên phải icon nhóm khi trong nhóm có việc cần xử lý (số nằm trong aria-label) */}
-          {tongSoDem > 0 ? (
+          {/* Menu thu gọn: chấm đỏ góc trên phải icon nhóm khi trong nhóm có việc cần xử lý hoặc kênh có sự cố */}
+          {tongSoDem > 0 || coSuCoKenh ? (
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute left-[22px] top-[6px] hidden size-2 rounded-full bg-red-500 ring-2 ring-bo-sidebar group-data-[collapsible=icon]:block"
+              className={cn(
+                "pointer-events-none absolute left-[22px] top-[6px] hidden size-2 rounded-full ring-2 ring-bo-sidebar group-data-[collapsible=icon]:block",
+                coSuCoKenh && !laSuCoNang && tongSoDem === 0 ? "bg-amber-400" : "bg-red-500",
+              )}
             />
           ) : null}
 

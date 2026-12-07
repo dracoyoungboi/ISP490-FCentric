@@ -59,8 +59,11 @@ export default function SyncLogDetailSheet({ lienKet, open, onOpenChange, quyTac
             </SheetHeader>
 
             <div className="flex-1 overflow-y-auto px-5 pb-4">
-              {trangThai === "loi" ? (
-                <p role="alert" className="mt-4 rounded-lg bg-bo-danger-soft px-3 py-2.5 text-sm text-bo-danger">
+              {trangThai === "loi" || Boolean(lienKet.chiTietLoi) ? (
+                <p role="alert" className={trangThai === "loi"
+                  ? "mt-4 rounded-lg bg-bo-danger-soft px-3 py-2.5 text-sm text-bo-danger"
+                  : "mt-4 rounded-lg bg-amber-50 px-3 py-2.5 text-sm text-amber-800 border border-amber-200"}
+                >
                   {tDuLieu(lienKet.chiTietLoi) || t("Không đẩy được tồn kho lên sàn.")}
                 </p>
               ) : null}

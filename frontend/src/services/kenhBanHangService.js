@@ -145,6 +145,7 @@ const realApi = {
     apiClient.post(`${BASE}/${ma(maKenh)}/uy-quyen/hoan-tat`, { code, state: state ?? null, shopId: shopId ?? null }).then(data).catch(baoApiChuaCo(maKenh)),
   /** { connected, message, tenGianHang, shopIdSan, hanKhoa } */
   kiemTraKetNoi: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/kiem-tra-ket-noi`, {}).then(data).catch(baoApiChuaCo(maKenh)),
+  kiemTraSucKhoeKenh: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/suc-khoe/kiem-tra`, {}).then(data).catch(baoApiChuaCo(maKenh)),
   lamMoiToken: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/lam-moi-token`).then(data).catch(baoApiChuaCo(maKenh)),
 
   // ── Shopee APIs chi tiết (Shopee Open Platform v2) ──
@@ -425,6 +426,10 @@ const mockApi = {
   batDauUyQuyen: (maKenh) => kenhSanMock.batDauUyQuyen(maKenh),
   hoanTatUyQuyen: (maKenh, payload) => kenhSanMock.hoanTatUyQuyen(maKenh, payload),
   kiemTraKetNoi: (maKenh) => kenhSanMock.kiemTraKetNoi(maKenh),
+  kiemTraSucKhoeKenh: async (maKenh) => {
+    const kq = laShopify(maKenh) ? await kenhBanHangMock.getShopifyConfig().then(ketNoiShopifyMau) : await kenhSanMock.getKetNoi(maKenh);
+    return { ...kq, trangThaiSucKhoe: "binh_thuong", lyDoLoiKenh: null, tamNgungTuDong: false, thoiDiemLoiKenh: null };
+  },
   lamMoiToken: (maKenh) => kenhSanMock.lamMoiToken(maKenh),
   async ngatKetNoi(maKenh) {
     // Như máy chủ (NgatKetNoiKenhService): đang đồng bộ thì không ngắt; ngắt xong đặt trạng thái 0 (job bỏ qua kênh),
