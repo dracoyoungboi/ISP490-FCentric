@@ -5,6 +5,8 @@ import com.dev.backend.dto.response.BaoCaoSanPhamDTO;
 import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.repository.BaoCaoSanPhamRepository;
 import com.dev.backend.repository.BaoCaoSanPhamRepository.PhamVi;
+import com.dev.backend.repository.PhanLoaiTonKho;
+import com.dev.backend.repository.PhanLoaiTonKhoRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -14,11 +16,14 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import com.dev.backend.i18n.ThongDiep;
@@ -35,21 +40,24 @@ import com.dev.backend.i18n.ThongDiep;
  * - Khả dụng: tồn khả dụng trừ hàng đang giữ cho đơn bán chưa xuất và phiếu chuyển kho (như tồn đẩy lên sàn).
  * - Đủ bán (ngày) = khả dụng / (số bán / số ngày bán). Số ngày bán = số ngày của kỳ; hàng về kho lần đầu giữa kỳ thì tính
  *   từ ngày hàng về (hoặc ngày bán đầu tiên trong kỳ nếu sớm hơn), kẻo hàng mới về bán chưa được mấy ngày bị gọi là dư.
- * - Tình trạng: HET_HANG (khả dụng 0), BAN_CHAY_SAP_HET (có bán, đủ bán < 14 ngày), DU_HANG (có bán, đủ bán > 90 ngày),
- *   KHONG_BAN (còn hàng, không bán, hàng về kho lần đầu trước kỳ), BINH_THUONG (còn lại). Đủ bán và tình trạng tính trên
- *   số bán mọi kênh (lọc kênh chỉ đổi cột số bán, doanh thu).
+ * - Tình trạng: cùng luật với Báo cáo tồn kho (PhanLoaiTonKho), xét từng mã ở từng kho trong phạm vi rồi lấy mức tệ
+ *   nhất: HET_HANG (mọi mã ở mọi kho đều hết), SAP_HET (có mã ở một kho hết hoặc không quá tồn tối thiểu), CON_HANG (mọi
+ *   mã ở mọi kho trên tồn tối thiểu); null khi không có cặp (kho, mã) nào để xét (chưa từng nhập về, ngừng kinh doanh).
+ *   Mỗi mã (ma trận màu × size) cũng có tình trạng của riêng nó.
+ * - Không bán (khongBan): còn hàng, không bán ở kênh nào trong kỳ, hàng về kho lần đầu trước kỳ. Là bộ lọc theo số bán,
+ *   không phải tình trạng tồn. Đủ bán và khongBan tính trên số bán mọi kênh (lọc kênh chỉ đổi cột số bán, doanh thu).
  * - Sản phẩm ngừng hoạt động chỉ ẩn khi không phát sinh trong hai kỳ và không còn hàng (khả dụng, tồn, đang về đều 0).
  */
 @Service
 @RequiredArgsConstructor
 public class BaoCaoSanPhamService {
 
-    static final int SAP_HET_DUOI_NGAY = 14;
-    static final int DU_HANG_TREN_NGAY = 90;
+    public static final String HET_HANG = "HET_HANG", SAP_HET = "SAP_HET", CON_HANG = "CON_HANG";
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final BaoCaoSanPhamRepository repo;
     private final XuatBaoCaoService xuatBaoCaoService;
+    private final PhanLoaiTonKhoRepository phanLoaiTonKhoRepository;
 
     /** Ngày đầu, ngày cuối (đã cắt tới hôm nay), kỳ trước và số ngày của kỳ. */
     record Ky(LocalDate tu, LocalDate den, LocalDate tuTruoc, LocalDate denTruoc, int soNgay) {
@@ -147,6 +155,9 @@ public class BaoCaoSanPhamService {
                 .collect(Collectors.groupingBy(BaoCaoSanPhamRepository.TraQuay::sanPhamId));
         Map<Integer, List<BaoCaoSanPhamRepository.BanKenh>> kenhSp = repo.banTheoKenh(pv, k.tu(), k.den()).stream()
                 .collect(Collectors.groupingBy(BaoCaoSanPhamRepository.BanKenh::sanPhamId));
+        // Mức của từng mã ở từng kho trong phạm vi, cùng luật Báo cáo tồn kho
+        Map<Integer, List<String>> mucTheoBt = mucTheoBienThe(
+                phanLoaiTonKhoRepository.theoCap(null, phanLoaiTonKhoRepository.nguongMacDinh()).values(), pv);
 
         // Gom biến thể theo sản phẩm (giữ thứ tự màu, size của câu truy vấn)
         Map<Integer, List<BaoCaoSanPhamRepository.BienTheDong>> theoSp = new LinkedHashMap<>();
@@ -196,7 +207,8 @@ public class BaoCaoSanPhamService {
                     bts.add(BaoCaoSanPhamDTO.BienThe.builder()
                             .id(id).maSku(b.maSku()).mau(b.tenMau()).maMauHex(b.maMauHex()).size(b.tenSize())
                             .thuTuSize(b.thuTuSize()).giaBan(b.giaBan()).soLuong(bSl).doanhThu(bDt).giaVon(bGv)
-                            .soLuongHoan(bHoan).khaDung(bKd).dangVe(bVe).build());
+                            .soLuongHoan(bHoan).khaDung(bKd).dangVe(bVe)
+                            .tinhTrang(tinhTrang(mucTheoBt.getOrDefault(id, List.of()))).build());
                 }
             }
             boolean coBan = sl.signum() != 0 || slT.signum() != 0 || hoan.signum() != 0;
@@ -228,7 +240,8 @@ public class BaoCaoSanPhamService {
                     .soLuong(sl).soLuongTruoc(slT).doanhThu(dt).doanhThuTruoc(dtT).giaVon(g).loiNhuan(dt.subtract(g))
                     .soLuongHoan(hoan).soDon(soDon.getOrDefault(spId, 0L))
                     .khaDung(kd).dangVe(ve).giaTriTon(giaTri.setScale(0, RoundingMode.HALF_UP)).duBanNgay(duBan).soNgayBan(soNgayBan)
-                    .tinhTrang(tinhTrang(slMoiKenh, kd, duBan, nd, k.tu()))
+                    .tinhTrang(tinhTrang(dsBt.stream().flatMap(b -> mucTheoBt.getOrDefault(b.bienTheId(), List.<String>of()).stream()).toList()))
+                    .khongBan(khongBan(slMoiKenh, kd, nd, k.tu()))
                     .ngayBanCuoi(banCuoi.get(spId)).ngayNhapDau(nd)
                     .theoNgay(chuoi).theoKenh(kenhDs).bienThe(bts)
                     .build());
@@ -313,17 +326,39 @@ public class BaoCaoSanPhamService {
         }
     }
 
-    static String tinhTrang(BigDecimal sl, BigDecimal kd, BigDecimal duBan, LocalDate nhapDau, LocalDate tuKy) {
-        // Khả dụng 0: hết hàng, kể cả mã đang bán chạy (màn đưa mã có bán mà hết vào tab Sắp hết hàng)
-        if (kd.signum() <= 0) return "HET_HANG";
-        if (sl.signum() > 0) {
-            if (duBan.compareTo(BigDecimal.valueOf(SAP_HET_DUOI_NGAY)) < 0) return "BAN_CHAY_SAP_HET";
-            if (duBan.compareTo(BigDecimal.valueOf(DU_HANG_TREN_NGAY)) > 0) return "DU_HANG";
-            return "BINH_THUONG";
+    /** Mức của các cặp (kho, mã) trong phạm vi kho, gom theo mã (muc null — mã ngừng kinh doanh — vẫn giữ để bỏ qua). */
+    static Map<Integer, List<String>> mucTheoBienThe(Collection<PhanLoaiTonKhoRepository.Cap> caps, PhamVi pv) {
+        Set<Integer> kho = pv.tatCaKho() ? null : new HashSet<>(pv.khoIds());
+        Map<Integer, List<String>> m = new HashMap<>();
+        for (PhanLoaiTonKhoRepository.Cap c : caps) {
+            if (kho != null && !kho.contains(c.khoId())) continue;
+            m.computeIfAbsent(c.bienTheId(), x -> new ArrayList<>()).add(c.muc());
         }
-        // Hàng về kho lần đầu trong kỳ: chưa kịp bán, không gọi là không bán
-        if (nhapDau != null && !nhapDau.isBefore(tuKy)) return "BINH_THUONG";
-        return "KHONG_BAN";
+        return m;
+    }
+
+    /**
+     * Tình trạng từ mức của các cặp (kho, mã): mọi cặp hết → HET_HANG; có cặp hết hoặc sắp hết → SAP_HET; mọi cặp còn hàng
+     * → CON_HANG; không có cặp nào xét được (chưa từng nhập về kho trong phạm vi, ngừng kinh doanh) → null.
+     */
+    static String tinhTrang(Collection<String> dsMuc) {
+        boolean co = false, conHangNao = false, canhBao = false;
+        for (String m : dsMuc) {
+            if (m == null) continue;
+            co = true;
+            if (PhanLoaiTonKho.HET.equals(m)) canhBao = true;
+            else if (PhanLoaiTonKho.SAP.equals(m)) { canhBao = true; conHangNao = true; }
+            else conHangNao = true;
+        }
+        if (!co) return null;
+        if (!conHangNao) return HET_HANG;
+        return canhBao ? SAP_HET : CON_HANG;
+    }
+
+    /** Còn hàng mà không bán ở kênh nào trong kỳ; hàng về kho lần đầu trong kỳ thì chưa kịp bán, không tính. */
+    static boolean khongBan(BigDecimal slMoiKenh, BigDecimal kd, LocalDate nhapDau, LocalDate tuKy) {
+        if (kd.signum() <= 0 || slMoiKenh.signum() > 0) return false;
+        return nhapDau == null || nhapDau.isBefore(tuKy);
     }
 
     /** Hạng kỳ này và kỳ trước theo số lượng; nhóm A/B/C theo doanh thu cộng dồn. Danh sách xếp theo hạng. */

@@ -33,11 +33,13 @@ import java.util.function.Function;
 public final class BaoCaoSanPhamExcel extends KhuonExcelBaoCao {
 
     private static final Map<String, String> TINH_TRANG = Map.of(
-            "BAN_CHAY_SAP_HET", "Sắp hết hàng",
-            "DU_HANG", "Dư hàng",
-            "KHONG_BAN", "Không bán trong kỳ",
-            "HET_HANG", "Hết hàng",
-            "BINH_THUONG", "Bình thường");
+            BaoCaoSanPhamService.HET_HANG, "Hết hàng",
+            BaoCaoSanPhamService.SAP_HET, "Sắp hết hàng",
+            BaoCaoSanPhamService.CON_HANG, "Còn hàng");
+
+    private static boolean canhBao(String tinhTrang) {
+        return BaoCaoSanPhamService.HET_HANG.equals(tinhTrang) || BaoCaoSanPhamService.SAP_HET.equals(tinhTrang);
+    }
 
     /**
      * Tệp có giá vốn (BaoCaoSanPhamDTO.coGiaVon); false thì mọi trang bỏ giá vốn, lợi nhuận gộp, biên lãi, giá trị tồn.
@@ -164,7 +166,7 @@ public final class BaoCaoSanPhamExcel extends KhuonExcelBaoCao {
         r++;
 
         // --- V. Tình trạng hàng ---
-        o(s, r++, 0, "V. TÌNH TRẠNG HÀNG (khả dụng hiện tại so với tốc độ bán trong kỳ)", k("muc"));
+        o(s, r++, 0, "V. TÌNH TRẠNG HÀNG (số có thể bán so với tồn tối thiểu, như Báo cáo tồn kho)", k("muc"));
         int hV = r;
         // Không có giá vốn: bỏ cột Giá trị tồn, "Cách xác định" lùi về cột 4
         int cCach = gv ? 5 : 4;
@@ -172,11 +174,9 @@ public final class BaoCaoSanPhamExcel extends KhuonExcelBaoCao {
         else tieuDe(s, r++, 30, "STT", "Tình trạng", "Số sản phẩm", "Khả dụng", "Cách xác định", "", "", "");
         gop(s, hV, cCach, 7);
         String[][] tt = {
-                {"BAN_CHAY_SAP_HET", "Có bán, còn hàng, khả dụng đủ bán dưới " + BaoCaoSanPhamService.SAP_HET_DUOI_NGAY + " ngày"},
-                {"DU_HANG", "Có bán, khả dụng đủ bán trên " + BaoCaoSanPhamService.DU_HANG_TREN_NGAY + " ngày"},
-                {"KHONG_BAN", "Còn hàng nhưng không phát sinh bán trong kỳ; không tính sản phẩm mới về kho trong kỳ"},
-                {"HET_HANG", "Khả dụng bằng 0 (kể cả sản phẩm đang bán)"},
-                {"BINH_THUONG", "Còn lại"}};
+                {BaoCaoSanPhamService.HET_HANG, "Mọi mã của sản phẩm ở mọi kho đang xem đều hết hàng"},
+                {BaoCaoSanPhamService.SAP_HET, "Có mã ở một kho hết hàng hoặc có thể bán không quá tồn tối thiểu"},
+                {BaoCaoSanPhamService.CON_HANG, "Mọi mã ở mọi kho đang xem đều có thể bán trên tồn tối thiểu"}};
         int dauTt = r;
         for (int i = 0; i < tt.length; i++) {
             String ma = tt[i][0];
@@ -184,7 +184,7 @@ public final class BaoCaoSanPhamExcel extends KhuonExcelBaoCao {
             Row row = s.createRow(r);
             row.setHeightInPoints(30);
             o(row, 0, String.valueOf(i + 1), k("stt"));
-            o(row, 1, TINH_TRANG.get(ma), k(ma.equals("BAN_CHAY_SAP_HET") ? "chuDo" : "chu"));
+            o(row, 1, TINH_TRANG.get(ma), k(canhBao(ma) ? "chuDo" : "chu"));
             so(row, 2, BigDecimal.valueOf(ds.size()), k("so"));
             so(row, 3, cong(ds, BaoCaoSanPhamDTO.SanPham::getKhaDung), k("so"));
             if (gv) so(row, 4, cong(ds, BaoCaoSanPhamDTO.SanPham::getGiaTriTon), k("tien"));
@@ -432,8 +432,8 @@ public final class BaoCaoSanPhamExcel extends KhuonExcelBaoCao {
             // theo cột số bán (đang lọc kênh thì cột đó chỉ là số của kênh)
             soHoacTrong(row, c.i("du"), p.getDuBanNgay(), k("ngayBan"));
             o(row, c.i("abc"), p.getNhomAbc() == null ? "" : p.getNhomAbc(), k("stt"));
-            String tt = TINH_TRANG.getOrDefault(p.getTinhTrang(), "");
-            o(row, c.i("tinh"), tt, k("BAN_CHAY_SAP_HET".equals(p.getTinhTrang()) ? "chuDo" : "chuXuong"));
+            String tt = p.getTinhTrang() == null ? "" : TINH_TRANG.getOrDefault(p.getTinhTrang(), "");
+            o(row, c.i("tinh"), tt, k(canhBao(p.getTinhTrang()) ? "chuDo" : "chuXuong"));
             ngay(row, c.i("ban"), p.getNgayBanCuoi());
             r++;
         }
@@ -457,8 +457,9 @@ public final class BaoCaoSanPhamExcel extends KhuonExcelBaoCao {
         o(s, r++, cGhi, "Ghi chú: Dòng Cộng tự tính lại khi lọc. Số đơn ở dòng Cộng là số đơn khác nhau của cả kỳ (đơn có nhiều sản phẩm chỉ đếm một lần).", k("ghiChu"));
         o(s, r++, cGhi, "Hạng xếp theo số lượng bán; bằng nhau thì xếp theo doanh thu. Nhóm ABC theo doanh thu cộng dồn: A tới 80%, B tới 95%, C phần còn lại.", k("ghiChu"));
         o(s, r++, cGhi, "Đủ bán = khả dụng hiện tại / (số lượng bán mọi kênh / số ngày bán: " + bc.getSoNgay() + " ngày, hàng mới về giữa kỳ thì từ ngày về);"
-                + " dòng Cộng = khả dụng các dòng có bán / (cột số lượng bán / " + bc.getSoNgay() + " ngày). Sắp hết hàng: dưới "
-                + BaoCaoSanPhamService.SAP_HET_DUOI_NGAY + " ngày; dư hàng: trên " + BaoCaoSanPhamService.DU_HANG_TREN_NGAY + " ngày.", k("ghiChu"));
+                + " dòng Cộng = khả dụng các dòng có bán / (cột số lượng bán / " + bc.getSoNgay() + " ngày).", k("ghiChu"));
+        o(s, r++, cGhi, "Tình trạng tính như Báo cáo tồn kho (số có thể bán so với tồn tối thiểu của từng mã ở từng kho);"
+                + " sản phẩm lấy mức tệ nhất của các mã. Ô trống: sản phẩm chưa từng nhập về kho đang xem hoặc ngừng kinh doanh.", k("ghiChu"));
         o(s, r, cGhi, lapLuc(tin), k("ghiChu"));
 
         s.createFreezePane(c.i("dm"), h1 + 2);
