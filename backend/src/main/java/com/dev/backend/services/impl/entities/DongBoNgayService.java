@@ -3,7 +3,9 @@ package com.dev.backend.services.impl.entities;
 import com.dev.backend.i18n.DichCauDaLuu;
 import com.dev.backend.i18n.ThongDiep;
 import com.dev.backend.config.SecurityContextHolder;
+import com.dev.backend.dto.request.DayChonLienKetRequest;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
+import com.dev.backend.dto.response.customize.DayChonLienKetResultDto;
 import com.dev.backend.dto.response.customize.DayThayDoiDirtyResultDto;
 import com.dev.backend.dto.response.customize.DayTonResultDto;
 import com.dev.backend.dto.response.customize.DongBoNgayDto;
@@ -119,6 +121,72 @@ public class DongBoNgayService {
         return moi.chup();
     }
 
+    /**
+     * Đồng bộ chọn lọc cho danh sách SKU đã chọn:
+     * - TON hoặc GIA với <= 5 SKU hợp lệ: chạy đồng bộ ngay và trả danh sách dòng đã cập nhật.
+     * - > 5 SKU hoặc THONG_TIN_ANH / TRON_BO: chạy nền qua phiên dùng chung để không chặn HTTP request.
+     */
+    public DayChonLienKetResultDto dayChon(String maKenh, DayChonLienKetRequest request) {
+        String ma = chuanHoaMa(maKenh);
+        DayChonLienKetResultDto tomTat = dongBoService.xacThucVaTomTatDayChon(ma, request);
+        String pv = tomTat.getPhamVi();
+        int soHopLe = Math.max(0, tomTat.getTongYeuCau() - tomTat.getSoBoQuaNgung());
+        if (soHopLe == 0) {
+            return tomTat;
+        }
+        Phien dangChay = phienTheoKenh.get(ma);
+        if (dangChay != null && dangChay.dangChay()) {
+            return DayChonLienKetResultDto.builder()
+                    .chayNen(true)
+                    .phienNen(dangChay.chup())
+                    .phamVi(pv)
+                    .tongYeuCau(tomTat.getTongYeuCau())
+                    .soBoQuaNgung(tomTat.getSoBoQuaNgung())
+                    .soSanPhamCha(tomTat.getSoSanPhamCha())
+                    .build();
+        }
+        boolean chayNhanh = ("TON".equals(pv) || "GIA".equals(pv)) && soHopLe <= 5;
+        if (chayNhanh) {
+            return dongBoService.thucThiDayChonLienKet(
+                    ma,
+                    request.getLienKetIds(),
+                    pv,
+                    KenhBanHangDongBoService.TheoDoiDayTon.KHONG_THEO_DOI);
+        }
+        DongBoNgayDto phienDto = batDauChonLoc(ma, request.getLienKetIds(), pv);
+        return DayChonLienKetResultDto.builder()
+                .chayNen(true)
+                .phienNen(phienDto)
+                .phamVi(pv)
+                .tongYeuCau(tomTat.getTongYeuCau())
+                .soBoQuaNgung(tomTat.getSoBoQuaNgung())
+                .soSanPhamCha(tomTat.getSoSanPhamCha())
+                .build();
+    }
+
+    /** Khởi chạy phiên đồng bộ chọn lọc trên luồng nền, dùng chung khóa phiên theo kênh. */
+    public DongBoNgayDto batDauChonLoc(String maKenh, List<Integer> lienKetIds, String phamVi) {
+        String ma = chuanHoaMa(maKenh);
+        if (!dongBoService.coKenh(ma)) {
+            throw new CommonException(ThongDiep.of("kenhBan.khongTimThayKenhBanHang", ma), HttpStatus.NOT_FOUND, null);
+        }
+        dongBoService.kiemTraDaKetNoi(ma);
+        NguoiDungAuthInfo nguoi = SecurityContextHolder.getUser();
+        Integer khoId = SecurityContextHolder.getKhoId();
+        List<Integer> idsCopy = lienKetIds != null ? List.copyOf(lienKetIds) : List.of();
+        Phien moi = new Phien(ma, nguoi != null ? nguoi.getHoTen() : null, dongHo, false, idsCopy, phamVi);
+        Phien phien = phienTheoKenh.compute(ma, (k, cu) -> cu != null && cu.dangChay() ? cu : moi);
+        if (phien != moi) {
+            return phien.chup();
+        }
+        try {
+            luong.execute(() -> chay(moi, nguoi, khoId));
+        } catch (RejectedExecutionException e) {
+            moi.ketThuc(LOI, "Máy chủ đang tắt, chưa chạy được đồng bộ", null);
+        }
+        return moi.chup();
+    }
+
     /** Đợt gần nhất của kênh (đang chạy hoặc đã xong); null nếu chưa có đợt nào từ khi máy chủ khởi động. */
     public DongBoNgayDto hienTai(String maKenh) {
         Phien phien = phienTheoKenh.get(chuanHoaMa(maKenh));
@@ -166,6 +234,20 @@ public class DongBoNgayService {
         dongBoService.kiemTraDaKetNoi(phien.maKenh);
         if (phien.canDung()) {
             phien.ketThuc(DA_DUNG, null, null);
+            return;
+        }
+        if (phien.lienKetIds != null) {
+            DayChonLienKetResultDto kq = dongBoService.thucThiDayChonLienKet(
+                    phien.maKenh, phien.lienKetIds, phien.phamVi, phien);
+            if (kq != null && kq.getLoiKenh() != null) {
+                phien.ketThuc(LOI, kq.getLoiKenh(), null);
+                return;
+            }
+            if (phien.canDung()) {
+                phien.ketThuc(DA_DUNG, null, null);
+                return;
+            }
+            phien.ketThuc(XONG, null, 0);
             return;
         }
 
@@ -243,6 +325,8 @@ public class DongBoNgayService {
         final String maKenh;
         final String nguoiBam;
         final boolean epDayToanBo;
+        final List<Integer> lienKetIds;
+        final String phamVi;
         private final Clock dongHo;
         private final Instant batDau;
 
@@ -270,10 +354,16 @@ public class DongBoNgayService {
         private final List<DongBoNgayDto.LoiSkuDto> dsLoi = new ArrayList<>();
 
         Phien(String maKenh, String nguoiBam, Clock dongHo, boolean epDayToanBo) {
+            this(maKenh, nguoiBam, dongHo, epDayToanBo, null, null);
+        }
+
+        Phien(String maKenh, String nguoiBam, Clock dongHo, boolean epDayToanBo, List<Integer> lienKetIds, String phamVi) {
             this.maKenh = maKenh;
             this.nguoiBam = nguoiBam;
             this.dongHo = dongHo;
             this.epDayToanBo = epDayToanBo;
+            this.lienKetIds = lienKetIds;
+            this.phamVi = phamVi;
             this.batDau = dongHo.instant();
         }
 

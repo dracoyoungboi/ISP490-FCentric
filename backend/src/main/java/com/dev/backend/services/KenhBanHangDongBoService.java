@@ -1,9 +1,12 @@
 package com.dev.backend.services;
 
 import com.dev.backend.dto.request.CapNhatLienKetRequest;
+import com.dev.backend.dto.request.CapNhatTrangThaiLienKetHangLoatRequest;
+import com.dev.backend.dto.request.DayChonLienKetRequest;
 import com.dev.backend.dto.request.DayTonKenhRequest;
 import com.dev.backend.dto.request.KenhBanHangCaiDatRequest;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
+import com.dev.backend.dto.request.XoaLienKetHangLoatRequest;
 import com.dev.backend.dto.response.customize.*;
 import com.dev.backend.dto.response.entities.LienKetSanPhamDto;
 import org.springframework.data.domain.Page;
@@ -17,6 +20,10 @@ public interface KenhBanHangDongBoService {
     TaiSanPhamResultDto taiSanPhamTuKenh(String maKenh);
 
     TuDongLienKetResultDto tuDongLienKet(String maKenh);
+
+    default TuDongLienKetResultDto tuDongLienKet(String maKenh, boolean chiChuaLienKet) {
+        return tuDongLienKet(maKenh);
+    }
 
     Page<LienKetSanPhamDto> filterLienKet(String maKenh, String search, String trangThai, Pageable pageable);
 
@@ -267,6 +274,32 @@ public interface KenhBanHangDongBoService {
     /** Đẩy toàn bộ sản phẩm đang có cờ thay đổi (dirty) của kênh trước pha đẩy tồn (Đồng bộ ngay). */
     default DayThayDoiDirtyResultDto dayThayDoiSanPhamDirty(String maKenh, TheoDoiDayTon theoDoi) {
         return DayThayDoiDirtyResultDto.builder().build();
+    }
+
+    /** Kiểm tra quyền sở hữu IDOR và đếm số SKU hợp lệ cho đợt đẩy chọn lọc (dùng để quyết định đồng bộ/chạy nền). */
+    default DayChonLienKetResultDto xacThucVaTomTatDayChon(String maKenh, DayChonLienKetRequest request) {
+        return DayChonLienKetResultDto.builder().build();
+    }
+
+    /** Thực thi đẩy chọn lọc các SKU theo phạm vi TON | GIA | THONG_TIN_ANH | TRON_BO. */
+    default DayChonLienKetResultDto thucThiDayChonLienKet(
+            String maKenh,
+            List<Integer> lienKetIds,
+            String phamVi,
+            TheoDoiDayTon theoDoi) {
+        return DayChonLienKetResultDto.builder().build();
+    }
+
+    /** Bật/ngừng đồng bộ hàng loạt các SKU thuộc cùng một kênh bán hàng. */
+    default CapNhatTrangThaiHangLoatResultDto capNhatTrangThaiLienKetHangLoat(
+            String maKenh,
+            CapNhatTrangThaiLienKetHangLoatRequest request) {
+        return CapNhatTrangThaiHangLoatResultDto.builder().build();
+    }
+
+    /** Hủy liên kết hàng loạt các SKU thuộc cùng một kênh bán hàng. */
+    default int xoaLienKetHangLoat(String maKenh, XoaLienKetHangLoatRequest request) {
+        return 0;
     }
 }
 
