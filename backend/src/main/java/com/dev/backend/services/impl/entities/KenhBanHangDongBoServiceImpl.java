@@ -5367,6 +5367,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soBoQuaKhongDoi = 0;
         boolean boQuaBackoffLoi = theoDoi.boQuaBackoffLoi();
         boolean epDayToanBo = theoDoi.epDayToanBo();
+        Instant now = Instant.now();
 
         for (TrangThaiDongBoSanPham dong : dongCanDay) {
             BienTheSanPham bt = dong.getBienTheSanPham();
@@ -5385,8 +5386,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
                 continue;
             }
             // Chống spam lặp lỗi (Delta Sync bảo vệ quota) cho job định kỳ; Đồng bộ ngay (boQuaBackoffLoi = true) thử lại ngay
-            if (!epDayToanBo && !boQuaBackoffLoi && !daThanhCong && soTonKhongDoi && dong.getNgayDongBoCuoi() != null
-                    && java.time.Duration.between(dong.getNgayDongBoCuoi(), Instant.now()).toMinutes() < 60) {
+            if (canBoQuaBackoffLoi(dong, soDay, now, epDayToanBo, boQuaBackoffLoi)) {
                 soBoQuaKhongDoi++;
                 continue;
             }
@@ -5461,7 +5461,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soLoi = 0;
         String loiKenh = null;
         boolean dungTheoYeuCau = false;
-        Instant now = Instant.now();
+        now = Instant.now();
 
         theoDoi.batDauDay(dirtyList.size());
 
@@ -5812,7 +5812,9 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         List<DongCanCapNhat> dirtyList = new ArrayList<>();
         Map<Integer, Map<String, Integer>> lzdWhQtyByDongId = new HashMap<>();
         int soBoQuaKhongDoi = 0;
+        boolean boQuaBackoffLoi = theoDoi.boQuaBackoffLoi();
         boolean epDayToanBo = theoDoi.epDayToanBo();
+        Instant now = Instant.now();
 
         for (TrangThaiDongBoSanPham dong : dongCanDay) {
             BienTheSanPham bt = dong.getBienTheSanPham();
@@ -5834,6 +5836,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             boolean daThanhCong = "thanh_cong".equalsIgnoreCase(dong.getTrangThaiDongBo());
             boolean soTonKhongDoi = dong.getSoLuongDaDay() != null && dong.getSoLuongDaDay().equals(soDay);
             if (!epDayToanBo && daThanhCong && soTonKhongDoi) {
+                soBoQuaKhongDoi++;
+                continue;
+            }
+            if (canBoQuaBackoffLoi(dong, soDay, now, epDayToanBo, boQuaBackoffLoi)) {
                 soBoQuaKhongDoi++;
                 continue;
             }
@@ -5886,7 +5892,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soLoi = 0;
         String loiKenh = null;
         boolean dungTheoYeuCau = false;
-        Instant now = Instant.now();
+        now = Instant.now();
 
         theoDoi.batDauDay(dirtyList.size());
 
@@ -6140,6 +6146,71 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             log.debug("[SHOPIFY-SYNC] Kênh {} chưa có SKU bật đồng bộ.", kenh.getMaKenh());
         }
 
+        // Lazy Shopify Catalog Load: tính Delta Sync và backoff 60 phút trước khi mở kết nối/tải catalog Shopify
+        KenhKhoMappingConfigDto mappingCfg = layCauHinhKhoMappingDaLuu("SHOPIFY");
+        boolean shopifyDaKho = mappingCfg != null && Boolean.TRUE.equals(mappingCfg.getCheDoDaKho())
+                && mappingCfg.getDanhSachKho() != null && mappingCfg.getDanhSachKho().size() >= 2;
+        Map<Integer, Boolean> laKhoTongMap = shopifyDaKho ? taiBanDoLaKhoTong() : Collections.emptyMap();
+
+        // Delta Sync: Lọc danh sách SKU cần đẩy (khi bật đa kho Shopify so sánh theo từng cặp bienTheId + locationId)
+        List<DongCanCapNhat> dirtyList = new ArrayList<>();
+        Map<Integer, Map<Long, Integer>> expectedTheoSku = new HashMap<>();
+        int soBoQuaKhongDoi = 0;
+        boolean boQuaBackoffLoi = theoDoi.boQuaBackoffLoi();
+        boolean epDayToanBo = theoDoi.epDayToanBo();
+        Instant now = Instant.now();
+
+        for (TrangThaiDongBoSanPham dong : dongCanDay) {
+            BienTheSanPham bt = dong.getBienTheSanPham();
+            if (bt == null) continue;
+            boolean khongDoi;
+            int soDay;
+            if (shopifyDaKho && bt.getId() != null) {
+                Map<Long, Integer> expectedLocs = tinhTonTheoLocationShopify(
+                        bt.getId(), mappingCfg, tyLe, tonDem, nguongVe0, laKhoTongMap,
+                        dong.getBufferPercent(), resolveEffectiveRtThreshold(dong));
+                soDay = expectedLocs.values().stream().mapToInt(Integer::intValue).sum();
+                expectedTheoSku.put(bt.getId(), expectedLocs);
+                Map<Long, Integer> prevLocs = docTonDaDayTheoKhoShopify(bt.getId());
+                khongDoi = "thanh_cong".equalsIgnoreCase(dong.getTrangThaiDongBo())
+                        && Objects.equals(dong.getSoLuongDaDay(), soDay)
+                        && !expectedLocs.isEmpty()
+                        && prevLocs != null
+                        && prevLocs.equals(expectedLocs);
+            } else {
+                soDay = tinhSoTonDayVoiSkuBuffer(khaDungToanChuoi(bt.getId()), tyLe, tonDem, nguongVe0, dong.getBufferPercent(), resolveEffectiveRtThreshold(dong));
+                khongDoi = dong.getSoLuongDaDay() != null
+                        && dong.getSoLuongDaDay().equals(soDay)
+                        && "thanh_cong".equalsIgnoreCase(dong.getTrangThaiDongBo());
+            }
+            if ((!epDayToanBo && khongDoi) || canBoQuaBackoffLoi(dong, soDay, now, epDayToanBo, boQuaBackoffLoi)) {
+                soBoQuaKhongDoi++;
+            } else {
+                dirtyList.add(new DongCanCapNhat(dong, soDay, dong.getMaSanPhamKenh(), bt.getMaSku()));
+            }
+        }
+
+        if (dirtyList.isEmpty()) {
+            theoDoi.daBoQuaKhongDoi(soBoQuaKhongDoi);
+            theoDoi.batDauDay(0);
+            if (!dongCanDay.isEmpty()) {
+                lanDayTonCuoi.put(kenh.getId(), now);
+            }
+            log.info("[SHOPIFY-SYNC-DELTA] Đẩy tồn Shopify {}: tổng {} SKU, 0 SKU dirty (bỏ qua {} SKU), bỏ qua gọi moKetNoiDayTon (tiết kiệm 100% quota API).",
+                    maKenh, dongCanDay.size(), soBoQuaKhongDoi);
+            String moTa = moTaKetQuaDayTon(maKenh, null, 0, 0, 0, null);
+            if (soBoQuaKhongDoi > 0) {
+                moTa += " (bỏ qua " + soBoQuaKhongDoi + " SKU không đổi)";
+            }
+            ghiNhatKy(kenh.getId(), IHanhDong.dong_bo_ton_kho, moTa);
+            return DayTonResultDto.builder()
+                    .soDong(soBoQuaKhongDoi)
+                    .soLoi(0)
+                    .soChuaDay(0)
+                    .loiKenh(null)
+                    .build();
+        }
+
         // Không ném lỗi: các dòng Shopify đã nhận trước khi gặp lỗi cả gian hàng vẫn phải được lưu
         KetNoiDayTon ketNoi = moKetNoiDayTon(kenh);
         String loiKenh = ketNoi.lyDoLoi();
@@ -6149,48 +6220,8 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         int soThanhCong = 0;
         int soLoi = 0;
         int daXuLy = 0;
-        int soBoQuaKhongDoi = 0;
-        boolean epDayToanBo = theoDoi.epDayToanBo();
         boolean dungTheoYeuCau = false;
         if (loiKenh == null) {
-            KenhKhoMappingConfigDto mappingCfg = layCauHinhKhoMappingDaLuu("SHOPIFY");
-            boolean shopifyDaKho = mappingCfg != null && Boolean.TRUE.equals(mappingCfg.getCheDoDaKho())
-                    && mappingCfg.getDanhSachKho() != null && mappingCfg.getDanhSachKho().size() >= 2;
-            Map<Integer, Boolean> laKhoTongMap = shopifyDaKho ? taiBanDoLaKhoTong() : Collections.emptyMap();
-
-            // Delta Sync: Lọc danh sách SKU cần đẩy (khi bật đa kho Shopify so sánh theo từng cặp bienTheId + locationId)
-            List<DongCanCapNhat> dirtyList = new ArrayList<>();
-            Map<Integer, Map<Long, Integer>> expectedTheoSku = new HashMap<>();
-            for (TrangThaiDongBoSanPham dong : dongCanDay) {
-                BienTheSanPham bt = dong.getBienTheSanPham();
-                if (bt == null) continue;
-                boolean khongDoi;
-                int soDay;
-                if (shopifyDaKho && bt.getId() != null) {
-                    Map<Long, Integer> expectedLocs = tinhTonTheoLocationShopify(
-                            bt.getId(), mappingCfg, tyLe, tonDem, nguongVe0, laKhoTongMap,
-                            dong.getBufferPercent(), resolveEffectiveRtThreshold(dong));
-                    soDay = expectedLocs.values().stream().mapToInt(Integer::intValue).sum();
-                    expectedTheoSku.put(bt.getId(), expectedLocs);
-                    Map<Long, Integer> prevLocs = docTonDaDayTheoKhoShopify(bt.getId());
-                    khongDoi = "thanh_cong".equalsIgnoreCase(dong.getTrangThaiDongBo())
-                            && Objects.equals(dong.getSoLuongDaDay(), soDay)
-                            && !expectedLocs.isEmpty()
-                            && prevLocs != null
-                            && prevLocs.equals(expectedLocs);
-                } else {
-                    soDay = tinhSoTonDayVoiSkuBuffer(khaDungToanChuoi(bt.getId()), tyLe, tonDem, nguongVe0, dong.getBufferPercent(), resolveEffectiveRtThreshold(dong));
-                    khongDoi = dong.getSoLuongDaDay() != null
-                            && dong.getSoLuongDaDay().equals(soDay)
-                            && "thanh_cong".equalsIgnoreCase(dong.getTrangThaiDongBo());
-                }
-                if (!epDayToanBo && khongDoi) {
-                    soBoQuaKhongDoi++;
-                } else {
-                    dirtyList.add(new DongCanCapNhat(dong, soDay, dong.getMaSanPhamKenh(), bt.getMaSku()));
-                }
-            }
-
             theoDoi.daBoQuaKhongDoi(soBoQuaKhongDoi);
             log.info("[SHOPIFY-SYNC] Đẩy tồn Shopify {}: tổng {} SKU, cần đẩy {} SKU dirty, bỏ qua {} SKU không đổi số tồn (ép đẩy toàn bộ: {}).",
                     maKenh, dongCanDay.size(), dirtyList.size(), soBoQuaKhongDoi, epDayToanBo);
@@ -6284,6 +6315,11 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         List<TrangThaiDongBoSanPham> mappings = trangThaiDongBoSanPhamRepository.findByBienTheSanPhamId(bienTheSanPhamId);
         for (TrangThaiDongBoSanPham m : mappings) {
             if (m.getKenhBanHang() == null || !Integer.valueOf(1).equals(m.getKenhBanHang().getTrangThai()) || !duocDayTon(m)) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(m.getKenhBanHang().getTamNgungTuDong())) {
+                log.info("[JOB-03 Real-time] Kênh {} đang tạm ngưng tự động do sự cố ({}), bỏ qua đẩy tồn khẩn cấp SKU ID {}",
+                        m.getKenhBanHang().getMaKenh(), m.getKenhBanHang().getTrangThaiSucKhoe(), bienTheSanPhamId);
                 continue;
             }
             String maKenhCuaDong = m.getKenhBanHang().getMaKenh();
@@ -9149,6 +9185,30 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         return "thanh_cong".equals(dong.getTrangThaiDongBo()) || "that_bai".equals(dong.getTrangThaiDongBo());
     }
 
+    /** Kiểm tra có bỏ qua đẩy lại SKU đang {@code that_bai} theo cơ chế backoff 60 phút hay không. */
+    static boolean canBoQuaBackoffLoi(
+            TrangThaiDongBoSanPham dong,
+            int soDay,
+            Instant now,
+            boolean epDayToanBo) {
+        return canBoQuaBackoffLoi(dong, soDay, now, epDayToanBo, false);
+    }
+
+    static boolean canBoQuaBackoffLoi(
+            TrangThaiDongBoSanPham dong,
+            int soDay,
+            Instant now,
+            boolean epDayToanBo,
+            boolean boQuaBackoffLoi) {
+        if (epDayToanBo || boQuaBackoffLoi || dong == null) return false;
+        if (!"that_bai".equalsIgnoreCase(dong.getTrangThaiDongBo())) return false;
+        if (!Objects.equals(dong.getSoLuongDaDay(), soDay)) return false;
+        Instant mocThu = dong.getNgayDayTonCuoi() != null ? dong.getNgayDayTonCuoi() : dong.getNgayDongBoCuoi();
+        if (mocThu == null) return false;
+        Instant mocHienTai = now != null ? now : Instant.now();
+        return Duration.between(mocThu, mocHienTai).toMinutes() < 60;
+    }
+
     /**
      * Gửi số tồn của một dòng liên kết lên Shopify rồi ghi kết quả vào dòng (nơi gọi tự save).
      * Thành công: lưu số và giờ Shopify đã nhận, dòng đang lỗi trở lại "thanh_cong".
@@ -9218,6 +9278,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         } else if (!kq.loiKenh()) {
             dong.setTrangThaiDongBo("that_bai");
             dong.setChiTietLoi(kq.lyDo());
+            dong.setNgayDayTonCuoi(now);
             dong.setNgayDongBoCuoi(now);
         }
         return kq;
@@ -15956,6 +16017,7 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
         // Bỏ qua các SKU đã đẩy thành công và số tồn giữ nguyên -> Tiết kiệm 100% quota API
         // ═══════════════════════════════════════════════════════════════════
         int soBoQuaKhongDoi = 0;
+        boolean boQuaBackoffLoi = theoDoi.boQuaBackoffLoi();
         boolean epDayToanBo = theoDoi.epDayToanBo();
         List<DongCanCapNhatShopee> dirtyList = new ArrayList<>();
 
@@ -15969,6 +16031,10 @@ public class KenhBanHangDongBoServiceImpl implements KenhBanHangDongBoService {
             boolean daThanhCong = "thanh_cong".equalsIgnoreCase(dong.getTrangThaiDongBo());
             boolean soTonKhongDoi = dong.getSoLuongDaDay() != null && dong.getSoLuongDaDay().equals(soDay);
             if (!epDayToanBo && daThanhCong && soTonKhongDoi) {
+                soBoQuaKhongDoi++;
+                continue;
+            }
+            if (canBoQuaBackoffLoi(dong, soDay, now, epDayToanBo, boQuaBackoffLoi)) {
                 soBoQuaKhongDoi++;
                 continue;
             }
