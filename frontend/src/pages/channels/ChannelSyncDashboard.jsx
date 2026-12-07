@@ -238,10 +238,15 @@ function TongQuanGianHang() {
           </div>
           {/* max-w-full: màn hẹp thì nút xuống dòng dưới tên gian hàng (ml-auto giữ bên phải), không lẹm ra ngoài */}
           <div className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2">
-            <Button variant="outline" size="sm" asChild>
+            {/* Cùng kiểu với nút Đồng bộ ngay đứng cạnh (cao 36 px, bo 8 px, viền xám); tên khớp trang đích trên menu */}
+            <Button
+              variant="outline"
+              asChild
+              className="group h-9 gap-2 rounded-lg border-bo-border bg-white px-3.5 text-bo-foreground hover:bg-bo-surface-subtle hover:text-bo-foreground max-sm:h-11"
+            >
               <Link to={duongDanBaoCaoDongBoKenh(SAN.maKenh)}>
-                <BarChart3 className="mr-1.5 size-4" aria-hidden="true" />
-                {t("Hiệu năng & Đề xuất đồng bộ")}
+                <BarChart3 className="size-4 text-bo-muted transition-colors group-hover:text-bo-foreground" aria-hidden="true" />
+                {t("Báo cáo đồng bộ")}
               </Link>
             </Button>
             <NutDongBoNgay

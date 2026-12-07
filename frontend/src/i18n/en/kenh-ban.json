@@ -959,7 +959,7 @@
   "Tất cả kênh": "All channels",
   "Báo cáo đồng bộ kênh": "Channel sync report",
   "Báo cáo đồng bộ kênh — {{kenh}}": "Channel sync report — {{kenh}}",
-  "Hiệu năng & Đề xuất đồng bộ": "Performance & buffer tuning",
+  "Báo cáo đồng bộ": "Sync report",
   "Không tải được dữ liệu hiệu năng đồng bộ đa kênh.": "Could not load omnichannel sync performance data.",
   "Chọn ít nhất 1 liên kết SKU để áp dụng cấu hình.": "Select at least 1 SKU mapping to apply settings.",
   "Đã áp dụng cấu hình giữ tồn an toàn và ngưỡng đồng bộ tức thời.": "Applied buffer and real-time sync threshold settings.",
