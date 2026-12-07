@@ -32,7 +32,7 @@ import FilterSelect from "@/components/shared/FilterSelect";
 import MockModeNotice from "@/components/shared/MockModeNotice";
 import BieuTuongKenhDon from "@/components/channel/BieuTuongKenhDon";
 import OrderFlagBadges from "@/components/channel/OrderFlagBadges";
-import { CHANNELS, MARKETPLACE_FILTER_OPTIONS } from "@/constants/channel";
+import { MARKETPLACE_FILTER_OPTIONS } from "@/constants/channel";
 import { DON_BAN_HANG_TABS, DON_BAN_HANG_THANH_TOAN, getDonBanHangStatus } from "@/constants/donBanHang";
 import useDemTheoTrangThai from "@/hooks/useDemTheoTrangThai";
 import useTabTrenUrl from "@/hooks/useTabTrenUrl";
@@ -40,12 +40,14 @@ import useTaiLaiDanhSach from "@/hooks/useTaiLaiDanhSach";
 import useDonHangRealtime from "@/hooks/useDonHangRealtime";
 import useTuKhoaTuUrl, { docTuKhoaUrl } from "@/hooks/useTuKhoaTuUrl";
 import { trangCuoiNeuVuot } from "@/lib/tinhTaiLai";
+import { hienThiThucNhanDon } from "@/components/ban-hang/chi-tiet-don-ban/tinhDonBan";
 import { t } from "@/i18n";
 
-// Lọc theo kênh (S-OC-05): filters kenhBanHang.id EQUALS <id> trên POST /don-ban-hang/filter
+// Lọc theo kênh (S-OC-05): đơn sàn lọc kenhBanHang.id EQUALS <id> trên POST /don-ban-hang/filter.
+// Đơn POS không gắn kênh bán hàng nên lọc bằng trường ảo laDonTaiQuay (đơn có thanh toán tại quầy).
 const ORDER_CHANNEL_OPTIONS = [
   ...MARKETPLACE_FILTER_OPTIONS.map((o) => ({ ...o, label: t(o.label) })),
-  { value: "pos", label: "POS", id: CHANNELS.POS.id },
+  { value: "pos", label: t("Bán hàng tại quầy"), taiQuay: true },
 ];
 
 // Lọc theo trạng thái thanh toán lưu trên đơn (đơn sàn theo sàn, đơn tại quầy đã thu)
@@ -109,7 +111,9 @@ function buildFilterList({ keyword, kenh, tuNgay, denNgay, trangThai, thanhToan 
   }
 
   const kenhOption = ORDER_CHANNEL_OPTIONS.find((option) => option.value === kenh);
-  if (kenhOption?.id) {
+  if (kenhOption?.taiQuay) {
+    filterList.push({ fieldName: "laDonTaiQuay", operation: "EQUALS", value: true });
+  } else if (kenhOption?.id) {
     filterList.push({
       fieldName: "kenhBanHang.id",
       operation: "EQUALS",
@@ -506,7 +510,7 @@ export default function DonBanHangList() {
                     <span className="min-w-0 truncate text-sm font-semibold text-bo-foreground">{item.khachHang?.tenKhachHang || t("Khách lẻ")}</span>
                     <span className="flex items-baseline justify-between gap-3 text-[13px] text-bo-muted">
                       <span className="min-w-0 truncate">{formatDate(item.ngayDatHang)}{item.khoXuat?.tenKho ? ` · ${item.khoXuat.tenKho}` : ""}</span>
-                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-foreground">{formatCurrency(item.tongCong)}</span>
+                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-foreground">{hienThiThucNhanDon(item, formatCurrency)}</span>
                     </span>
                     {/* Cùng thẻ thanh toán với cột Thanh toán của bảng ("Chưa thanh toán" của đơn sàn không tô màu nhắc) */}
                     {item.trangThaiThanhToan ? (
@@ -538,7 +542,7 @@ export default function DonBanHangList() {
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Khách hàng")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Kho xuất")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày chốt đơn")}</th>
-                <th className="h-10 whitespace-nowrap px-3 text-right tabular-nums text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Tổng tiền")}</th>
+                <th className="h-10 whitespace-nowrap px-3 text-right tabular-nums text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Thực nhận")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thanh toán")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-center text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thao tác")}</th>
@@ -586,7 +590,7 @@ export default function DonBanHangList() {
                     </td>
                     <td className="whitespace-nowrap px-3 py-3 text-right tabular-nums">
                       <span className="font-semibold text-bo-foreground">
-                        {formatCurrency(item.tongCong)}
+                        {hienThiThucNhanDon(item, formatCurrency)}
                       </span>
                       {item.trangThaiThanhToan ? (
                         <div className="mt-0.5 hidden text-xs text-bo-muted cam-ung:max-lg:block">

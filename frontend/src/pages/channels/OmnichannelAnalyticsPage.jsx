@@ -47,6 +47,19 @@ function chuanHoaGianHangVaSan(it) {
   return { tenGianHang, tenSan };
 }
 
+function tinhTyTrongPos(it) {
+  const raw = it?.rPos ?? it?.rpos;
+  if (raw !== null && raw !== undefined && raw !== "" && Number.isFinite(Number(raw))) {
+    return Math.max(0, Math.min(1, Number(raw)));
+  }
+  const total = Number(it?.totalSoldN ?? 0);
+  const pos = Number(it?.posSoldN ?? 0);
+  if (Number.isFinite(total) && total > 0 && Number.isFinite(pos) && pos >= 0) {
+    return Math.max(0, Math.min(1, pos / total));
+  }
+  return 0;
+}
+
 /**
  * Nút "i" cạnh tiêu đề (chốt 23/11): báo cáo đo mọi lần gọi API sàn (OmnichannelTelemetryInterceptor, cả đẩy tồn,
  * lấy đơn, sản phẩm) nên không nói "tỷ lệ cập nhật tồn". Nút áp dụng gợi ý chỉ hiện cho quản trị viên (isAdmin),
@@ -68,12 +81,19 @@ function GiaiThichBaoCao() {
   );
 }
 
+/**
+ * Màn 2 (DSS Báo cáo Đồng bộ Kênh — Route /channels/analytics).
+ * - Khi mở trang / đổi kỳ / đổi kênh: gọi song song 2 GET (`getOverview`, `getSyncRecommendations`).
+ * - Sửa ô Buffer% & Ngưỡng tức thời: tính xem trước `computePreviewPublished` ngay trên FE (0 API).
+ * - Chỉ Quản trị viên (`isAdmin`) bấm "Áp dụng đề xuất" mới gọi POST lưu xuống DB.
+ */
 export default function OmnichannelAnalyticsPage() {
   const userRole = localStorage.getItem("role") || "";
   const isAdmin = hasAnyRole([userRole], [ROLES.QUAN_TRI_VIEN]);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const channel = layKenhTuSearchParams(searchParams);
+  // reqIdRef chống race condition khi user đổi bộ lọc liên tiếp khiến response cũ về đè response mới
   const reqIdRef = useRef(0);
 
   const [range, setRange] = useState("24h");
@@ -87,6 +107,7 @@ export default function OmnichannelAnalyticsPage() {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [editMap, setEditMap] = useState({});
 
+  // Đổi dropdown kênh bán → cập nhật query URL (?channel=...) để giữ bộ lọc khi tải lại và kích hoạt loadData()
   const handleChannelChange = useCallback(
     (nextVal) => {
       const normalized = chuanHoaKenhBaoCao(nextVal);
@@ -107,6 +128,7 @@ export default function OmnichannelAnalyticsPage() {
     [setSearchParams],
   );
 
+  // Mở trang hoặc đổi range/days/channel -> gọi song song 2 API Overview + Sync Recommendations
   const loadData = useCallback(async () => {
     const reqId = ++reqIdRef.current;
     setLoading(true);
@@ -121,6 +143,7 @@ export default function OmnichannelAnalyticsPage() {
       setOverview(ov);
       setRecData(rc);
 
+      // Nạp sẵn giá trị đề xuất vào editMap và tự tick các SKU có sai khác so với cấu hình đang lưu
       const initialEdits = {};
       const autoChecked = new Set();
       for (const it of rc?.items ?? []) {
@@ -153,6 +176,7 @@ export default function OmnichannelAnalyticsPage() {
 
   const recommendations = useMemo(() => recData?.items ?? [], [recData]);
 
+  // Nút "Áp dụng đề xuất": gom các dòng đã chọn trong editMap gửi POST xuống DB rồi tải lại số liệu mới
   async function handleApplySelected() {
     const itemsToApply = [];
     for (const id of selectedIds) {
@@ -181,6 +205,7 @@ export default function OmnichannelAnalyticsPage() {
     }
   }
 
+  // Xem trước số tồn đẩy lên sàn ngay trên trình duyệt (0 API): nếu FTU <= ngưỡng thì đẩy nguyên FTU
   function computePreviewPublished(ftu, buf, rt) {
     const numFtu = Math.max(0, Number(ftu || 0));
     const numRt = Math.max(0, Number(rt || 0));
@@ -189,6 +214,7 @@ export default function OmnichannelAnalyticsPage() {
     return Math.floor(numFtu * ((100 - numBuf) / 100));
   }
 
+  // Khối dựng 6 thẻ KPI hiệu năng đầu trang từ payload `/overview` (độ trễ P95, Webhook P95, % thành công, tải rate limit, Oversell)
   const metricItems = [
     {
       label: t("Độ trễ API P95"),
@@ -452,6 +478,7 @@ export default function OmnichannelAnalyticsPage() {
                   );
                   const { tenGianHang, tenSan } = chuanHoaGianHangVaSan(it);
                   const abc = it.abcClass || "C";
+                  const tyTrongPos = tinhTyTrongPos(it);
                   return (
                     <tr key={it.mappingId} className="hover:bg-bo-surface-subtle/60">
                       <td className="px-3 py-2 text-center">
@@ -501,8 +528,8 @@ export default function OmnichannelAnalyticsPage() {
                         {formatNumber(it.posSoldN)} / {formatNumber(it.totalSoldN)}
                       </td>
                       <td className="px-2.5 py-2 text-right tabular-nums">
-                        <span className={cn("font-medium", it.rPos >= 0.3 ? "text-amber-700" : "text-bo-heading")}>
-                          {Math.round(it.rPos * 100)}%
+                        <span className={cn("font-medium", tyTrongPos >= 0.3 ? "text-amber-700" : "text-bo-heading")}>
+                          {Math.round(tyTrongPos * 100)}%
                         </span>
                       </td>
                       <td className="px-2.5 py-2 text-right">

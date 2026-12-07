@@ -18,6 +18,7 @@ public interface ChiTietDonBanHangMapper {
     @Mapping(expression = "java(com.dev.backend.utils.HienThiBienThe.maMauHex(entity.getBienTheSanPham()))", target = "maMauHex")
     @Mapping(expression = "java(com.dev.backend.utils.HienThiBienThe.kichCo(entity.getBienTheSanPham()))", target = "kichCo")
     @Mapping(expression = "java(com.dev.backend.utils.HienThiBienThe.anh(entity.getBienTheSanPham()))", target = "anh")
+    @Mapping(target = "soLuongDaTra", ignore = true)
     ChiTietDonBanHangDto toDto(ChiTietDonBanHang entity);
 
     /**

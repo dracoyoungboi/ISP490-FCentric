@@ -1,5 +1,6 @@
 package com.dev.backend.dto.omnichannel;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
 
 import java.util.List;
@@ -36,6 +37,7 @@ public class OmnichannelSyncRecommendationDto {
         private long onlineSoldN;
         private long totalSoldN;
         private double avgDailySales;
+        @JsonProperty("rPos")
         private double rPos;
         private Integer currentBufferPercent;
         private int recommendedBufferPercent;

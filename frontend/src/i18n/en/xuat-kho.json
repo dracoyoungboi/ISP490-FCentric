@@ -465,7 +465,6 @@
   "Thử đổi từ khóa hoặc kênh bán.": "Try a different keyword or sales channel.",
   "Chưa có đơn chờ nhặt hàng": "No orders awaiting picking",
   "Đơn bán đã gửi sang kho sẽ hiện ở đây để gom thành phiếu nhặt hàng.": "Sales orders sent to the warehouse appear here to be grouped into pick lists.",
-  "Xem đơn bán hàng": "View sales orders",
   "Chọn tất cả đơn trong trang": "Select all orders on this page",
   "Chọn tất cả {{count}} đơn trong trang_one": "Select the {{count}} order on this page",
   "Chọn tất cả {{count}} đơn trong trang_other": "Select all {{count}} orders on this page",

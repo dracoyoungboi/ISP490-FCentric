@@ -20,6 +20,7 @@ import {
   Table2,
 } from "lucide-react";
 import KhungBieuDo from "@/components/shared/KhungBieuDo";
+import NutGiaiThich, { ChuKemNut } from "@/components/shared/NutGiaiThich";
 import { cn } from "@/lib/utils";
 import { Card, CardError, LE, MoreLink } from "@/pages/dashboard/admin/tong-quan-moi/ui";
 import { MAU2 } from "@/pages/dashboard/admin/tong-quan-moi/mau";
@@ -150,10 +151,32 @@ export function DaySo({ the, loading, error, onRetry }) {
   );
 }
 
-function OSo({ ten, so, donVi, phu, bd, xuHuong, thanh, chia, to, className }) {
+/** Nút "i" của ô số từ dữ liệu thuần `{ label, tieuDe, doan[], ghiChu }` (soLieuVaiTro.js không có JSX). */
+function NutGiaiThichSo({ giaiThich, className }) {
+  if (!giaiThich) return null;
+  return (
+    <NutGiaiThich label={giaiThich.label} tieuDe={giaiThich.tieuDe} className={className}>
+      {giaiThich.doan.map((d, k) => (
+        <p key={k} className={k ? "mt-2" : undefined}>{d}</p>
+      ))}
+      {giaiThich.ghiChu ? <p className="mt-2 text-bo-muted">{giaiThich.ghiChu}</p> : null}
+    </NutGiaiThich>
+  );
+}
+
+/* `giaiThich`: nút "i" cạnh tên ô; `phu2`: { chu, giaiThich } dòng phụ thứ hai (vd. "đã trừ hàng trả …"). Ô có `to` là
+   liên kết nên không đặt nút "i" bên trong. */
+function OSo({ ten, so, donVi, phu, phu2, bd, xuHuong, thanh, chia, to, giaiThich, className }) {
+  const coNut = !to;
   const noiDung = (
     <>
-      <span className="text-[13px] leading-5 text-bo-muted">{ten}</span>
+      <span className="text-[13px] leading-5 text-bo-muted">
+        {coNut && giaiThich ? (
+          <ChuKemNut chu={ten}>
+            <NutGiaiThichSo giaiThich={giaiThich} className="-my-1 size-6" />
+          </ChuKemNut>
+        ) : ten}
+      </span>
       <span className="mt-1 text-2xl font-semibold leading-8 tracking-[-0.02em] text-bo-heading @max-[200px]/so:text-xl">
         <span className="whitespace-nowrap">{so}</span>
         {donVi ? (
@@ -169,6 +192,15 @@ function OSo({ ten, so, donVi, phu, bd, xuHuong, thanh, chia, to, className }) {
         {!bd && phu ? <span>{phu}</span> : null}
       </span>
       {bd && phu && thanh == null ? <span className="text-xs leading-5 text-bo-muted">{phu}</span> : null}
+      {phu2 ? (
+        <span className="text-xs leading-5 text-bo-muted">
+          {coNut && phu2.giaiThich ? (
+            <ChuKemNut chu={phu2.chu}>
+              <NutGiaiThichSo giaiThich={phu2.giaiThich} className="-my-1 size-6" />
+            </ChuKemNut>
+          ) : phu2.chu}
+        </span>
+      ) : null}
       <span className="mt-auto block pt-3">
         {xuHuong ? <DuongXuHuong {...xuHuong} ten={ten} /> : null}
         {thanh != null ? <ThanhTyLe phanTram={thanh} phu={bd ? phu : null} /> : null}

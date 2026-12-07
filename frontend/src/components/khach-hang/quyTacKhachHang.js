@@ -140,7 +140,7 @@ export function kiemTraForm(form, { laSua = false, banDau = FORM_THEM } = {}) {
   }
   if (email && !giuNguyen("email")) {
     if (email.length > MAX_LENGTH.email) loi.email = t("Email tối đa 100 ký tự");
-    else if (!EMAIL_REGEX.test(email)) loi.email = t("Email chưa đúng, VD: ten@congty.vn");
+    else if (!EMAIL_REGEX.test(email)) loi.email = t("Email chưa đúng, VD: nguyenvana@gmail.com");
   }
   // Khách cũ vốn không có cả hai thì vẫn sửa được ô khác; chỉ chặn khi người dùng xóa hết.
   const banDauCoLienHe = !laSua || Boolean(gon(banDau.soDienThoai) || gon(banDau.email));

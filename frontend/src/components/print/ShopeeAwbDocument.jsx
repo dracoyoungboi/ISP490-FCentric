@@ -1,173 +1,23 @@
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import { QRCodeSVG } from "qrcode.react";
 import PrintDocCode from "@/components/print/PrintDocCode";
-import {
-    docLoiTuBlob,
-    laHtmlNoiBoFCentric,
-    laPdfBlob,
-    lamSachHtmlDeNhung,
-    trichMaVanDonTuHtml,
-} from "@/components/print/shopeeAwbHelpers";
-import apiClient from "@/services/apiClient";
-import { getApiErrorMessage } from "@/utils/apiError";
+import { useVanDonSanHienThi } from "@/components/print/useVanDonSanHienThi";
 import { t } from "@/i18n";
 import "@/components/print/shopeeAwb.css";
 
 /**
  * Bản in Vận Đơn Shopee Chuẩn Sàn AWB (Air Waybill) khổ tem nhiệt A6 (100 × 150 mm).
- * Tự động tải tệp vận đơn chính thức từ Shopee (/van-don-san) qua apiClient và nhúng gọn trực tiếp
- * vào khung A6 giữa màn hình (giống TikTokShopAwbDocument, không thêm thanh nút/khung bao ngoài),
- * fallback sang tem nhiệt A6 FCentric khi sàn chưa trả tệp.
+ * Tự động tải vận đơn chính thức từ Shopee (/van-don-san/hien-thi dạng ảnh PNG để không bị CSP chặn khung)
+ * hoặc fallback về /van-don-san và tem nhiệt A6 nội bộ FCentric khi sàn chưa trả tệp.
  */
 export default function ShopeeAwbDocument({ model, company }) {
-    const [reloadSeq, setReloadSeq] = useState(0);
-    const [docState, setDocState] = useState({
-        key: null,
-        status: "idle",
-        pdfUrl: null,
-        htmlContent: null,
-        resolvedTracking: null,
-        errorMessage: null,
-    });
-    const pdfUrlRef = useRef(null);
-
     const shippingDocUrl = model?.shippingDocUrl || null;
-    const isInternalApi = Boolean(shippingDocUrl && shippingDocUrl.startsWith("/"));
-    const fetchKey = isInternalApi ? `${shippingDocUrl}#${reloadSeq}` : null;
-
-    const giaiPhongPdfUrl = () => {
-        if (pdfUrlRef.current) {
-            window.URL.revokeObjectURL(pdfUrlRef.current);
-            pdfUrlRef.current = null;
-        }
-    };
-
-    useEffect(() => {
-        if (!fetchKey || !shippingDocUrl) {
-            giaiPhongPdfUrl();
-            return undefined;
-        }
-
-        let huy = false;
-        giaiPhongPdfUrl();
-
-        const taiVanDonNoiBo = async () => {
-            try {
-                const res = await apiClient.get(shippingDocUrl, { responseType: "blob" });
-                if (huy) return;
-                const blob = res.data;
-                if (await laPdfBlob(blob)) {
-                    const pdfBlob = new Blob([blob], { type: "application/pdf" });
-                    const objectUrl = window.URL.createObjectURL(pdfBlob);
-                    if (huy) {
-                        window.URL.revokeObjectURL(objectUrl);
-                        return;
-                    }
-                    pdfUrlRef.current = objectUrl;
-                    setDocState({
-                        key: fetchKey,
-                        status: "pdf",
-                        pdfUrl: objectUrl,
-                        htmlContent: null,
-                        resolvedTracking: null,
-                        errorMessage: null,
-                    });
-                    return;
-                }
-
-                const text = await blob.text();
-                if (huy) return;
-
-                if (text.trim().startsWith("{")) {
-                    let parsed = null;
-                    try {
-                        parsed = JSON.parse(text);
-                    } catch {
-                        parsed = null;
-                    }
-                    if (parsed) {
-                        setDocState({
-                            key: fetchKey,
-                            status: "error",
-                            pdfUrl: null,
-                            htmlContent: null,
-                            resolvedTracking: null,
-                            errorMessage: parsed.message || parsed.error || t("Lỗi kết nối"),
-                        });
-                        return;
-                    }
-                }
-
-                if (laHtmlNoiBoFCentric(text)) {
-                    setDocState({
-                        key: fetchKey,
-                        status: "fallback",
-                        pdfUrl: null,
-                        htmlContent: null,
-                        resolvedTracking: trichMaVanDonTuHtml(text),
-                        errorMessage: null,
-                    });
-                    return;
-                }
-
-                setDocState({
-                    key: fetchKey,
-                    status: "html",
-                    pdfUrl: null,
-                    htmlContent: lamSachHtmlDeNhung(text),
-                    resolvedTracking: null,
-                    errorMessage: null,
-                });
-            } catch (err) {
-                if (huy) return;
-                const msgTuBlob = await docLoiTuBlob(err);
-                const msg = msgTuBlob || getApiErrorMessage(err, t("Lỗi kết nối"));
-                if (huy) return;
-                setDocState({
-                    key: fetchKey,
-                    status: "error",
-                    pdfUrl: null,
-                    htmlContent: null,
-                    resolvedTracking: null,
-                    errorMessage: msg,
-                });
-            }
-        };
-
-        taiVanDonNoiBo();
-        return () => {
-            huy = true;
-            giaiPhongPdfUrl();
-        };
-    }, [fetchKey, shippingDocUrl]);
+    const { activeDoc, reload } = useVanDonSanHienThi({
+        shippingDocUrl,
+        defaultFileName: "van-don-shopee.pdf",
+    });
 
     if (!model) return null;
-
-    const activeDoc = !shippingDocUrl
-        ? {
-            status: "idle",
-            pdfUrl: null,
-            htmlContent: null,
-            resolvedTracking: null,
-            errorMessage: null,
-        }
-        : !isInternalApi
-            ? {
-                status: "pdf",
-                pdfUrl: shippingDocUrl,
-                htmlContent: null,
-                resolvedTracking: null,
-                errorMessage: null,
-            }
-            : docState.key === fetchKey
-                ? docState
-                : {
-                    status: "loading",
-                    pdfUrl: null,
-                    htmlContent: null,
-                    resolvedTracking: null,
-                    errorMessage: null,
-                };
 
     const channelInfo = model.channelOrderInfo || {};
     const recipient = model.recipient || {};
@@ -190,7 +40,9 @@ export default function ShopeeAwbDocument({ model, company }) {
     const orderDateShort = model.orderDateShort || "15 Nov 2026";
     const senderName = company?.tenCongTy || "FCentric";
 
-    const coTepSan = activeDoc.status === "pdf" || activeDoc.status === "html";
+    const coTepAnh = activeDoc.status === "images" && activeDoc.imageUrls?.length > 0;
+    const coTepKhung = activeDoc.status === "pdf" || activeDoc.status === "html";
+    const biChanHoacDuPhongTep = activeDoc.status === "csp_blocked" || activeDoc.status === "pdf_fallback_actions";
 
     return (
         <div className="sawb-page-container">
@@ -204,7 +56,7 @@ export default function ShopeeAwbDocument({ model, company }) {
                     <div className="sawb-official-pdf-actions">
                         <button
                             type="button"
-                            onClick={() => setReloadSeq((n) => n + 1)}
+                            onClick={reload}
                             className="sawb-btn sawb-btn-primary"
                         >
                             {t("Thử tải lại")}
@@ -213,7 +65,46 @@ export default function ShopeeAwbDocument({ model, company }) {
                 </div>
             )}
 
-            {coTepSan ? (
+            {biChanHoacDuPhongTep && (
+                <div className="sawb-warning-banner no-print">
+                    <div className="sawb-warning-desc">
+                        {activeDoc.status === "csp_blocked"
+                            ? t("Trình duyệt đang chặn hiển thị trực tiếp tệp vận đơn gốc. Bạn có thể mở hoặc tải tệp về để in, hoặc dùng tem A6 nội bộ bên dưới.")
+                            : t("Chưa hiển thị được bản ảnh của vận đơn gốc. Bạn có thể mở hoặc tải tệp gốc để in, hoặc dùng tem A6 nội bộ bên dưới.")}
+                    </div>
+                    {activeDoc.pdfUrl && (
+                        <div className="sawb-official-pdf-actions">
+                            <button
+                                type="button"
+                                onClick={() => window.open(activeDoc.pdfUrl, "_blank", "noopener")}
+                                className="sawb-btn sawb-btn-primary"
+                            >
+                                {t("Mở tệp vận đơn")}
+                            </button>
+                            <a
+                                href={activeDoc.pdfUrl}
+                                download={activeDoc.fileName || "van-don-shopee.pdf"}
+                                className="sawb-btn"
+                            >
+                                {t("Tải xuống")}
+                            </a>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {coTepAnh ? (
+                <div className="sawb-official-images-wrapper">
+                    {activeDoc.imageUrls.map((src, idx) => (
+                        <img
+                            key={idx}
+                            src={src}
+                            alt={t("Vận đơn AWB chính thức Shopee")}
+                            className="sawb-pdf-page-img"
+                        />
+                    ))}
+                </div>
+            ) : coTepKhung ? (
                 <div className="sawb-official-pdf-embed-wrapper">
                     {activeDoc.status === "pdf" ? (
                         <iframe

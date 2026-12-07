@@ -51,7 +51,7 @@ export const LY_DO_DUYET = [
 
 /** Bốn ý ở khung tóm tắt: [khóa biểu tượng, câu]. Biểu tượng chọn ở màn (han, tem, duyet, hoan). */
 export const CHINH_SACH_TOM_TAT = [
-  ['han', 'Nhận trả trong 03 ngày kể từ lúc thanh toán, ở mọi cửa hàng.'],
+  ['han', 'Nhận trả đến hết ngày thứ 3 sau ngày mua, ở mọi cửa hàng.'],
   ['tem', 'Hàng còn nguyên tem mác, chưa sử dụng, không ám mùi, không bẩn.'],
   ['duyet', 'Quá hạn: cần quản lý cửa hàng duyệt bằng mã.'],
   ['hoan', 'Hoàn theo giá khách thực trả, tiền mặt hoặc chuyển khoản.'],
@@ -60,7 +60,7 @@ export const CHINH_SACH_TOM_TAT = [
 /** Bản đầy đủ trong hộp "Xem đầy đủ": [tiêu đề nhóm, các ý]. */
 export const CHINH_SACH_DAY_DU = [
   ['Điều kiện nhận trả', [
-    'Trong vòng 03 ngày kể từ lúc thanh toán (in trên hóa đơn gốc). Quá hạn cần quản lý cửa hàng duyệt bằng mã.',
+    'Trong vòng 03 ngày kể từ ngày mua, tính đến hết ngày thứ 3 (ngày mua không tính). Quá hạn cần quản lý cửa hàng duyệt bằng mã.',
     'Hàng còn nguyên tem mác, chưa sử dụng, chưa giặt ủi, không ám mùi, không dính bẩn.',
     'Tra được hóa đơn gốc đã thanh toán trên hệ thống.',
   ]],
@@ -130,16 +130,20 @@ export const canGhiRo = (c) => (c.tinhTrang === QC_LOI ? c.nhomLoi : c.lyDo) ===
 
 /**
  * Lỗi theo dòng (chỉ dòng đang chọn): { [chiTietId]: { soLuong?, ke?, lyDo?, nhomLoi?, ghiChu? } } với mã lỗi:
- * soLuong: 'thieu' | 'vuot' (MSG-RET-03); ke: 'thieu' | 'het-cho'; lyDo, nhomLoi, ghiChu: 'thieu'.
+ * soLuong: 'thieu' | 'vuot' (MSG-RET-03); ke: 'thieu' | 'het-cho' | 'dang-kiem'; lyDo, nhomLoi, ghiChu: 'thieu'.
  * Hàng Đạt cần kệ (kho có kệ) và lý do; hàng Lỗi chỉ cần nhóm lỗi. Chọn Khác thì phải ghi rõ.
  * 'het-cho': tổng hàng Đạt các món đang xếp vào cùng một kệ vượt số kệ còn chứa được ({@code ke[].conCho}, cùng chốt
  * chặn máy chủ) — báo ngay để thu ngân đổi kệ, không đợi máy chủ từ chối lúc xác nhận.
+ * Kiểm kê (KhoaKiemKeGuard ở máy chủ): kiemKe: 'dat' khi hàng Đạt của mã chưa nhập lại kho được (kho kiểm toàn bộ —
+ * {@code toanKho} — hoặc mã thuộc danh mục đang kiểm, {@code d.dangKiemKe}); ke: 'dang-kiem' khi kệ đã chọn đang bị
+ * khóa kiểm kê. Hàng Lỗi không vào tồn nên không bị chặn.
  */
-export function loiTheoDong(dongGoc = [], chon = [], khoCoKe = false, ke = []) {
+export function loiTheoDong(dongGoc = [], chon = [], khoCoKe = false, ke = [], toanKho = false) {
   const theoId = new Map(dongGoc.map((d) => [d.chiTietId, d]));
   const loi = {};
   const canTheoKe = canXepTheoKe(chon);
   const conChoTheoKe = new Map(ke.map((k) => [k.id, k.conCho]));
+  const keDangKiem = new Set(ke.filter((k) => k.dangKiemKe).map((k) => k.id));
   for (const c of chon) {
     if (!c.chon) continue;
     const d = theoId.get(c.chiTietId);
@@ -147,7 +151,11 @@ export function loiTheoDong(dongGoc = [], chon = [], khoCoKe = false, ke = []) {
     const raw = Number(c.soLuong);
     if (!Number.isInteger(raw) || raw < 1) e.soLuong = 'thieu';
     else if (raw > conTra(d)) e.soLuong = 'vuot';
-    if (c.tinhTrang === QC_DAT && khoCoKe && !c.viTriKhoId) e.ke = 'thieu';
+    const kiemKeMa = c.tinhTrang === QC_DAT && (toanKho || Boolean(d?.dangKiemKe));
+    // Mã không nhập lại được thì kệ nào cũng vậy: chỉ báo lỗi kiểm kê, không báo thêm lỗi kệ
+    if (kiemKeMa) e.kiemKe = 'dat';
+    else if (c.tinhTrang === QC_DAT && khoCoKe && !c.viTriKhoId) e.ke = 'thieu';
+    else if (c.tinhTrang === QC_DAT && keDangKiem.has(c.viTriKhoId)) e.ke = 'dang-kiem';
     else if (c.tinhTrang === QC_DAT && c.viTriKhoId) {
       const conCho = conChoTheoKe.get(c.viTriKhoId);
       if (conCho != null && (canTheoKe.get(c.viTriKhoId) ?? 0) > conCho) e.ke = 'het-cho';

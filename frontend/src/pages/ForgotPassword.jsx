@@ -6,6 +6,7 @@ import AuthShell from '../components/auth/AuthShell';
 import AuthProgress from '../components/auth/AuthProgress';
 import OtpInputs from '../components/auth/OtpInputs';
 import { t } from "@/i18n";
+import { GOI_Y_MAT_KHAU, danMatKhauBoDauCachHaiDau, kiemTraMatKhauMoi } from '../utils/matKhau';
 
 /* ── Class patterns dùng chung (theo thiết kế modern white/gray) ── */
 const INPUT_BASE =
@@ -37,6 +38,9 @@ const STEP_SUBS = {
 };
 // data.code BE trả về khi OTP đặt lại mật khẩu không hợp lệ
 const OTP_ERROR_CODES = ['RESET_OTP_WRONG', 'RESET_OTP_EXPIRED'];
+// data.code BE trả khi mật khẩu mới trùng mật khẩu đang dùng (NguoiDungService.chanTrungMatKhauDangDung): mã vẫn còn,
+// chỉ cần nhập mật khẩu khác. Mỗi lần trùng trừ một lượt của mã; hết lượt BE trả RESET_OTP_EXPIRED -> về bước nhập mã.
+const MAT_KHAU_TRUNG_CU_CODE = 'RESET_MAT_KHAU_TRUNG_CU';
 // khớp PasswordResetRateLimiter.COOLDOWN phía BE (60 giây giữa 2 lần gửi mã)
 const RESEND_COOLDOWN_SECONDS = 60;
 const SENT_FALLBACK_MESSAGE = t("Nếu thông tin tài khoản hợp lệ, mã xác nhận đã được gửi tới email đã đăng ký.");
@@ -145,12 +149,9 @@ export default function ForgotPasswordPage() {
         const trimmed = username.trim();
         if (!trimmed) return setFieldError('general', t("Thiếu tên đăng nhập/email"));
         if (otpValue.length !== 6) return backToOtpStep(t("Vui lòng nhập mã OTP"));
-        if (!newPassword.trim()) return setFieldError('newPassword', t("Vui lòng nhập mật khẩu mới"));
-        if (newPassword.length < 6) return setFieldError('newPassword', t("Mật khẩu tối thiểu 6 ký tự"));
-        // BCrypt giới hạn 72 byte; ký tự có dấu chiếm 2-3 byte
-        if (new TextEncoder().encode(newPassword).length > 72) {
-            return setFieldError('newPassword', t("Mật khẩu quá dài (tối đa 72 ký tự không dấu, ít hơn nếu có dấu)"));
-        }
+        // cùng luật mật khẩu với Đổi mật khẩu và trang đặt mật khẩu qua liên kết (utils/matKhau.js)
+        const loiMatKhau = kiemTraMatKhauMoi(newPassword);
+        if (loiMatKhau) return setFieldError('newPassword', loiMatKhau);
         if (newPassword !== confirmPassword) return setFieldError('confirmPassword', t("Mật khẩu xác nhận không khớp"));
         setIsLoading(true);
         try {
@@ -160,7 +161,11 @@ export default function ForgotPasswordPage() {
         } catch (err) {
             // mã hết hạn / bị huỷ trong lúc nhập mật khẩu -> quay lại bước OTP để gửi lại mã
             if (isOtpError(err)) backToOtpStep(err.response.data.message);
-            else setFieldError('general', err?.response?.data?.message || t("Có lỗi xảy ra khi đặt lại mật khẩu"));
+            // trùng mật khẩu đang dùng: báo ngay dưới ô Mật khẩu mới (câu kèm số lượt còn lại do máy chủ trả)
+            else if (err?.response?.data?.data?.code === MAT_KHAU_TRUNG_CU_CODE) {
+                setFieldError('newPassword', err.response.data.message);
+                document.getElementById('forgot-new-password')?.focus();
+            } else setFieldError('general', err?.response?.data?.message || t("Có lỗi xảy ra khi đặt lại mật khẩu"));
         } finally {
             setIsLoading(false);
         }
@@ -333,13 +338,14 @@ export default function ForgotPasswordPage() {
                             <input
                                 id="forgot-new-password"
                                 type={showNewPassword ? 'text' : 'password'}
-                                placeholder={t("Tối thiểu 6 ký tự")}
                                 className={`${INPUT_BASE} ${errors.newPassword ? INPUT_ERROR : INPUT_NORMAL} pr-10`}
                                 value={newPassword}
                                 onChange={(e) => { setNewPassword(e.target.value); clearErrors(); }}
+                                // dán thì bỏ dấu cách dính ở hai đầu (utils/matKhau.js)
+                                onPaste={danMatKhauBoDauCachHaiDau}
                                 autoComplete="new-password"
                                 aria-invalid={Boolean(errors.newPassword)}
-                                aria-describedby={errors.newPassword ? 'forgot-new-password-error' : undefined}
+                                aria-describedby={errors.newPassword ? 'forgot-new-password-error' : 'forgot-new-password-goi-y'}
                             />
                             <button
                                 type="button"
@@ -350,10 +356,12 @@ export default function ForgotPasswordPage() {
                                 {showNewPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                             </button>
                         </div>
-                        {errors.newPassword && (
+                        {errors.newPassword ? (
                             <p id="forgot-new-password-error" className={FIELD_ERROR}>
                                 <AlertCircle size={13} className="shrink-0" />{errors.newPassword}
                             </p>
+                        ) : (
+                            <p id="forgot-new-password-goi-y" className="mt-1.5 text-sm text-gray-500">{GOI_Y_MAT_KHAU}</p>
                         )}
                     </div>
 
@@ -367,6 +375,7 @@ export default function ForgotPasswordPage() {
                                 className={`${INPUT_BASE} ${errors.confirmPassword ? INPUT_ERROR : INPUT_NORMAL} pr-10`}
                                 value={confirmPassword}
                                 onChange={(e) => { setConfirmPassword(e.target.value); clearErrors(); }}
+                                onPaste={danMatKhauBoDauCachHaiDau}
                                 autoComplete="new-password"
                                 aria-invalid={Boolean(errors.confirmPassword)}
                                 aria-describedby={errors.confirmPassword ? 'forgot-confirm-password-error' : undefined}

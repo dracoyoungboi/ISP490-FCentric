@@ -9,6 +9,7 @@ import {
   ghiChuKhiXuat,
   gioNgay,
   hauQuaHuy,
+  hienThiThucNhanDon,
   laDonBaSan,
   laDonSan,
   laDonTaiQuay,
@@ -27,6 +28,7 @@ import {
   thieuTonDonBan,
   thongBaoDonBan,
   tienDonBan,
+  traHangCuaDon,
 } from "./tinhDonBan.js";
 
 const don = (extra = {}) => ({
@@ -444,4 +446,77 @@ test("laDonTikTok & thongBaoDonBan cho đơn 3 sàn (Shopee, TikTok, Lazada): hi
       `${maKenh} phải báo rõ bấm Gửi sang kho để chuyển thẳng tới Cửa hàng Hà Nội`,
     );
   }
+});
+
+test("xoaTheNoiBoDonSan: lọc sạch thẻ [TAI_CHINH_SAN: ...] khỏi ghi chú hiển thị", () => {
+  const donCoTag = don({
+    ghiChu: "Khách dặn giao giờ HC | [TAI_CHINH_SAN: eyJrZW5oIjoiU0hPUEVFIn0] | [COD: 100000]",
+  });
+  const ds = thongBaoDonBan(ct(donCoTag), { laBan: true });
+  const ghiChuHien = ds.map((x) => x.chu).join("\n");
+  assert.doesNotMatch(ghiChuHien, /TAI_CHINH_SAN/);
+  assert.doesNotMatch(ghiChuHien, /eyJrZW5o/);
+});
+
+test("traHangCuaDon: chưa có phiếu trả thì null", () => {
+  assert.equal(traHangCuaDon({ chiTiet: [{ soLuongDat: 1 }] }), null);
+  assert.equal(traHangCuaDon({ chiTiet: [{ soLuongDat: 1 }], phieuTraHangList: [] }), null);
+  assert.equal(traHangCuaDon(null), null);
+});
+
+test("traHangCuaDon: trả hết một món, cộng tiền đã hoàn", () => {
+  const kq = traHangCuaDon({
+    chiTiet: [{ id: 1, soLuongDat: "1.000", soLuongDaTra: "1.000" }],
+    phieuTraHangList: [{ id: 4, soPhieu: "RET-20261130-0004", tongTienHoan: "80000.00" }],
+  });
+  assert.equal(kq.traHet, true);
+  assert.equal(kq.soLuongMua, 1);
+  assert.equal(kq.soLuongTra, 1);
+  assert.equal(kq.daHoan, 80000);
+  assert.equal(kq.phieu.length, 1);
+});
+
+test("traHangCuaDon: trả một phần qua hai phiếu", () => {
+  const kq = traHangCuaDon({
+    chiTiet: [
+      { id: 1, soLuongDat: 1 },
+      { id: 2, soLuongDat: 2, soLuongDaTra: 1 },
+      { id: 3, soLuongDat: 1, soLuongDaTra: 1 },
+    ],
+    phieuTraHangList: [{ tongTienHoan: 350000 }, { tongTienHoan: 120000 }],
+  });
+  assert.equal(kq.traHet, false);
+  assert.equal(kq.soLuongMua, 4);
+  assert.equal(kq.soLuongTra, 2);
+  assert.equal(kq.daHoan, 470000);
+});
+
+test("dongHangBan: số đã trả của dòng, 0 khi máy chủ không gửi", () => {
+  const [a, b] = dongHangBan([
+    { id: 1, tenSanPham: "Áo / Trắng / M", soLuongDat: 2, donGia: 10, soLuongDaTra: "1.000" },
+    { id: 2, tenSanPham: "Quần / Đen / 32", soLuongDat: 1, donGia: 20 },
+  ]);
+  assert.equal(a.daTra, 1);
+  assert.equal(b.daTra, 0);
+});
+
+test("hienThiThucNhanDon: đơn sàn chưa quyết toán hiện gạch ngang, đơn hủy hiện 0đ, đã quyết toán hiện tiền", () => {
+  const fmt = (n) => `${Number(n ?? 0).toLocaleString("vi-VN")} ₫`;
+  assert.equal(hienThiThucNhanDon(don({ tongCong: 150000 }), fmt), "150.000 ₫");
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 0, tongCong: 65500, trangThaiQuyetToanSan: "TAM_TINH" }), fmt),
+    "—",
+  );
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 4, tongCong: 60000 }), fmt),
+    "0 ₫",
+  );
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 5, tongCong: 51200, trangThaiQuyetToanSan: "DA_QUYET_TOAN" }), fmt),
+    "51.200 ₫",
+  );
+  assert.equal(
+    hienThiThucNhanDon(don({ ...shopify, trangThai: 1, tongCong: 86904, trangThaiQuyetToanSan: "UOC_TINH_SAN" }), fmt),
+    "—",
+  );
 });

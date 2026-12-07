@@ -5,6 +5,7 @@ import lombok.*;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Kết quả bước "Kiểm tra" trước khi tạo lô: số chứng từ và tiền theo loại, lỗi chặn (chứng từ để lại lô sau), cảnh
@@ -37,6 +38,11 @@ public class XemTruocXuatKeToanDto {
     private String dauVet;
     /** Biến động kho từ sau lô trước không có chứng từ kế toán tương ứng (kiểm kê, xuất khác…): kế toán lập tay. */
     private List<VanDe> bienDongKho;
+    /**
+     * Kiểm khớp tồn: kho × mã hàng có tồn F Centric tại ngày chốt khác tồn cộng từ chứng từ đã giao ở mọi lô và chứng từ
+     * của lô này (đúng những gì AMIS có sau khi nhập), và chỗ sổ kho đứt chuỗi. Rỗng = AMIS khớp F Centric.
+     */
+    private List<VanDe> khopTon;
     /**
      * Các tệp Excel kế toán nhập vào AMIS, đúng thứ tự trong 00_HUONG_DAN.txt của lô (danh mục trước, chứng từ sau).
      * Màn tạo lô hiện danh sách này để người tạo lô thấy trước kế toán sẽ nhập những gì.
@@ -85,12 +91,17 @@ public class XemTruocXuatKeToanDto {
         private Integer idNguon;
         private String soChungTu;
         private String noiDung;
+        /** Mã việc kế toán (services/impl/ketoan/ViecKeToan), null = xem lại; màn Tạo lô xếp theo mã này. */
+        private String viec;
+        /** Số liệu tách sẵn để hiện thành cột: maKho, soLuong (âm = giảm), soDon, phieuXuat, cap, giaTri, thue… */
+        private Map<String, Object> chiTiet;
     }
 
     /**
-     * Doanh thu (tổng tiền khách trả của đơn trạng thái 3, 5) từ ngày mốc đến ngày chốt theo Báo cáo doanh thu, so với
-     * phần đã giao kế toán ở các lô trước + phần trong lô này + phần bị chặn. chenhLech khác 0 khi có đơn đã xuất rồi
-     * bị hoàn trả (báo cáo bỏ đơn đó, kế toán vẫn có), xem phatSinhSauXuat.
+     * Doanh thu (tổng tiền khách trả của đơn trạng thái 3, 5: gồm thuế GTGT và phí giao, như Báo cáo doanh thu) từ ngày mốc
+     * đến ngày chốt, so với phần đã giao kế toán ở các lô trước + phần trong lô này + phần bị chặn. chenhLech khác 0 khi
+     * có đơn đã xuất rồi bị hoàn trả (báo cáo bỏ đơn đó, kế toán vẫn có), xem phatSinhSauXuat. thueTrongLo: thuế GTGT
+     * của lô (bán trừ trả lại); doanhThuChuaThueTrongLo = doanhThuTrongLo − thueTrongLo, số AMIS ghi vào doanh thu.
      */
     @Getter
     @Setter
@@ -103,5 +114,7 @@ public class XemTruocXuatKeToanDto {
         private BigDecimal doanhThuTrongLo;
         private BigDecimal doanhThuBiChan;
         private BigDecimal chenhLech;
+        private BigDecimal thueTrongLo;
+        private BigDecimal doanhThuChuaThueTrongLo;
     }
 }

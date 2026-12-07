@@ -8,7 +8,6 @@ import {
   cachXuLyLichSu,
   choTraLoi,
   coTheChon,
-  chuanHoaKhoang,
   demViec,
   loiNguoiXacNhan,
   nhanHangLoi,
@@ -16,12 +15,12 @@ import {
   thuocTinhDong,
   tiLePhanTram,
   tienTruDaChot,
-  tuNgayTheoKhoang,
   apDungNhanh,
   canChon,
   chuKyLuaChon,
   coDongDoi,
   dongConThieu,
+  soDongCanChon,
   giaTriChung,
   khoiTaoLuaChon,
   luaChonHieuLuc,
@@ -32,6 +31,8 @@ import {
   tomTatLuaChon,
   trangThaiTheDong,
   truTienDong,
+  soNgayToiMoc,
+  xepViecCanLam,
 } from "./congUtils.js";
 import { bieuTuongCuaNhan, nhomCuaNhan } from "../../constants/trangThai.js";
 
@@ -53,27 +54,62 @@ test("mọi nhãn của cổng có nhóm màu và biểu tượng trong constant
   assert.equal(nhomCuaNhan(NHAN_HANG_LOI.NHAN_LAI), "canChuY");
 });
 
-test("tuNgayTheoKhoang: theo ngày Việt Nam, lùi tháng kẹp cuối tháng", () => {
-  // 23/11/2026 08:00 giờ VN (01:00 UTC)
-  const luc = new Date("2026-11-23T01:00:00Z");
-  assert.equal(tuNgayTheoKhoang("1", luc), "2026-10-24");
-  assert.equal(tuNgayTheoKhoang("6", luc), "2026-05-23");
-  assert.equal(tuNgayTheoKhoang("12", luc), "2025-11-23");
-  // 31/08 lùi 6 tháng → 28/02
-  assert.equal(tuNgayTheoKhoang("6", new Date("2026-08-31T05:00:00Z")), "2026-02-28");
-  // 23:30 ngày 31/12 giờ UTC đã là 01/01 giờ VN
-  assert.equal(tuNgayTheoKhoang("12", new Date("2026-12-31T18:30:00Z")), "2026-01-01");
-  // Khoảng lạ → mặc định 6 tháng
-  assert.equal(chuanHoaKhoang("99"), "6");
-  assert.equal(tuNgayTheoKhoang("x", luc), "2026-05-23");
-});
-
 test("demViec, tiLePhanTram", () => {
   assert.equal(demViec({ bienBanCho: [1, 2], donChoBaoGia: [1] }), 3);
   assert.equal(demViec(null), 0);
   assert.equal(tiLePhanTram(4, 6), "67%");
   assert.equal(tiLePhanTram(0, 0), null);
   assert.equal(tiLePhanTram(1, null), null);
+});
+
+test("soNgayToiMoc: theo ngày lịch Việt Nam", () => {
+  const bayGio = new Date("2026-11-26T03:00:00Z"); // 10:00 26/11 giờ Việt Nam
+  assert.equal(soNgayToiMoc("2026-11-24T00:00:00Z", bayGio), -2);
+  assert.equal(soNgayToiMoc("2026-11-26T16:59:00Z", bayGio), 0); // 23:59 26/11 VN
+  assert.equal(soNgayToiMoc("2026-11-26T17:00:00Z", bayGio), 1); // 00:00 27/11 VN
+  assert.equal(soNgayToiMoc(null, bayGio), null);
+  assert.equal(soNgayToiMoc("không phải ngày", bayGio), null);
+});
+
+test("xepViecCanLam: đỏ → cam → xám, cùng mức biên bản trước rồi mốc sớm trước", () => {
+  const bayGio = new Date("2026-11-26T03:00:00Z");
+  const ds = xepViecCanLam(
+    {
+      bienBanCho: [
+        { id: 1, soBienBan: "BB-XA", hanTraLoi: "2026-12-05T16:59:00Z" },
+        { id: 2, soBienBan: "BB-GAN", hanTraLoi: "2026-11-27T16:59:00Z" },
+        { id: 3, soBienBan: "BB-QUA", hanTraLoi: "2026-11-25T16:59:00Z" },
+        { id: 4, soBienBan: "BB-KHONG-HAN", hanTraLoi: null },
+      ],
+      donChoBaoGia: [
+        { id: 10, soDonMua: "PO-QUA-32", ngayCanGiao: "2026-10-24T17:00:00Z" },
+        { id: 11, soDonMua: "PO-QUA-2", ngayCanGiao: "2026-11-23T17:00:00Z" },
+        { id: 12, soDonMua: "PO-CON-3", ngayCanGiao: "2026-11-28T17:00:00Z" },
+        { id: 13, soDonMua: "PO-CON-7", ngayCanGiao: "2026-12-02T17:00:00Z" },
+      ],
+    },
+    bayGio,
+  );
+  assert.deepEqual(
+    ds.map((v) => v.so),
+    ["BB-QUA", "PO-QUA-32", "PO-QUA-2", "BB-GAN", "PO-CON-3", "BB-XA", "BB-KHONG-HAN", "PO-CON-7"],
+  );
+  const theoSo = Object.fromEntries(ds.map((v) => [v.so, v]));
+  assert.equal(theoSo["BB-QUA"].quaHan, true);
+  assert.equal(theoSo["BB-QUA"].soNgay, -1);
+  assert.equal(theoSo["PO-QUA-2"].soNgay, -2);
+  assert.equal(theoSo["PO-CON-3"].mucGap, "cam");
+  assert.equal(theoSo["BB-KHONG-HAN"].mucGap, "xam");
+  assert.equal(theoSo["BB-KHONG-HAN"].soNgay, null);
+});
+
+test("xepViecCanLam: biên bản quá giờ hạn trong ngày hạn là quá hạn (đỏ, 0 ngày)", () => {
+  const bayGio = new Date("2026-11-26T10:00:00Z"); // 17:00 26/11 VN
+  const [v] = xepViecCanLam({ bienBanCho: [{ id: 1, soBienBan: "BB", hanTraLoi: "2026-11-26T09:00:00Z" }] }, bayGio);
+  assert.equal(v.soNgay, 0);
+  assert.equal(v.quaHan, true);
+  assert.equal(v.mucGap, "do");
+  assert.deepEqual(xepViecCanLam(null, bayGio), []);
 });
 
 test("cachXuLyLichSu", () => {
@@ -144,6 +180,17 @@ test("lần đầu: mọi dòng thiếu đủ hai câu, chọn từng dòng thì
   assert.equal(trangThaiTheDong(bb.dong[0], chon[1]), "da-chon");
   assert.deepEqual(dongConThieu(bb, chon), [3]);
   assert.equal(coDongDoi(bb, chon), true);
+});
+
+test("số dòng cần chọn: bỏ dòng thiếu id và dòng đã chốt cả hai câu", () => {
+  const bb = bbMoi();
+  assert.equal(soDongCanChon(bb), 3);
+  bb.dong.push({ ...dongMoi(null, 1, 0) });
+  bb.dong.push(dongMoi(5, 1, 0, { cachBu: "TRU_CONG_NO", hangLoi: "NHAN_LAI", cachBuMo: [], hangLoiMo: [] }));
+  // Đã chọn cách bù, hàng lỗi còn mở nhưng đã có lựa chọn: không còn câu bắt buộc
+  bb.dong.push(dongMoi(6, 1, 0, { cachBu: "DOI_HANG", hangLoi: "TIEU_HUY" }));
+  assert.equal(soDongCanChon(bb), 3);
+  assert.equal(soDongCanChon(null), 0);
 });
 
 test("tóm tắt cộng dồn theo sản phẩm (cái), tiền trừ theo giá trị từng dòng", () => {

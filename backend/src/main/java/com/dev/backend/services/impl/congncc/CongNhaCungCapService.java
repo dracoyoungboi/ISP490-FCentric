@@ -26,6 +26,7 @@ import com.dev.backend.services.CalcService;
 import com.dev.backend.services.email.EmailNghiepVuService;
 import com.dev.backend.services.impl.entities.NhatKyTraHangNcc;
 import com.dev.backend.services.impl.entities.DonMuaHangService;
+import com.dev.backend.services.impl.entities.HanBaoGia;
 import com.dev.backend.services.impl.entities.ThongTinCuaHangMuaHang;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -62,8 +63,6 @@ public class CongNhaCungCapService {
     private static final long MA_DO_DAI = 6L;
     public static final int PHIEN_PHUT = 60;
     private static final int PHIEN_SO_BYTE = 32;
-    /** Lịch sử mặc định 6 tháng; cần giao trên cổng xem tối đa 12 tháng. */
-    private static final int LICH_SU_THANG_MAC_DINH = 6;
     private static final ZoneId MUI_GIO_VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private static final int DON_CHO_BAO_GIA = DonMuaHangService.TRANG_THAI_CHO_BAO_GIA;
@@ -80,6 +79,9 @@ public class CongNhaCungCapService {
     private final ThongTinCuaHangMuaHang thongTinCuaHangMuaHang;
     private final NhatKyTraHangNcc nhatKyTraHangNcc;
     private Clock dongHo = Clock.systemUTC();
+    /** Hạn báo giá; null khi unit test dựng tay (không lọc theo hạn). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private HanBaoGia hanBaoGia;
 
     public CongNhaCungCapService(NhaCungCapRepository nhaCungCapRepository, DonMuaHangRepository donMuaHangRepository,
                                  DonMuaHangService donMuaHangService, BienBanTraHangService bienBanTraHangService,
@@ -253,20 +255,30 @@ public class CongNhaCungCapService {
         Instant now = dongHo.instant();
         Instant baMuoiNgay = now.minus(30, ChronoUnit.DAYS);
 
+        // Người phụ trách mỗi việc = người tạo đơn mua của việc đó; đơn của biên bản nằm sẵn trong danh sách đơn đã gửi
+        List<DonMuaHang> don = donMuaHangRepository.choCongNhaCungCap(p.ids());
+        Map<Integer, DonMuaHang> donTheoId = new HashMap<>();
+        don.forEach(d -> donTheoId.putIfAbsent(d.getId(), d));
+
         List<BienBanTraHangDto> bienBan = bienBanTraHangService.dsChoCong(p.ids());
         List<CongNcc.BienBanCho> bienBanCho = bienBan.stream()
                 .filter(CongNhaCungCapService::choNhaCungCapChon)
                 .sorted(Comparator.comparing(BienBanTraHangDto::getNgayLap, Comparator.nullsLast(Comparator.naturalOrder())))
                 .map(b -> new CongNcc.BienBanCho(b.getId(), b.getSoBienBan(), b.getSoDonMua(), b.getSoPhieuNhap(),
                         b.getNgayLap(), b.getHanTraLoi(), b.getTongSoLuongLoi() == null ? 0 : b.getTongSoLuongLoi(), b.getGiaTriLoi(),
-                        hangLoiTomTat(b)))
+                        hangLoiTomTat(b), nguoiPhuTrachCua(donTheoId.get(b.getDonMuaHangId()))))
                 .toList();
 
-        List<DonMuaHang> don = donMuaHangRepository.choCongNhaCungCap(p.ids());
-        List<CongNcc.DonChoBaoGia> donCho = don.stream()
+        // Đơn chờ báo giá còn hạn (qua hạn thì không còn là việc cần làm, nằm ở Lịch sử với kết quả Hết hạn)
+        List<DonMuaHang> choBaoGia = don.stream()
                 .filter(d -> Objects.equals(d.getTrangThai(), DON_CHO_BAO_GIA) && d.getNgayBaoGia() == null)
+                .toList();
+        Map<Integer, HanBaoGia.Han> han = hanBaoGia == null ? Map.of() : hanBaoGia.hanCua(choBaoGia);
+        List<CongNcc.DonChoBaoGia> donCho = choBaoGia.stream()
+                .filter(d -> han.get(d.getId()) == null || !HanBaoGia.daQuaHan(han.get(d.getId()).ngay(), now))
                 .map(d -> new CongNcc.DonChoBaoGia(d.getId(), d.getSoDonMua(), soMatHang(d), tongSoLuong(d),
-                        d.getNgayGiaoDuKien(), d.getKhoNhap() == null ? null : d.getKhoNhap().getTenKho(), ngayYeuCau(d)))
+                        d.getNgayGiaoDuKien(), d.getKhoNhap() == null ? null : d.getKhoNhap().getTenKho(), ngayYeuCau(d),
+                        nguoiPhuTrachCua(d), han.get(d.getId()) == null ? null : han.get(d.getId()).ngay()))
                 .toList();
 
         int baoGiaDaGui = 0;
@@ -397,17 +409,21 @@ public class CongNhaCungCapService {
     // ─────────────────────────────────────────────────────────────
 
     @Transactional(readOnly = true)
-    public CongNcc.LichSuBaoGia lichSuBaoGia(String maPhien, LocalDate tuNgay, String tuKhoa) {
+    public CongNcc.LichSuBaoGia lichSuBaoGia(String maPhien, LocalDate tuNgay, LocalDate denNgay, String tuKhoa) {
         Phien p = layPhien(maPhien);
-        Instant tu = tuNgay(tuNgay);
+        KhoangNgay khoang = KhoangNgay.of(tuNgay, denNgay);
         String tk = chuanTuKhoa(tuKhoa);
         List<CongNcc.DongBaoGia> items = new ArrayList<>();
         int daBaoGia = 0, chapNhan = 0, khongChapNhan = 0, choBaoGia = 0;
-        for (DonMuaHang d : donMuaHangRepository.choCongNhaCungCap(p.ids())) {
+        List<DonMuaHang> dsDon = donMuaHangRepository.choCongNhaCungCap(p.ids());
+        Map<Integer, HanBaoGia.Han> han = hanBaoGia == null ? Map.of() : hanBaoGia.hanCua(dsDon);
+        Instant now = dongHo.instant();
+        for (DonMuaHang d : dsDon) {
             Instant ngayYeuCau = ngayYeuCau(d);
-            if (ngayYeuCau != null && ngayYeuCau.isBefore(tu)) continue;
+            if (!khoang.chua(ngayYeuCau)) continue;
             if (!tk.isEmpty() && (d.getSoDonMua() == null || !d.getSoDonMua().toLowerCase(Locale.ROOT).contains(tk))) continue;
-            String ketQua = ketQuaBaoGia(d);
+            HanBaoGia.Han h = han.get(d.getId());
+            String ketQua = ketQuaBaoGia(d, h != null && HanBaoGia.daQuaHan(h.ngay(), now));
             switch (ketQua) {
                 case "DUOC_CHAP_NHAN" -> chapNhan++;
                 case "KHONG_CHAP_NHAN" -> khongChapNhan++;
@@ -417,21 +433,21 @@ public class CongNhaCungCapService {
             }
             if (d.getNgayBaoGia() != null) daBaoGia++;
             items.add(new CongNcc.DongBaoGia(d.getId(), d.getSoDonMua(), ngayYeuCau, d.getNgayBaoGia(), soMatHang(d),
-                    d.getNgayBaoGia() == null ? null : d.getTongTien(), ketQua));
+                    d.getNgayBaoGia() == null ? null : d.getTongTien(), ketQua, h == null ? null : h.ngay()));
         }
         return new CongNcc.LichSuBaoGia(items, new CongNcc.TomTatBaoGia(daBaoGia, chapNhan, khongChapNhan, choBaoGia));
     }
 
     @Transactional(readOnly = true)
-    public CongNcc.LichSuTraHang lichSuTraHang(String maPhien, LocalDate tuNgay, String tuKhoa) {
+    public CongNcc.LichSuTraHang lichSuTraHang(String maPhien, LocalDate tuNgay, LocalDate denNgay, String tuKhoa) {
         Phien p = layPhien(maPhien);
-        Instant tu = tuNgay(tuNgay);
+        KhoangNgay khoang = KhoangNgay.of(tuNgay, denNgay);
         String tk = chuanTuKhoa(tuKhoa);
         List<CongNcc.DongTraHang> items = new ArrayList<>();
         int bienBan = 0, sanPhamLoi = 0, choChon = 0;
         BigDecimal tienTru = BigDecimal.ZERO;
         for (BienBanTraHangDto b : bienBanTraHangService.dsChoCong(p.ids())) {
-            if (b.getNgayLap() != null && b.getNgayLap().isBefore(tu)) continue;
+            if (!khoang.chua(b.getNgayLap())) continue;
             if (!tk.isEmpty() && !chua(b.getSoBienBan(), tk) && !chua(b.getSoDonMua(), tk) && !chua(b.getSoPhieuNhap(), tk)) continue;
             boolean daHuy = BienBanTraHangNcc.DA_HUY.equals(b.getTrangThai());
             int sl = b.getTongSoLuongLoi() == null ? 0 : b.getTongSoLuongLoi();
@@ -488,8 +504,20 @@ public class CongNhaCungCapService {
 
     /** Kết quả báo giá phía nhà cung cấp. */
     static String ketQuaBaoGia(DonMuaHang d) {
+        return ketQuaBaoGia(d, false);
+    }
+
+    /**
+     * Kết quả báo giá; {@code quaHan}: đã qua hạn báo giá theo giờ — đơn còn ở 2, chưa báo giá thì đã là Hết hạn dù lượt
+     * xét hạn (8:00) chưa ghi trạng thái 8.
+     */
+    static String ketQuaBaoGia(DonMuaHang d, boolean quaHan) {
         Integer tt = d.getTrangThai();
-        if (Objects.equals(tt, DON_CHO_BAO_GIA)) return d.getNgayBaoGia() == null ? "CHO_BAO_GIA" : "CHO_KET_QUA";
+        if (Objects.equals(tt, DON_CHO_BAO_GIA)) {
+            if (d.getNgayBaoGia() != null) return "CHO_KET_QUA";
+            return quaHan ? "HET_HAN" : "CHO_BAO_GIA";
+        }
+        if (Objects.equals(tt, DonMuaHangService.TRANG_THAI_HET_HAN)) return "HET_HAN";
         if (DON_DUOC_CHAP_NHAN.contains(tt)) return "DUOC_CHAP_NHAN";
         if (Objects.equals(tt, DonMuaHangService.TRANG_THAI_KHONG_CHAP_NHAN)) return "KHONG_CHAP_NHAN";
         return "DA_HUY";
@@ -499,12 +527,22 @@ public class CongNhaCungCapService {
     // TIỆN ÍCH
     // ─────────────────────────────────────────────────────────────
 
-    private Instant tuNgay(LocalDate tuNgay) {
-        LocalDate homNay = LocalDate.now(dongHo.withZone(MUI_GIO_VN));
-        LocalDate tu = tuNgay == null ? homNay.minusMonths(LICH_SU_THANG_MAC_DINH) : tuNgay;
-        // Không cho xem quá 12 tháng một lần (danh sách không phân trang)
-        if (tu.isBefore(homNay.minusMonths(12))) tu = homNay.minusMonths(12);
-        return tu.atStartOfDay(MUI_GIO_VN).toInstant();
+    /**
+     * Khoảng ngày lọc lịch sử theo giờ Việt Nam: [00:00 ngày tuNgay, 00:00 ngày sau denNgay). Đầu nào null là không giới
+     * hạn đầu đó; cả hai null là mọi thời gian (cổng tự chia trang nên không cắt số tháng). Đang lọc thì chứng từ không có
+     * ngày bị loại, không lọc thì vẫn hiện.
+     */
+    private record KhoangNgay(Instant tu, Instant den) {
+        static KhoangNgay of(LocalDate tuNgay, LocalDate denNgay) {
+            return new KhoangNgay(tuNgay == null ? null : tuNgay.atStartOfDay(MUI_GIO_VN).toInstant(),
+                    denNgay == null ? null : denNgay.plusDays(1).atStartOfDay(MUI_GIO_VN).toInstant());
+        }
+
+        boolean chua(Instant ngay) {
+            if (tu == null && den == null) return true;
+            if (ngay == null) return false;
+            return (tu == null || !ngay.isBefore(tu)) && (den == null || ngay.isBefore(den));
+        }
     }
 
     private static String chuanTuKhoa(String tuKhoa) {
@@ -541,6 +579,10 @@ public class CongNhaCungCapService {
         if (ten.isEmpty()) return null;
         if (ten.size() <= 3) return String.join(", ", ten);
         return String.join(", ", ten.subList(0, 3)) + " +" + (ten.size() - 3);
+    }
+
+    private static CongNcc.NguoiPhuTrach nguoiPhuTrachCua(DonMuaHang don) {
+        return don == null ? null : nguoiPhuTrach(don.getNguoiTao());
     }
 
     private static CongNcc.NguoiPhuTrach nguoiPhuTrach(NguoiDung nd) {

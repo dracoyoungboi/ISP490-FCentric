@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Area, CartesianGrid, ComposedChart, Line, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { Loader2, Search } from "lucide-react";
 import KhungBieuDo from "@/components/shared/KhungBieuDo";
+import NutGiaiThich from "@/components/shared/NutGiaiThich";
 import StatusBadge from "@/components/shared/StatusBadge";
 import { getDonBanHangStatus } from "@/constants/donBanHang";
 import { cn } from "@/lib/utils";
@@ -16,7 +17,7 @@ import { duongDanBaoCaoSanPham } from "@/pages/bao-cao/tinhBaoCaoSanPham";
 import { BoCuc, CAM, ChuGiai, DO, DaySo, FOCUS, NutBang, ThaoTacNhanh, VIEN, XANH } from "@/pages/dashboard/vai-tro/khung";
 import { phimTab } from "@/pages/dashboard/vai-tro/banPhim";
 import { THU_TU } from "@/pages/dashboard/vai-tro/lop";
-import { chuYDon, diemTheoGio, giaBan, gioPhut, nhanGio, tenBienThe, theSoBanHang, vachGio, vachTron } from "@/pages/dashboard/vai-tro/soLieuVaiTro";
+import { chuYDon, diemTheoGio, giaBan, gioPhut, nhanGio, tenBienThe, theSoBanHang, vachGio, vachTronAm } from "@/pages/dashboard/vai-tro/soLieuVaiTro";
 import { t } from "@/i18n";
 
 /**
@@ -85,12 +86,23 @@ function DoanhThuTheoGio({ tg, cungGioTruoc, thoiDiem, className, loading, error
   const s = useMemo(() => (tg && thoiDiem ? diemTheoGio(tg, thoiDiem, cungGioTruoc) : null), [tg, thoiDiem, cungGioTruoc]);
   const bayGio = docNgay(thoiDiem);
   const thuTruoc = bayGio ? tenThu(bayGio) : "";
-  const vachY = s ? vachTron(Math.max(0, ...s.ds.map((r) => Math.max(r.truoc, r.nay ?? 0)))) : [0, 1, 2, 3, 4];
+  // Hàng trả trừ vào giờ lập phiếu trả nên đường cộng dồn có thể đi xuống, kể cả dưới 0: trục Y mở xuống số âm
+  const giaTri = s ? s.ds.flatMap((r) => (r.nay == null ? [r.truoc] : [r.truoc, r.nay])) : [];
+  const thapNhat = Math.min(0, ...giaTri);
+  const vachY = s ? vachTronAm(thapNhat, Math.max(0, ...giaTri)) : [0, 1, 2, 3, 4];
   const ticks = s ? vachGio(s.dau, s.cuoi, s.buoc) : [];
   return (
     <Card
       className={className}
-      title={t("Doanh thu trong ngày")}
+      title={(
+        <span className="inline-flex items-center gap-1">
+          {t("Doanh thu trong ngày")}
+          <NutGiaiThich label={t("Giải thích: Doanh thu trong ngày")} tieuDe={t("Doanh thu trong ngày")} className="-my-1 size-6">
+            <p>{t("Doanh thu gồm thuế cộng dồn từ 0 giờ, theo giờ giao đơn. Hàng khách trả được trừ vào giờ lập phiếu trả, nên đường có thể đi xuống.")}</p>
+            <p className="mt-2">{t("Nét đứt là cùng thứ tuần trước, tính cùng cách.")}</p>
+          </NutGiaiThich>
+        </span>
+      )}
       scope={t("cộng dồn theo giờ")}
       scopeClassName="@max-[440px]:hidden"
       right={<NutBang bang={bang} setBang={setBang} />}
@@ -146,7 +158,8 @@ function DoanhThuTheoGio({ tg, cungGioTruoc, thoiDiem, className, loading, error
                     tick={{ fill: MAU2.chu, fontSize: 12 }}
                     tickMargin={8}
                   />
-                  <YAxis width={52} domain={[0, vachY[4]]} ticks={vachY} tickLine={false} axisLine={false} tick={{ fill: MAU2.chu, fontSize: 12 }} tickFormatter={(v) => formatNhanTien(v)} />
+                  <YAxis width={52} domain={[vachY[0], vachY[vachY.length - 1]]} ticks={vachY} tickLine={false} axisLine={false} tick={{ fill: MAU2.chu, fontSize: 12 }} tickFormatter={(v) => formatNhanTien(v)} />
+                  {thapNhat < 0 ? <ReferenceLine y={0} stroke={MAU2.truc} /> : null}
                   <Tooltip cursor={{ stroke: MAU2.truc, strokeWidth: 1 }} isAnimationActive={false} content={<TipGio />} />
                   <Area type="monotone" dataKey="nay" stroke="none" fill="rgba(22,119,255,0.10)" connectNulls={false} isAnimationActive={false} activeDot={false} />
                   <Line

@@ -32,6 +32,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -103,10 +105,17 @@ public class XuatKeToanService {
     record Lo(CauHinhKeToan cauHinh, LocalDate denNgay, DungChungTuAmis.KetQua ketQua, boolean coTonDauKy,
               List<NguonKeToan.SauXuat> sauXuat, List<DungChungTuAmis.VanDe> bienDongKho,
               XemTruocXuatKeToanDto.DoiChieu doiChieu, ThongDiep lyDoKhongTheTao,
-              List<NguonKeToan.HoaDonSauXuat> hoaDonSauXuat) {
+              List<NguonKeToan.HoaDonSauXuat> hoaDonSauXuat, List<DungChungTuAmis.VanDe> khopTon) {
     }
 
     static final String LOAI_BIEN_DONG_KHO = "bien_dong_kho";
+    static final String LOAI_KHOP_TON = "khop_ton";
+
+    /** Dòng tồn đã đọc từ tệp nén của lô đã giao, theo id lô (tệp lô không đổi; mã băm khác thì đọc lại). */
+    private record DongLo(String maBam, List<KhopTon.Dong> dong) {
+    }
+
+    private final Map<Integer, DongLo> dongTonCuaLo = new java.util.concurrent.ConcurrentHashMap<>();
 
     // ── Xem trước ──────────────────────────────────────────────────────────
 
@@ -132,11 +141,6 @@ public class XuatKeToanService {
         Lo lo = dung(ch, req.getDenNgay());
         if (lo.lyDoKhongTheTao() != null) {
             throw new CommonException(HttpStatus.CONFLICT, lo.lyDoKhongTheTao());
-        }
-        // Lô đầu tiên của bản tự dựng chốt mốc tự dựng (đúng mốc vừa dùng để dựng lô này). Sau đó hủy lô cũng không dời
-        // mốc: chứng từ tự dựng bị chặn ở lô này vẫn quay lại lô sau, biến động trước mốc vẫn ở danh sách lập tay.
-        if (ch.getTuDongTu() == null) {
-            ch.setTuDongTu(mocTuDong(ch, ch.getNgayMoc().atStartOfDay(MUI_GIO).toInstant()));
         }
         if (req.getDauVet() != null && !req.getDauVet().equals(dauVet(lo.ketQua()))) {
             throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("keToanDuLieuVao.duLieuDaThayDoi"));
@@ -358,18 +362,6 @@ public class XuatKeToanService {
         return ketThuc;
     }
 
-    /**
-     * Mốc tự dựng phiếu nhập / xuất kho khác và chứng từ trả hàng tại quầy. Cột tu_dong_tu chốt ở lô đầu tiên tạo bằng
-     * bản tự dựng (taoLo); trước đó suy từ các lô còn hiệu lực — đều do bản cũ tạo, kể cả lô tạo giữa lúc chạy migration
-     * và lúc lên backend mới: biến động các lô đó đã liệt kê để kế toán lập tay thì không dựng lại (khỏi ghi sổ hai lần).
-     */
-    Instant mocTuDong(CauHinhKeToan ch, Instant tu) {
-        if (ch.getTuDongTu() != null) {
-            return ch.getTuDongTu().isAfter(tu) ? ch.getTuDongTu() : tu;
-        }
-        return ketThucLietKeLoTruoc(ch, tu);
-    }
-
     Lo dung(CauHinhKeToan ch, LocalDate denNgay) {
         LocalDate homNay = LocalDate.now(dongHo);
         if (ch.getNgayMoc() == null) {
@@ -387,8 +379,6 @@ public class XuatKeToanService {
         Instant tu = ch.getNgayMoc().atStartOfDay(MUI_GIO).toInstant();
         Instant den = denNgay.plusDays(1).atStartOfDay(MUI_GIO).toInstant();
         DungChungTuAmis bo = new DungChungTuAmis(ch, thueSuatService.boTra());
-        // Phiếu kho khác và trả hàng tại quầy chỉ tự dựng từ mốc tự dựng: phần trước đó các lô cũ đã liệt kê để kế toán lập tay
-        Instant tuDong = mocTuDong(ch, tu);
 
         boolean canTonDauKy = !chungTuRepository.existsByLoaiAndIdNguonAndTrangThai(
                 ChungTuXuatKeToan.LOAI_TON_DAU_KY, 0, ChungTuXuatKeToan.TRANG_THAI_DA_XUAT);
@@ -415,9 +405,9 @@ public class XuatKeToanService {
         chuyen.sort(Comparator.comparing(NguonKeToan.PhieuChuyen::ngay));
         bo.chuyenKho(chuyen, dongChuyen);
 
-        if (tuDong.isBefore(den)) {
-            bo.khoKhac(nguon.khoKhacChuaXuat(tuDong, den, tu));
-        }
+        // Mọi biến động kho từ ngày mốc chưa có chứng từ (kiểm kê, hao hụt, xuất / nhập khác, hàng hoàn, đơn hủy) thành
+        // phiếu kho khác: tồn AMIS phải đi đúng như sổ kho F Centric, không để kế toán lập tay
+        bo.khoKhac(nguon.khoKhacChuaXuat(tu, den, tu));
 
         List<NguonKeToan.DonBan> don = nguon.donBanChuaXuat(tu, den);
         Map<Integer, List<NguonKeToan.DongBan>> dongBan = nguon.dongDonBan(ids(don, NguonKeToan.DonBan::id)).stream()
@@ -429,7 +419,7 @@ public class XuatKeToanService {
                 .filter(c -> ChungTuXuatKeToan.LOAI_BAN_HANG.equals(c.loai()))
                 .map(DungChungTuAmis.ChungTu::idNguon).collect(Collectors.toSet());
 
-        List<NguonKeToan.PhieuTraQuay> traQuay = tuDong.isBefore(den) ? nguon.phieuTraQuayChuaXuat(tuDong, den) : List.of();
+        List<NguonKeToan.PhieuTraQuay> traQuay = nguon.phieuTraQuayChuaXuat(tu, den);
         Map<Integer, List<NguonKeToan.DongTraQuay>> dongTra = nguon.dongTraQuay(ids(traQuay, NguonKeToan.PhieuTraQuay::id)).stream()
                 .collect(Collectors.groupingBy(NguonKeToan.DongTraQuay::phieuId, LinkedHashMap::new, Collectors.toList()));
         bo.traLaiQuay(traQuay, dongTra, donTrongLo, ch.getNgayMoc());
@@ -459,6 +449,7 @@ public class XuatKeToanService {
         BigDecimal baoCao = TachThue.dong(nguon.doanhThuBaoCao(tu, den));
         BigDecimal loTruoc = TachThue.dong(nguon.doanhThuDaGiao(ch.getNgayMoc(), denNgay));
         BigDecimal trongLo = doanhThuThuan(kq.chungTu());
+        BigDecimal thueTrongLo = thueThuan(kq.chungTu());
         BigDecimal biChan = BigDecimal.ZERO;
         for (DungChungTuAmis.VanDe v : kq.chan()) {
             if (v.idNguon() == null) continue;
@@ -471,13 +462,10 @@ public class XuatKeToanService {
                 biChan = biChan.subtract(tongHoan.getOrDefault(v.idNguon(), BigDecimal.ZERO));
             }
         }
-        // Trả hàng tại quầy trước mốc tự dựng chưa có chứng từ: kế toán lập tay theo danh sách biến động của lô cũ, không
-        // nằm trong lô nào nhưng Báo cáo doanh thu vẫn trừ
-        if (tuDong.isAfter(tu)) {
-            biChan = biChan.subtract(TachThue.dong(nguon.tienHoanTraQuayChuaXuat(tu, tuDong.isBefore(den) ? tuDong : den)));
-        }
         XemTruocXuatKeToanDto.DoiChieu doiChieu = XemTruocXuatKeToanDto.DoiChieu.builder()
                 .doanhThuBaoCao(baoCao)
+                .thueTrongLo(thueTrongLo)
+                .doanhThuChuaThueTrongLo(trongLo.subtract(thueTrongLo))
                 .doanhThuLoTruoc(loTruoc)
                 .doanhThuTrongLo(trongLo)
                 .doanhThuBiChan(biChan)
@@ -494,18 +482,83 @@ public class XuatKeToanService {
         // Biến động kho chưa có chứng từ: chỉ phần phát sinh sau lô trước (mỗi biến động hiện ở đúng một lô)
         Instant tuBienDong = ketThucLietKeLoTruoc(ch, tu);
         List<DungChungTuAmis.VanDe> bienDong = tuBienDong.isBefore(den)
-                ? nguon.bienDongKhoKhongCoChungTu(tuBienDong, den, tu, tuDong).stream().map(XuatKeToanService::bienDong).toList()
+                ? ghepDonHuy(nguon.bienDongKhoKhongCoChungTu(tuBienDong, den, tu).stream().map(XuatKeToanService::bienDong).toList())
                 : List.of();
         // Phiếu mua đã giao dạng chưa có hóa đơn, nay mới có hóa đơn (hoặc ghi không có): nhắc kế toán làm trên AMIS
         Instant taoLoMoiNhat = loXuatRepository.ngayTaoMoiNhat();
         var traThue = thueSuatService.boTra();
         List<NguonKeToan.HoaDonSauXuat> hoaDonSau = nguon.hoaDonSauXuat(taoLoMoiNhat == null ? Instant.EPOCH : taoLoMoiNhat)
                 .stream().map(h -> h.voiThueUoc(traThue.mucChung(h.ngayNhap().atZone(MUI_GIO).toLocalDate()))).toList();
-        return new Lo(ch, denNgay, kq, canTonDauKy, nguon.donDaXuatBiHoanTra(), bienDong, doiChieu, lyDo, hoaDonSau);
+        return new Lo(ch, denNgay, kq, canTonDauKy, nguon.donDaXuatBiHoanTra(), bienDong, doiChieu, lyDo, hoaDonSau,
+                khopTon(kq, tu, den));
     }
 
     private Lo rong(CauHinhKeToan ch, LocalDate denNgay, ThongDiep lyDo) {
-        return new Lo(ch, denNgay, new DungChungTuAmis.KetQua(), false, List.of(), List.of(), null, lyDo, List.of());
+        return new Lo(ch, denNgay, new DungChungTuAmis.KetQua(), false, List.of(), List.of(), null, lyDo, List.of(), List.of());
+    }
+
+    // ── Kiểm khớp tồn ──────────────────────────────────────────────────────
+
+    /**
+     * So tồn F Centric tại hết ngày chốt với tồn AMIS sẽ có sau khi nhập lô này: cộng dòng tồn của mọi lô còn hiệu lực
+     * (bỏ chứng từ đã mở khóa — kế toán đã xóa trên AMIS, chứng từ quay lại lô sau) và của lô này. Kèm các chỗ sổ kho
+     * đứt chuỗi từ ngày mốc: nguyên nhân hay gặp nhất của lệch (tồn đổi mà không ghi sổ, lô xuất không thấy).
+     */
+    List<DungChungTuAmis.VanDe> khopTon(DungChungTuAmis.KetQua kq, Instant tu, Instant den) {
+        Map<Integer, Set<String>> moKhoa = new HashMap<>();
+        Set<Integer> moTonDauKy = new HashSet<>();
+        for (NguonKeToan.ChungTuMoKhoa m : nguon.chungTuMoKhoa()) {
+            if (ChungTuXuatKeToan.LOAI_TON_DAU_KY.equals(m.loai())) moTonDauKy.add(m.loId());
+            else moKhoa.computeIfAbsent(m.loId(), k -> new HashSet<>()).add(m.soChungTu());
+        }
+        List<KhopTon.Dong> dong = new ArrayList<>(KhopTon.dongTon(kq.tep()));
+        for (NguonKeToan.LoHieuLuc lo : nguon.loHieuLuc()) {
+            DongLo daDoc = dongTonCuaLo.get(lo.id());
+            if (daDoc == null || !daDoc.maBam().equals(lo.maBam())) {
+                daDoc = new DongLo(lo.maBam(), KhopTon.docLo(nguon.tepLo(lo.id())));
+                dongTonCuaLo.put(lo.id(), daDoc);
+            }
+            Set<String> bo = moKhoa.getOrDefault(lo.id(), Set.of());
+            boolean boTon = moTonDauKy.contains(lo.id());
+            for (KhopTon.Dong d : daDoc.dong()) {
+                if (boTon && HoSoAmis.TON_DAU_KY.equals(d.mau())) continue;
+                if (d.soChungTu() != null && bo.contains(d.soChungTu())) continue;
+                dong.add(d);
+            }
+        }
+        Map<KhopTon.Khoa, BigDecimal> fc = new HashMap<>();
+        for (NguonKeToan.TonMa t : nguon.tonTheoMaTai(den)) {
+            fc.merge(new KhopTon.Khoa(t.maKho(), t.maSku()), t.soLuong(), BigDecimal::add);
+        }
+        List<DungChungTuAmis.VanDe> ds = new ArrayList<>();
+        for (KhopTon.Lech l : KhopTon.soSanh(fc, KhopTon.cong(dong))) {
+            ds.add(new DungChungTuAmis.VanDe(LOAI_KHOP_TON, null, l.maSku(),
+                    "Kho " + l.maKho() + ", mã " + l.maSku() + ": tồn F Centric " + soLuong(l.fCentric())
+                            + ", tồn theo chứng từ giao AMIS " + soLuong(l.chungTu()) + ", lệch " + soCoDau(l.chenh()) + ".",
+                    ViecKeToan.LECH_TON, DungChungTuAmis.chiTiet("maKho", l.maKho(), "maSku", l.maSku(),
+                    "fCentric", l.fCentric(), "chungTu", l.chungTu(), "soLuong", l.chenh())));
+        }
+        for (NguonKeToan.SoKhoDut d : nguon.soKhoDut(tu)) {
+            String noiDung = d.ngay() == null
+                    ? "Kho " + d.maKho() + ", lô " + d.loHangId() + " (" + d.maSku() + "): dòng sổ cuối ghi còn "
+                            + soLuong(d.sauDongTruoc()) + " nhưng tồn hiện tại " + soLuong(d.soTruoc()) + "."
+                    : "Kho " + d.maKho() + ", lô " + d.loHangId() + " (" + d.maSku() + "): sổ kho ghi còn "
+                            + soLuong(d.sauDongTruoc()) + " lúc " + gio(d.ngayTruoc()) + " nhưng dòng sau lúc " + gio(d.ngay())
+                            + " ghi số trước " + soLuong(d.soTruoc()) + ": tồn đổi " + soCoDau(d.chenh()) + " không có dòng sổ.";
+            ds.add(new DungChungTuAmis.VanDe(LOAI_KHOP_TON, d.idThamChieu(), d.maSku(), noiDung, ViecKeToan.SO_KHO_DUT,
+                    DungChungTuAmis.chiTiet("maKho", d.maKho(), "maSku", d.maSku(), "loHangId", d.loHangId(),
+                            "ngayTruoc", gio(d.ngayTruoc()), "ngay", d.ngay() == null ? null : gio(d.ngay()), "soLuong", d.chenh(),
+                            "nguon", d.loaiThamChieu())));
+        }
+        return ds;
+    }
+
+    private static String soCoDau(BigDecimal so) {
+        return (so.signum() > 0 ? "+" : "") + soLuong(so);
+    }
+
+    private static String gio(Instant luc) {
+        return luc == null ? "?" : luc.atZone(MUI_GIO).format(GIO);
     }
 
     static DungChungTuAmis.VanDe bienDong(NguonKeToan.BienDongKho b) {
@@ -538,7 +591,78 @@ public class XuatKeToanService {
                     + ". Lập phiếu xuất kho từ kho này trên AMIS, hạch toán theo cách xử lý hàng thiếu của công ty.";
             default -> "Biến động kho " + b.maKho() + " không có chứng từ kế toán: " + luong + ". Xem tay.";
         };
-        return new DungChungTuAmis.VanDe(LOAI_BIEN_DONG_KHO, b.idThamChieu(), ma, noiDung);
+        String viec = switch (b.nhom()) {
+            case "kiem_ke" -> ViecKeToan.DIEU_CHINH_KIEM_KE;
+            case "xuat_khac" -> ViecKeToan.XUAT_KHO_KHAC;
+            case "nhap_lai_ban_truoc_moc" -> ViecKeToan.NHAP_LAI_TRUOC_MOC;
+            case "nhap_hang_hoan" -> ViecKeToan.NHAP_HANG_HOAN;
+            case "xuat_ban_khong_doanh_thu" -> ViecKeToan.XUAT_KHO_DON_HUY;
+            case "nhap_khac" -> ViecKeToan.NHAP_KHO_KHAC;
+            case "ghi_giam_chuyen_kho" -> ViecKeToan.XUAT_KHO_HAO_HUT;
+            default -> ViecKeToan.BIEN_DONG_KHAC;
+        };
+        String ghiChu = b.ghiChu() == null || b.ghiChu().isBlank() ? null : b.ghiChu().trim();
+        // nguon: bảng của chứng từ gốc (phiếu xuất, phiếu nhập, đợt kiểm kê…) để màn Tạo lô xuất mở đúng màn chi tiết
+        Map<String, Object> ct = DungChungTuAmis.chiTiet("maKho", b.maKho(), "soLuong", b.tang().subtract(b.giam()),
+                "soDong", b.soDong(), "nguon", b.loaiThamChieu());
+        if ("xuat_ban_khong_doanh_thu".equals(b.nhom())) {
+            // Câu lệnh đọc nguồn ghi "Đơn <số đơn>" vào ghi chú của phiếu xuất bán
+            if (ghiChu != null && ghiChu.startsWith("Đơn ")) ct.put("soDon", ghiChu.substring(4).trim());
+            if (b.soChungTu() != null) ct.put("phieuXuat", b.soChungTu());
+            if (b.idDon() != null) ct.put("idDon", b.idDon());
+        } else if ("nhap_hang_hoan".equals(b.nhom()) && ghiChu != null) {
+            // Phiếu PN-RET ghi "Nhập hoàn trả từ phiếu xuất: <số phiếu xuất>" (kèm "(Đơn: <số đơn>)" khi lập từ đơn)
+            Matcher m = PHIEU_XUAT_TRONG_GHI_CHU.matcher(ghiChu);
+            if (m.find()) ct.put("phieuXuat", m.group(1));
+            Matcher d = DON_TRONG_GHI_CHU.matcher(ghiChu);
+            if (d.find()) ct.put("soDon", d.group(1).trim());
+        } else if (ghiChu != null) {
+            ct.put("ghiChu", ghiChu);
+        }
+        if ("ghi_giam_chuyen_kho".equals(b.nhom())) {
+            // Cách xử lý chênh lệch quyết định hạch toán: giao bù (kho gửi chuyển bù) hay ghi giảm hao hụt / đền bù
+            if (b.phuongAn() != null) ct.put("phuongAn", b.phuongAn());
+            if (b.soBienBan() != null) ct.put("soBienBan", b.soBienBan());
+            if (b.soPhieuChuyen() != null) ct.put("soPhieuChuyen", b.soPhieuChuyen());
+        }
+        return new DungChungTuAmis.VanDe(LOAI_BIEN_DONG_KHO, b.idThamChieu(), ma, noiDung, viec, ct);
+    }
+
+    private static final Pattern PHIEU_XUAT_TRONG_GHI_CHU = Pattern.compile("phiếu xuất:\\s*([^\\s(),;]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DON_TRONG_GHI_CHU = Pattern.compile("Đơn:\\s*([^)]+)\\)");
+
+    /**
+     * Ghép phiếu xuất bán của đơn hủy / hoàn trả với các phiếu nhập lại (PN-RET) ghi số phiếu xuất đó. Tổng nhập lại bằng
+     * số đã xuất: cả cặp thành "khớp" (không lập gì, đơn không ghi doanh thu và hàng đã về). Lệch: cả cặp thành "lệch" để
+     * kế toán kiểm lại. Phiếu xuất không có phiếu nhập lại giữ "lập phiếu xuất kho"; phiếu nhập lại không ghép được (phiếu
+     * xuất ở lô trước, đơn đã giao kế toán…) giữ việc cũ. Các dòng của một cặp mang chung khóa {@code cap} (số phiếu xuất).
+     */
+    static List<DungChungTuAmis.VanDe> ghepDonHuy(List<DungChungTuAmis.VanDe> ds) {
+        Map<String, List<DungChungTuAmis.VanDe>> nhapTheoPhieuXuat = new HashMap<>();
+        Map<String, BigDecimal> xuatTheoPhieu = new HashMap<>();
+        for (DungChungTuAmis.VanDe v : ds) {
+            Object px = v.chiTiet().get("phieuXuat");
+            if (px == null) continue;
+            if (ViecKeToan.NHAP_HANG_HOAN.equals(v.viec())) {
+                nhapTheoPhieuXuat.computeIfAbsent(px.toString(), k -> new ArrayList<>()).add(v);
+            } else if (ViecKeToan.XUAT_KHO_DON_HUY.equals(v.viec())) {
+                xuatTheoPhieu.merge(px.toString(), (BigDecimal) v.chiTiet().get("soLuong"), BigDecimal::add);
+            }
+        }
+        Map<String, String> viecCap = new HashMap<>();
+        xuatTheoPhieu.forEach((px, xuat) -> {
+            List<DungChungTuAmis.VanDe> nhap = nhapTheoPhieuXuat.get(px);
+            if (nhap == null) return;
+            BigDecimal tong = nhap.stream().map(v -> (BigDecimal) v.chiTiet().get("soLuong")).reduce(xuat, BigDecimal::add);
+            viecCap.put(px, tong.signum() == 0 ? ViecKeToan.KHOP_DON_HUY : ViecKeToan.LECH_DON_HUY);
+        });
+        if (viecCap.isEmpty()) return ds;
+        return ds.stream().map(v -> {
+            Object px = v.chiTiet().get("phieuXuat");
+            boolean trongCap = px != null && (ViecKeToan.NHAP_HANG_HOAN.equals(v.viec()) || ViecKeToan.XUAT_KHO_DON_HUY.equals(v.viec()));
+            String viec = trongCap ? viecCap.get(px.toString()) : null;
+            return viec == null ? v : v.voiViec(viec, Map.of("cap", px.toString()));
+        }).toList();
     }
 
     private static String soLuong(BigDecimal so) {
@@ -583,8 +707,10 @@ public class XuatKeToanService {
         sb.append("Lô ").append(soLo).append(" — tạo lúc ").append(luc.format(GIO)).append(" bởi ").append(nguoiTao).append(n);
         sb.append("Gồm chứng từ chưa giao có ngày hạch toán từ ").append(lo.cauHinh().getNgayMoc().format(GhiTepAmis.NGAY))
                 .append(" (ngày mốc) đến hết ").append(lo.denNgay().format(GhiTepAmis.NGAY)).append('.').append(n).append(n);
-        sb.append("Nhập ĐÚNG THỨ TỰ dưới đây. Hàng phải vào kho trước khi xuất: nhập hết mua hàng, chuyển kho, nhập kho khác").append(n)
-                .append("trước xuất kho khác và bán hàng, nếu không AMIS báo tồn âm (khi đặt \"không cho xuất quá số lượng tồn\").").append(n)
+        sb.append("Nhập ĐÚNG THỨ TỰ dưới đây. Hàng phải vào kho trước khi xuất: nhập hết mua hàng, chuyển kho, nhập kho khác,").append(n)
+                .append("hàng bán trả lại trước xuất kho khác và bán hàng, nếu không AMIS báo tồn âm (khi đặt \"không cho xuất quá số").append(n)
+                .append("lượng tồn\"). Chứng từ cùng ngày AMIS xếp theo giờ nhập tệp, nên hàng khách trả rồi bán lại trong ngày chỉ").append(n)
+                .append("ghi sổ được khi tệp hàng bán trả lại nhập trước tệp bán hàng.").append(n)
                 .append("Ở bước Chọn tệp: bỏ tick \"Tự động ghép cột với AVA Kế toán\" (tên cột trong tệp đã đúng mẫu AMIS).").append(n).append(n);
         int stt = 1;
         for (DungChungTuAmis.Tep t : lo.ketQua().tep()) {
@@ -595,17 +721,29 @@ public class XuatKeToanService {
             if (luuY != null) {
                 sb.append("   ").append(luuY).append(n);
             }
+            if (HoSoAmis.TON_DAU_KY.equals(t.mau())) {
+                // Tệp tồn đầu kỳ chỉ vào sổ kho; sổ cái TK hàng hóa cần số dư riêng, thiếu thì Bảng cân đối lệch sổ kho
+                BigDecimal giaTriTon = lo.ketQua().chungTu().stream()
+                        .filter(c -> ChungTuXuatKeToan.LOAI_TON_DAU_KY.equals(c.loai()))
+                        .map(DungChungTuAmis.ChungTu::tongTien).reduce(BigDecimal.ZERO, BigDecimal::add);
+                sb.append("   Nhập xong, vào Số dư ban đầu › Số dư tài khoản nhập số dư Nợ TK ").append(lo.cauHinh().getTkKho())
+                        .append(" = ").append(tienVn(giaTriTon)).append(" đ (tài khoản đối ứng theo sổ sách công ty):").append(n)
+                        .append("   tệp tồn đầu kỳ chỉ vào sổ kho, không vào sổ cái.").append(n);
+            }
         }
         sb.append(n);
         sb.append("GHI SỔ: chứng từ nhập từ Excel chưa ghi sổ. Nhập xong mỗi tệp chứng từ, mở danh sách tương ứng trên AMIS").append(n)
-                .append("(Mua hàng, Kho › Chuyển kho / Nhập kho / Xuất kho, Bán hàng, Trả lại hàng bán), chọn các chứng từ vừa nhập,").append(n)
-                .append("bấm Ghi sổ, theo đúng thứ tự tệp ở trên. Danh sách AMIS mặc định 20 dòng/trang: đặt Số dòng/trang = 100").append(n)
-                .append("hoặc ghi sổ từng trang, chứng từ ở trang sau không được chọn. Ghi sổ cả loạt mà AMIS báo \"vượt quá số lượng").append(n)
-                .append("tồn\" thì bấm Ghi sổ lại các chứng từ còn lại (AMIS xử lý cả loạt không theo thứ tự ngày). Màn kết quả nhập").append(n)
+                .append("(Mua hàng, Kho › Chuyển kho / Nhập kho / Xuất kho, Trả lại hàng bán, Bán hàng), chọn các chứng từ vừa nhập,").append(n)
+                .append("bấm Ghi sổ, theo đúng thứ tự tệp ở trên. Danh sách AMIS mặc định 20 dòng/trang và mỗi lần ghi sổ tối đa").append(n)
+                .append("50 chứng từ: đặt Số dòng/trang = 50 rồi ghi sổ từng trang. Ghi sổ cả loạt mà AMIS báo \"vượt quá số lượng").append(n)
+                .append("tồn\" thì bấm Ghi sổ lại các chứng từ còn lại (AMIS xử lý cả loạt không theo thứ tự ngày). Vẫn báo vượt tồn").append(n)
+                .append("dù đã nhập đủ chứng từ nhập kho của ngày đó: Kho › Tiện ích › Sắp xếp thứ tự chứng từ nhập xuất, chọn ngày,").append(n)
+                .append("dời Thời gian nhập xuất của chứng từ xuất ra sau chứng từ nhập rồi ghi sổ lại. Màn kết quả nhập").append(n)
                 .append("của AMIS có lúc báo số dòng thành công sai: kiểm tra lại danh sách chứng từ trên AMIS.").append(n);
         sb.append("Danh mục: chọn phương thức nhập \"Cập nhật\" (mã đã có thì sửa theo tệp, mã mới thì thêm).").append(n);
         sb.append("Khách hàng: đơn sàn ghi theo mã sàn (SAN_LAZADA, SAN_SHOPEE, SAN_TIKTOK, SAN_SHOPIFY), đơn tại quầy ghi").append(n)
-                .append("khách lẻ KHLE; đơn bán thường giữ mã khách riêng. Công nợ đơn sàn theo dõi theo sàn.").append(n);
+                .append("khách lẻ KHLE; đơn bán thường giữ mã khách riêng. Công nợ đơn sàn theo dõi theo kênh; SAN_SHOPIFY").append(n)
+                .append("là khách gom người mua lẻ trên website nên ghi Cá nhân, ba sàn TMĐT ghi Tổ chức.").append(n);
         sb.append("Tài khoản ").append(lo.cauHinh().getTkNganHang()).append(" (bán tại quầy trả QR payOS): AMIS bắt buộc tài khoản ngân hàng, số").append(n)
                 .append("tài khoản ở cột Nộp vào TK phải đã khai báo ở Danh mục › Tài khoản ngân hàng trên AMIS. Hoàn tiền chuyển").append(n)
                 .append("khoản cho khách trả hàng ghi giảm trừ công nợ; kế toán lập chứng từ chi tiền gửi riêng.").append(n);
@@ -614,7 +752,9 @@ public class XuatKeToanService {
         sb.append("Chứng từ: AMIS chỉ thêm mới. Muốn sửa chứng từ đã nhập: xóa trên AMIS, nhờ quản trị viên F Centric mở khóa").append(n)
                 .append("chứng từ đó (hoặc hủy cả lô nếu là lô mới nhất) ở màn Xuất dữ liệu kế toán, rồi tạo lô mới.").append(n);
         sb.append("Hóa đơn điện tử: tệp để trống số hóa đơn; kế toán phát hành trên MISA meInvoice.").append(n);
-        sb.append("Giá vốn: để trống, AMIS tính theo phương pháp đã đăng ký (bình quân cuối kỳ).").append(n);
+        sb.append("Giá vốn: để trống, AMIS tính theo phương pháp đã đăng ký (bình quân cuối kỳ). Ghi sổ xong, cuối mỗi tháng chạy").append(n)
+                .append("Kho › Tính giá xuất kho (chọn tháng, tất cả kho): chưa chạy thì giá vốn 632 bằng 0, hàng hóa không giảm, phiếu").append(n)
+                .append("chuyển kho và hàng bán trả lại chưa có giá.").append(n);
         sb.append("Đối chiếu sau khi nhập: 90_DoiChieu.xlsx. Mã băm SHA-256 của tệp nén xem ở màn Xuất dữ liệu kế toán.").append(n);
         List<DungChungTuAmis.ChungTu> choHoaDon = lo.ketQua().chungTu().stream()
                 .filter(c -> c.thueChoHoaDon() != null && c.thueChoHoaDon().signum() > 0).toList();
@@ -726,12 +866,17 @@ public class XuatKeToanService {
                         lo.hoaDonSauXuat().stream().map(h -> XemTruocXuatKeToanDto.VanDe.builder()
                                 .loai(ChungTuXuatKeToan.LOAI_MUA_HANG).idNguon(h.phieuId()).soChungTu(h.soPhieu())
                                 .noiDung(noiDungHoaDonSauXuat(h).theoNgonNgu(NgonNgu.hienTai()))
+                                .viec(ViecKeToan.HOA_DON_SAU_XUAT)
+                                .chiTiet(DungChungTuAmis.chiTiet("soLo", h.soLo()))
                                 .build()),
                         lo.sauXuat().stream().map(s -> XemTruocXuatKeToanDto.VanDe.builder()
                                 .loai(ChungTuXuatKeToan.LOAI_BAN_HANG).idNguon(s.donId()).soChungTu(s.soDon())
                                 .noiDung(ThongDiep.dich("keToanDuLieuVao.phatSinhSauXuat", s.soLo()))
+                                .viec(ViecKeToan.TRA_LAI_SAU_XUAT)
+                                .chiTiet(DungChungTuAmis.chiTiet("soLo", s.soLo()))
                                 .build())).toList())
                 .bienDongKho(lo.bienDongKho().stream().map(XuatKeToanService::vanDe).toList())
+                .khopTon(lo.khopTon().stream().map(XuatKeToanService::vanDe).toList())
                 .tepNhap(tepNhap(kq))
                 .doiChieu(lo.doiChieu())
                 .coTheTaoLo(lo.lyDoKhongTheTao() == null)
@@ -778,7 +923,8 @@ public class XuatKeToanService {
 
     private static XemTruocXuatKeToanDto.VanDe vanDe(DungChungTuAmis.VanDe v) {
         return XemTruocXuatKeToanDto.VanDe.builder()
-                .loai(v.loai()).idNguon(v.idNguon()).soChungTu(v.soChungTu()).noiDung(v.noiDung()).build();
+                .loai(v.loai()).idNguon(v.idNguon()).soChungTu(v.soChungTu()).noiDung(v.noiDung())
+                .viec(v.viec()).chiTiet(v.chiTiet()).build();
     }
 
     record TongLoai(String loai, int soChungTu, int soDong, BigDecimal truocThue, BigDecimal thue, BigDecimal thueChoHoaDon,
@@ -828,7 +974,7 @@ public class XuatKeToanService {
     static List<TongLoai> tongHopTheoLoai(DungChungTuAmis.KetQua kq) {
         List<String> thuTu = List.of(ChungTuXuatKeToan.LOAI_TON_DAU_KY, ChungTuXuatKeToan.LOAI_MUA_HANG,
                 ChungTuXuatKeToan.LOAI_CHUYEN_KHO_XUAT, ChungTuXuatKeToan.LOAI_CHUYEN_KHO_NHAN, NHOM_NHAP_KHO_KHAC,
-                NHOM_XUAT_KHO_KHAC, ChungTuXuatKeToan.LOAI_BAN_HANG, NHOM_TRA_LAI);
+                NHOM_TRA_LAI, NHOM_XUAT_KHO_KHAC, ChungTuXuatKeToan.LOAI_BAN_HANG);
         List<TongLoai> ds = new ArrayList<>();
         for (String loai : thuTu) {
             List<DungChungTuAmis.ChungTu> cua = kq.chungTu().stream().filter(c -> loai.equals(nhomHienThi(c.loai()))).toList();
@@ -854,17 +1000,25 @@ public class XuatKeToanService {
         lo.sauXuat().forEach(s -> ds.add(new GhiDoiChieu.DongVanDe("Phát sinh sau khi xuất", tenLoai(ChungTuXuatKeToan.LOAI_BAN_HANG),
                 s.soDon(), "Đã giao ở lô " + s.soLo() + ", sau đó bị hoàn trả: lập Hàng bán trả lại trên AMIS.")));
         lo.bienDongKho().forEach(v -> ds.add(new GhiDoiChieu.DongVanDe("Biến động kho lập tay", tenLoai(v.loai()), v.soChungTu(), v.noiDung())));
+        lo.khopTon().forEach(v -> ds.add(new GhiDoiChieu.DongVanDe(ViecKeToan.SO_KHO_DUT.equals(v.viec()) ? "Sổ kho đứt chuỗi"
+                : "Lệch tồn với AMIS", tenLoai(v.loai()), v.soChungTu(), v.noiDung())));
         return ds;
+    }
+
+    private static String so(BigDecimal v) {
+        return v == null ? "0" : v.toPlainString();
     }
 
     private static List<String[]> dongDoiChieu(XemTruocXuatKeToanDto.DoiChieu d) {
         if (d == null) return List.of();
         return List.of(
-                new String[]{"Doanh thu theo Báo cáo doanh thu (đơn đã xuất đủ / hoàn thành, trừ tiền hoàn tại quầy)", d.getDoanhThuBaoCao().toPlainString()},
+                new String[]{"Doanh thu theo Báo cáo doanh thu, gồm thuế GTGT và phí giao (đơn đã xuất đủ / hoàn thành, trừ tiền hoàn tại quầy)", d.getDoanhThuBaoCao().toPlainString()},
                 new String[]{"Đã giao kế toán ở các lô trước", d.getDoanhThuLoTruoc().toPlainString()},
                 new String[]{"Trong lô này", d.getDoanhThuTrongLo().toPlainString()},
                 new String[]{"Bị chặn, để lại lô sau", d.getDoanhThuBiChan().toPlainString()},
-                new String[]{"Chênh lệch (đơn hoàn trả hoặc phiếu trả tại quầy kế toán lập tay)", d.getChenhLech().toPlainString()});
+                new String[]{"Chênh lệch (đơn hoàn trả hoặc phiếu trả tại quầy kế toán lập tay)", d.getChenhLech().toPlainString()},
+                new String[]{"Thuế GTGT trong lô (bán trừ hàng bán trả lại)", so(d.getThueTrongLo())},
+                new String[]{"Doanh thu chưa thuế trong lô (ghi vào tài khoản doanh thu trên AMIS)", so(d.getDoanhThuChuaThueTrongLo())});
     }
 
     record TongBan(BigDecimal truocThue, BigDecimal thue, BigDecimal tongCong) {
@@ -878,6 +1032,19 @@ public class XuatKeToanService {
                 kq = kq.add(c.tongTien());
             } else if (NHOM_TRA_LAI.equals(nhomHienThi(c.loai()))) {
                 kq = kq.subtract(c.tongTien());
+            }
+        }
+        return kq;
+    }
+
+    /** Thuế GTGT trong lô: thuế của chứng từ bán trừ thuế của chứng từ hàng bán trả lại (cùng phạm vi doanhThuThuan). */
+    static BigDecimal thueThuan(List<DungChungTuAmis.ChungTu> ds) {
+        BigDecimal kq = BigDecimal.ZERO;
+        for (DungChungTuAmis.ChungTu c : ds) {
+            if (ChungTuXuatKeToan.LOAI_BAN_HANG.equals(c.loai())) {
+                kq = kq.add(c.thue());
+            } else if (NHOM_TRA_LAI.equals(nhomHienThi(c.loai()))) {
+                kq = kq.subtract(c.thue());
             }
         }
         return kq;
@@ -908,6 +1075,7 @@ public class XuatKeToanService {
             case ChungTuXuatKeToan.LOAI_TRA_LAI_DON -> "Đơn hoàn trả";
             case "danh_muc" -> "Danh mục";
             case LOAI_BIEN_DONG_KHO -> "Biến động kho";
+            case LOAI_KHOP_TON -> "Khớp tồn";
             default -> loai.startsWith("nhap_khac_") ? "Nhập kho khác" : loai.startsWith("xuat_khac_") ? "Xuất kho khác" : loai;
         };
     }

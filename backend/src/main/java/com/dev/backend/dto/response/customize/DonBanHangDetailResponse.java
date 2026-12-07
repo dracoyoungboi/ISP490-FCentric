@@ -2,6 +2,7 @@ package com.dev.backend.dto.response.customize;
 
 import com.dev.backend.dto.response.entities.DonBanHangDto;
 import com.dev.backend.dto.response.entities.ChiTietDonBanHangDto;
+import com.dev.backend.dto.trahang.TraHangDto;
 import lombok.Builder;
 import lombok.Data;
 
@@ -33,4 +34,8 @@ public class DonBanHangDetailResponse {
     private Boolean choXacNhanSan;
     /** Đơn Chờ nhặt hàng mà kho xuất đang thiếu hàng (hoặc đang kiểm kê toàn kho); null khi kho đủ hoặc đơn ở bước khác. */
     private ThieuTonKhoXuatDto thieuTonKhoXuat;
+    /** Chi tiết tài chính đối soát sàn (ẩn với vai trò kho). */
+    private TaiChinhDonSanDto taiChinhSan;
+    /** Các phiếu khách trả hàng của đơn (trả tại quầy), cũ trước; rỗng khi chưa trả lần nào. */
+    private List<TraHangDto.PhieuChiTiet> phieuTraHangList;
 }

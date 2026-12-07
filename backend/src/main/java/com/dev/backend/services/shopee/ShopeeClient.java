@@ -89,6 +89,7 @@ public class ShopeeClient {
 
     // 5. Payment Paths
     public static final String PATH_ESCROW_DETAIL = "/api/v2/payment/get_escrow_detail";
+    public static final String PATH_ESCROW_DETAIL_BATCH = "/api/v2/payment/get_escrow_detail_batch";
 
     RestTemplate restTemplate;
     ObjectMapper objectMapper;
@@ -1151,6 +1152,249 @@ public class ShopeeClient {
         String url = String.format("%s%s?partner_id=%s&timestamp=%d&access_token=%s&shop_id=%s&sign=%s&order_sn=%s",
                 getHost(isSandbox), PATH_ESCROW_DETAIL, partnerId, timestamp, accessToken, shopId, sign, orderSn);
         return executeGet(url);
+    }
+
+    /**
+     * Lấy chi tiết đối soát (escrow) theo lô tối đa 50 đơn/lần.
+     * Trả về Map keyed by {@code order_sn}; nếu API batch lỗi sẽ trả map rỗng để caller fallback an toàn.
+     */
+    public Map<String, JsonNode> getEscrowDetailBatch(String partnerId, String partnerKey, String accessToken,
+                                                      String shopId, List<String> orderSnList, boolean isSandbox) {
+        Map<String, JsonNode> result = new java.util.LinkedHashMap<>();
+        if (orderSnList == null || orderSnList.isEmpty()) {
+            return result;
+        }
+        if (isMockCredentials(partnerId, partnerKey)) {
+            for (String sn : orderSnList) {
+                if (sn != null && !sn.isBlank()) {
+                    JsonNode single = getEscrowDetail(partnerId, partnerKey, accessToken, shopId, sn, isSandbox);
+                    if (single != null && single.has("response")) {
+                        result.put(sn, single.get("response"));
+                    }
+                }
+            }
+            return result;
+        }
+        for (int i = 0; i < orderSnList.size(); i += 50) {
+            List<String> chunk = orderSnList.subList(i, Math.min(i + 50, orderSnList.size()));
+            try {
+                long timestamp = Instant.now().getEpochSecond();
+                String base = ShopeeSignatureHelper.buildShopBaseString(
+                        partnerId, PATH_ESCROW_DETAIL_BATCH, timestamp, accessToken, shopId);
+                String sign = ShopeeSignatureHelper.sign(partnerKey, base);
+                String url = String.format("%s%s?partner_id=%s&timestamp=%d&access_token=%s&shop_id=%s&sign=%s",
+                        getHost(isSandbox), PATH_ESCROW_DETAIL_BATCH, partnerId, timestamp, accessToken, shopId, sign);
+                JsonNode res = executePost(url, Map.of("order_sn_list", chunk));
+                if (res == null || !res.has("response") || !res.get("response").isArray()) {
+                    continue;
+                }
+                for (JsonNode item : res.get("response")) {
+                    JsonNode detail = item.has("escrow_detail") ? item.get("escrow_detail") : item;
+                    String sn = detail.path("order_sn").asText("");
+                    if (!sn.isBlank()) {
+                        result.put(sn, detail);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("[ShopeeClient] Lỗi gọi get_escrow_detail_batch: {}", e.getMessage());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Chuyển đổi payload {@code response} của {@code get_escrow_detail} / {@code get_escrow_detail_batch}
+     * thành {@link com.dev.backend.dto.response.customize.TaiChinhDonSanDto}.
+     */
+    public static com.dev.backend.dto.response.customize.TaiChinhDonSanDto parseEscrowToTaiChinh(
+            JsonNode escrowResp, com.dev.backend.dto.response.customize.ShopeeOrderDto dto, boolean daQuyetToan) {
+        if (escrowResp == null || escrowResp.isMissingNode() || escrowResp.isNull()) {
+            return null;
+        }
+        JsonNode income = escrowResp.has("order_income") && escrowResp.get("order_income").isObject()
+                ? escrowResp.get("order_income") : escrowResp;
+
+        java.math.BigDecimal itemSubtotalFromDto = null;
+        if (dto != null && dto.getItemList() != null && !dto.getItemList().isEmpty()) {
+            java.math.BigDecimal sum = java.math.BigDecimal.ZERO;
+            for (com.dev.backend.dto.response.customize.ShopeeOrderDto.ShopeeOrderItemDto it : dto.getItemList()) {
+                if (it == null) continue;
+                Double unit = (it.getModelOriginalPrice() != null && it.getModelOriginalPrice() > 0)
+                        ? it.getModelOriginalPrice()
+                        : it.getModelDiscountedPrice();
+                if (unit != null && unit > 0) {
+                    int qty = (it.getModelQuantityPurchased() != null && it.getModelQuantityPurchased() > 0)
+                            ? it.getModelQuantityPurchased() : 1;
+                    sum = sum.add(java.math.BigDecimal.valueOf(unit).multiply(java.math.BigDecimal.valueOf(qty)));
+                }
+            }
+            if (sum.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                itemSubtotalFromDto = sum;
+            }
+        }
+        java.math.BigDecimal tienHangNiemYet = firstPositiveDecimal(
+                income.get("order_original_price"),
+                income.get("original_cost_of_goods_sold"),
+                escrowResp.get("original_price"),
+                itemSubtotalFromDto
+        );
+        java.math.BigDecimal giamGiaShopPos = sumPositiveDecimals(
+                income.get("seller_discount"),
+                income.get("voucher_from_seller")
+        );
+        if (giamGiaShopPos.compareTo(java.math.BigDecimal.ZERO) == 0 && escrowResp.has("seller_discount")) {
+            giamGiaShopPos = toAbsDecimal(escrowResp.get("seller_discount"));
+        }
+        java.math.BigDecimal troGiaSan = sumPositiveDecimals(
+                income.get("shopee_discount"),
+                income.get("voucher_from_shopee")
+        );
+        if (troGiaSan.compareTo(java.math.BigDecimal.ZERO) == 0 && escrowResp.has("shopee_discount")) {
+            troGiaSan = toAbsDecimal(escrowResp.get("shopee_discount"));
+        }
+
+        java.math.BigDecimal phiVcNguoiMua = toAbsDecimal(income.get("buyer_paid_shipping_fee"));
+        java.math.BigDecimal phiVcThucTePos = toAbsDecimal(income.get("actual_shipping_fee"));
+        java.math.BigDecimal troGiaVcSan = toAbsDecimal(income.get("shopee_shipping_rebate"));
+
+        List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> phuPhi = new java.util.ArrayList<>();
+        addNegativeFeeItem(phuPhi, "commission_fee", "Phí cố định", income.get("commission_fee"));
+        addNegativeFeeItem(phuPhi, "service_fee", "Phí dịch vụ", income.get("service_fee"));
+        JsonNode txFee = income.has("seller_transaction_fee") ? income.get("seller_transaction_fee") : income.get("transaction_fee");
+        addNegativeFeeItem(phuPhi, "transaction_fee", "Phí xử lý giao dịch", txFee);
+        addNegativeFeeItem(phuPhi, "ams_commission_fee", "Phí tiếp thị liên kết", income.get("ams_commission_fee"));
+        addNegativeFeeItem(phuPhi, "order_ams_commission_fee", "Phí tiếp thị liên kết đơn hàng", income.get("order_ams_commission_fee"));
+        addNegativeFeeItem(phuPhi, "campaign_fee", "Phí chiến dịch", income.get("campaign_fee"));
+        addNegativeFeeItem(phuPhi, "rsf_seller_protection_fee", "Phí dịch vụ hỗ trợ", income.get("rsf_seller_protection_fee"));
+        addNegativeFeeItem(phuPhi, "seller_coin_cash_back", "Hoàn xu người bán tài trợ", income.get("seller_coin_cash_back"));
+        addNegativeFeeItem(phuPhi, "seller_order_processing_fee", "Phí xử lý đơn hàng", income.get("seller_order_processing_fee"));
+        addNegativeFeeItem(phuPhi, "credit_card_transaction_fee", "Phí giao dịch thẻ", income.get("credit_card_transaction_fee"));
+        addNegativeFeeItem(phuPhi, "auto_topup_fee", "Phí DVHT nạp tiền tự động", income.get("auto_topup_fee"));
+        addNegativeFeeItem(phuPhi, "ads_topup_fee", "Phí nạp tiền quảng cáo", income.get("ads_topup_fee"));
+        addNegativeFeeItem(phuPhi, "reverse_shipping_fee", "Phí vận chuyển hoàn hàng", income.get("reverse_shipping_fee"));
+
+        java.math.BigDecimal tongPhuPhi = phuPhi.stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+
+        List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> thue = new java.util.ArrayList<>();
+        JsonNode vatNode = income.has("withholding_vat_tax") ? income.get("withholding_vat_tax") : income.get("vat_on_platform_fee");
+        addNegativeFeeItem(thue, "vat", "Thuế GTGT", vatNode);
+        addNegativeFeeItem(thue, "pit", "Thuế TNCN", income.get("withholding_pit_tax"));
+        if (thue.isEmpty()) {
+            addNegativeFeeItem(thue, "withholding_tax", "Thuế khấu trừ", income.get("withholding_tax"));
+        }
+        addNegativeFeeItem(thue, "cross_border_tax", "Thuế xuyên biên giới", income.get("cross_border_tax"));
+
+        java.math.BigDecimal tongThue = thue.stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+
+        java.math.BigDecimal tienHoanTraPos = toAbsDecimal(income.get("seller_return_refund"));
+        java.math.BigDecimal escrowAmount = toNullableDecimal(income.get("escrow_amount_after_adjustment"));
+        if (escrowAmount == null) {
+            escrowAmount = toNullableDecimal(income.get("escrow_amount"));
+        }
+        java.math.BigDecimal tongKhachTra = toNullableDecimal(income.get("buyer_total_amount"));
+        if (tongKhachTra == null) {
+            tongKhachTra = toNullableDecimal(escrowResp.get("buyer_total_amount"));
+        }
+        if (tongKhachTra == null && dto != null && dto.getTotalAmount() != null) {
+            tongKhachTra = java.math.BigDecimal.valueOf(dto.getTotalAmount());
+        }
+
+        String trangThaiQuyetToan;
+        if (daQuyetToan && escrowAmount != null) {
+            trangThaiQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN;
+        } else if (escrowAmount != null) {
+            trangThaiQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_UOC_TINH_SAN;
+        } else {
+            trangThaiQuyetToan = com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH;
+        }
+
+        return com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                .kenh("SHOPEE")
+                .trangThaiQuyetToan(trangThaiQuyetToan)
+                .tienHangNiemYet(tienHangNiemYet)
+                .giamGiaShop(giamGiaShopPos.compareTo(java.math.BigDecimal.ZERO) > 0 ? giamGiaShopPos.negate() : null)
+                .troGiaSan(troGiaSan.compareTo(java.math.BigDecimal.ZERO) > 0 ? troGiaSan : null)
+                .phiVanChuyenNguoiMua(phiVcNguoiMua)
+                .phiVanChuyenThucTe(phiVcThucTePos.compareTo(java.math.BigDecimal.ZERO) > 0 ? phiVcThucTePos.negate() : null)
+                .troGiaVanChuyenSan(troGiaVcSan.compareTo(java.math.BigDecimal.ZERO) > 0 ? troGiaVcSan : null)
+                .danhSachPhuPhi(phuPhi.isEmpty() ? null : phuPhi)
+                .tongPhuPhiSan(tongPhuPhi.compareTo(java.math.BigDecimal.ZERO) != 0 ? tongPhuPhi : java.math.BigDecimal.ZERO)
+                .danhSachThue(thue.isEmpty() ? null : thue)
+                .tongThueSan(tongThue.compareTo(java.math.BigDecimal.ZERO) != 0 ? tongThue : java.math.BigDecimal.ZERO)
+                .tienHoanTra(tienHoanTraPos.compareTo(java.math.BigDecimal.ZERO) > 0 ? tienHoanTraPos.negate() : null)
+                .doanhThuThucNhan(escrowAmount)
+                .tongKhachTra(tongKhachTra)
+                .capNhatLuc(Instant.now().toString())
+                .build();
+    }
+
+    private static java.math.BigDecimal toNullableDecimal(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        if (node.isNumber()) {
+            return node.decimalValue();
+        }
+        String text = node.asText("").trim();
+        if (text.isEmpty()) {
+            return null;
+        }
+        try {
+            return new java.math.BigDecimal(text);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static java.math.BigDecimal toAbsDecimal(JsonNode node) {
+        java.math.BigDecimal val = toNullableDecimal(node);
+        return val != null ? val.abs() : java.math.BigDecimal.ZERO;
+    }
+
+    private static java.math.BigDecimal sumPositiveDecimals(JsonNode... nodes) {
+        java.math.BigDecimal sum = java.math.BigDecimal.ZERO;
+        if (nodes == null) {
+            return sum;
+        }
+        for (JsonNode n : nodes) {
+            sum = sum.add(toAbsDecimal(n));
+        }
+        return sum;
+    }
+
+    private static java.math.BigDecimal firstPositiveDecimal(Object... candidates) {
+        if (candidates == null) {
+            return null;
+        }
+        for (Object c : candidates) {
+            java.math.BigDecimal val = null;
+            if (c instanceof JsonNode node) {
+                val = toNullableDecimal(node);
+            } else if (c instanceof java.math.BigDecimal bd) {
+                val = bd;
+            }
+            if (val != null && val.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                return val;
+            }
+        }
+        return null;
+    }
+
+    private static void addNegativeFeeItem(
+            List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> target,
+            String ma, String nhan, JsonNode node) {
+        java.math.BigDecimal val = toAbsDecimal(node);
+        if (val.compareTo(java.math.BigDecimal.ZERO) > 0) {
+            target.add(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
+                    .ma(ma)
+                    .nhan(nhan)
+                    .soTien(val.negate())
+                    .build());
+        }
     }
 
     // =========================================================================

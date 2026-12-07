@@ -452,7 +452,7 @@ function KhachHangForm({ khachHang, oMoDau, onClose, onSaved }) {
                   {...textInputProps("email")}
                   type="text"
                   inputMode="email"
-                  placeholder={t("VD: {{viDu}}", { viDu: "lienhe@congty.vn" })}
+                  placeholder={t("VD: {{viDu}}", { viDu: "nguyenvana@gmail.com" })}
                   spellCheck={false}
                   autoCapitalize="none"
                 />

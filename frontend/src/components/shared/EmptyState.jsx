@@ -21,7 +21,7 @@ export default function EmptyState({
         {createElement(icon, { className: "size-5" })}
       </span>
       <h3 className="text-sm font-semibold text-bo-foreground">{title}</h3>
-      <p className="mt-1 max-w-md text-sm leading-6 text-bo-muted">
+      <p className="mt-1 max-w-lg text-balance text-sm leading-6 text-bo-muted">
         {description}
       </p>
       {action ? <div className="mt-4">{action}</div> : null}

@@ -295,5 +295,29 @@ class ShopeeClientTest {
         verify(restTemplate, never()).postForEntity(contains("/ship_order"), any(), eq(String.class));
         verify(restTemplate, times(1)).postForEntity(contains("/get_shipping_document_result"), any(), eq(String.class));
     }
+
+    @Test
+    @DisplayName("parseEscrowToTaiChinh: đơn chưa COMPLETED đánh dấu UOC_TINH_SAN, đơn COMPLETED đánh dấu DA_QUYET_TOAN")
+    void parseEscrowToTaiChinh_phanBietUocTinhVaQuyetToan() throws Exception {
+        String json = """
+                {
+                  "buyer_total_amount": 100000,
+                  "order_income": {
+                    "order_original_price": 120000,
+                    "escrow_amount": 86904,
+                    "commission_fee": 19800
+                  }
+                }
+                """;
+        JsonNode node = objectMapper.readTree(json);
+        var uocTinh = ShopeeClient.parseEscrowToTaiChinh(node, null, false);
+        assertNotNull(uocTinh);
+        assertEquals("UOC_TINH_SAN", uocTinh.getTrangThaiQuyetToan());
+        assertEquals(0, new java.math.BigDecimal("86904").compareTo(uocTinh.getDoanhThuThucNhan()));
+
+        var daChot = ShopeeClient.parseEscrowToTaiChinh(node, null, true);
+        assertNotNull(daChot);
+        assertEquals("DA_QUYET_TOAN", daChot.getTrangThaiQuyetToan());
+    }
 }
 

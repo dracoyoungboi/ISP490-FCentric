@@ -53,6 +53,10 @@ public final class TikTokShopConstants {
     /** Đường dẫn API lấy chi tiết đơn hàng theo danh sách ID */
     public static final String PATH_ORDERS_DETAIL = "/order/202309/orders";
 
+    /** Đường dẫn API lấy chi tiết giao dịch đối soát đơn hàng (Finance v202501 / fallback v202309) */
+    public static final String PATH_ORDER_STATEMENT_TRANSACTIONS_V2 = "/finance/202501/orders/%s/statement_transactions";
+    public static final String PATH_ORDER_STATEMENT_TRANSACTIONS_V1 = "/finance/202309/orders/%s/statement_transactions";
+
     /** Tên HTTP Header mang Access Token cho các request gọi tới TikTok Open API v202309 */
     public static final String HEADER_ACCESS_TOKEN = "x-tts-access-token";
 

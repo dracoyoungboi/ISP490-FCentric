@@ -15,10 +15,13 @@ public final class TraHangDto {
 
     // ───────────── Tra cứu ─────────────
 
-    /** Một hóa đơn POS tìm thấy (tìm theo số điện thoại có thể ra nhiều hóa đơn). */
-    public record DonTomTat(Integer donBanHangId, String soDonHang, Instant thanhToanLuc, String khoBan,
-                            BigDecimal tongCong, String khachHang, String soDienThoai, String trangThaiTraHang,
-                            boolean conTraDuoc, boolean quaHan) {
+    /**
+     * Một hóa đơn POS tìm thấy (tìm theo số điện thoại có thể ra nhiều hóa đơn). {@code hanTraDen}: mốc hết hạn trả
+     * (00:00 ngày thứ 4 sau ngày thanh toán, giờ Việt Nam), giao diện đếm ngày còn lại theo mốc này.
+     */
+    public record DonTomTat(Integer donBanHangId, String soDonHang, Instant thanhToanLuc, Instant hanTraDen,
+                            String khoBan, BigDecimal tongCong, String khachHang, String soDienThoai,
+                            String trangThaiTraHang, boolean conTraDuoc, boolean quaHan) {
     }
 
     /** Khối thông tin đơn gốc + bảng dòng hàng có thể trả, tính cho cửa hàng nhận {@code khoNhanId}. */
@@ -34,18 +37,21 @@ public final class TraHangDto {
      * keGoiYId: kệ chọn sẵn ở cửa hàng nhận, chỉ kệ còn chỗ: kệ đang chứa mã này nhiều nhất, không có thì kệ chính
      * của lô sẽ nhận hàng trả; null khi không có kệ nào hợp.
      * tienConHoan: tiền khách đã trả cho dòng trừ phần đã hoàn — trả hết số còn lại thì hoàn đúng số này (khớp máy chủ).
+     * dangKiemKe: cửa hàng nhận đang kiểm kê toàn kho hoặc kiểm danh mục của mã này — hàng Đạt tạm chưa nhập lại kho
+     * được (hàng Lỗi không vào tồn nên vẫn trả được). Khóa theo từng kệ / lô máy chủ vẫn kiểm lúc xác nhận.
      */
     public record Dong(Integer chiTietId, Integer bienTheId, String maSku, String tenSanPham, String mauSac,
                        String kichCo, String anh, BigDecimal soLuongMua, BigDecimal soLuongDaTra,
                        BigDecimal soLuongConTra, BigDecimal donGiaNiemYet, BigDecimal donGiaThucTra, Integer keGoiYId,
-                       BigDecimal tienConHoan) {
+                       BigDecimal tienConHoan, boolean dangKiemKe) {
     }
 
     /**
      * Kệ chọn được để cất hàng Đạt. conCho: số còn xếp thêm được theo sức chứa (cùng cách tính với chốt chặn lúc xếp
-     * kệ), null khi kệ không đặt sức chứa.
+     * kệ), null khi kệ không đặt sức chứa. dangKiemKe: kệ đang bị đợt kiểm kê khóa cả kệ (hoặc cả kho), tạm chưa cất
+     * hàng lên được.
      */
-    public record Ke(Integer id, String ma, Integer conCho) {
+    public record Ke(Integer id, String ma, Integer conCho, boolean dangKiemKe) {
     }
 
     /** Duyệt quá hạn còn hiệu lực của thu ngân đang đăng nhập cho đơn này. */

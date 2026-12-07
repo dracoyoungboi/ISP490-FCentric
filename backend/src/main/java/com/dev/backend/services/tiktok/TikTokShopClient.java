@@ -939,6 +939,382 @@ public class TikTokShopClient {
         }
     }
 
+    /**
+     * Lấy chi tiết giao dịch đối soát đơn hàng từ TikTok Shop Finance API (thử v202501, fallback v202309).
+     * Ném {@link LoiCoMaException} khi token hết hạn, vượt tần suất hoặc thiếu quyền Finance để tầng trên xử lý/báo lỗi.
+     */
+    public JsonNode getOrderStatementTransactions(String appKey, String appSecret, String accessToken,
+                                                  String shopCipher, String orderId) {
+        if (orderId == null || orderId.isBlank()) {
+            return null;
+        }
+        String cleanId = orderId.trim();
+        LoiCoMaException permissionError = null;
+        for (String template : new String[]{
+                TikTokShopConstants.PATH_ORDER_STATEMENT_TRANSACTIONS_V2,
+                TikTokShopConstants.PATH_ORDER_STATEMENT_TRANSACTIONS_V1
+        }) {
+            String apiPath = String.format(template, cleanId);
+            String url = buildUrlWithSign(TikTokShopConstants.BASE_URL, apiPath, Collections.emptyMap(),
+                    null, appKey, appSecret, shopCipher);
+            try {
+                JsonNode res = executeGet(url, accessToken);
+                if (res != null && res.path("code").asInt(-1) == 0) {
+                    return res;
+                }
+                if (res != null) {
+                    log.warn("[TIKTOK-FINANCE] Endpoint {} cho đơn {} trả lỗi code={}, message={}",
+                            apiPath, cleanId, res.path("code").asText(), res.path("message").asText(""));
+                }
+            } catch (LoiCoMaException ex) {
+                if (MaLoi.TIKTOK_TOKEN_EXPIRED.equals(ex.getMa())
+                        || MaLoi.TIKTOK_RATE_LIMIT.equals(ex.getMa())
+                        || HttpStatus.UNAUTHORIZED.equals(ex.getStatus())) {
+                    throw ex;
+                }
+                String msgLower = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.ROOT) : "";
+                if (HttpStatus.FORBIDDEN.equals(ex.getStatus())
+                        || msgLower.contains("permission")
+                        || msgLower.contains("scope")
+                        || msgLower.contains("unauthorized")
+                        || msgLower.contains("access denied")
+                        || msgLower.contains("105004")
+                        || msgLower.contains("36009005")) {
+                    permissionError = ex;
+                }
+                log.warn("[TIKTOK-FINANCE] Endpoint {} cho đơn {} lỗi gọi API: {}", apiPath, cleanId, ex.getMessage());
+            } catch (Exception ex) {
+                log.warn("[TIKTOK-FINANCE] Endpoint {} cho đơn {} lỗi gọi API: {}", apiPath, cleanId, ex.getMessage());
+            }
+        }
+        if (permissionError != null) {
+            throw permissionError;
+        }
+        return null;
+    }
+
+    public static com.dev.backend.dto.response.customize.TaiChinhDonSanDto parseStatementToTaiChinh(
+            JsonNode stmtResp, com.dev.backend.dto.response.customize.TikTokOrderDto order) {
+        if (stmtResp == null || stmtResp.path("code").asInt(-1) != 0) {
+            return null;
+        }
+        JsonNode data = stmtResp.path("data");
+        JsonNode txArray = null;
+        if (data.has("statement_transactions") && data.get("statement_transactions").isArray()) {
+            txArray = data.get("statement_transactions");
+        } else if (data.has("transactions") && data.get("transactions").isArray()) {
+            txArray = data.get("transactions");
+        } else if (data.has("sku_transactions") && data.get("sku_transactions").isArray()) {
+            txArray = data.get("sku_transactions");
+        }
+
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto base = buildProvisionalTaiChinhFromOrder(order);
+        java.math.BigDecimal settlementTotal = java.math.BigDecimal.ZERO;
+        boolean hasSettlement = false;
+        boolean hasRealTxEvidence = false;
+        java.math.BigDecimal shipActualNeg = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal shipBuyerPaid = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal shipIncentive = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal revenueTotal = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal subtotalBeforeDiscount = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal sellerDiscountFromBreakdown = java.math.BigDecimal.ZERO;
+        Map<String, com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> phuPhiMap = new LinkedHashMap<>();
+        Map<String, com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> thueMap = new LinkedHashMap<>();
+
+        if (txArray != null && !txArray.isEmpty()) {
+            for (JsonNode tx : txArray) {
+                String stmtId = tx.path("statement_id").asText("").trim();
+                if (!stmtId.isEmpty()) {
+                    hasRealTxEvidence = true;
+                }
+                java.math.BigDecimal settle = parseDecimal(tx.get("settlement_amount"));
+                if (settle != null) {
+                    settlementTotal = settlementTotal.add(settle);
+                    hasSettlement = true;
+                    if (settle.compareTo(java.math.BigDecimal.ZERO) != 0) {
+                        hasRealTxEvidence = true;
+                    }
+                }
+                java.math.BigDecimal rev = parseDecimal(tx.get("revenue_amount"));
+                if (rev != null && rev.compareTo(java.math.BigDecimal.ZERO) != 0) {
+                    revenueTotal = revenueTotal.add(rev);
+                    hasRealTxEvidence = true;
+                }
+                JsonNode revBrk = tx.path("revenue_breakdown");
+                if (revBrk.isObject()) {
+                    java.math.BigDecimal subBefore = parseDecimal(revBrk.get("subtotal_before_discount_amount"));
+                    if (subBefore != null && subBefore.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                        subtotalBeforeDiscount = subtotalBeforeDiscount.add(subBefore);
+                        hasRealTxEvidence = true;
+                    }
+                    java.math.BigDecimal sellDisc = parseDecimal(revBrk.get("seller_discount_amount"));
+                    if (sellDisc != null && sellDisc.compareTo(java.math.BigDecimal.ZERO) != 0) {
+                        sellerDiscountFromBreakdown = sellerDiscountFromBreakdown.add(sellDisc.abs().negate());
+                        hasRealTxEvidence = true;
+                    }
+                }
+
+                int feeBeforeCount = phuPhiMap.size();
+                java.math.BigDecimal feeSumBefore = sumKhoanMuc(phuPhiMap);
+                mergeNegativeFee(phuPhiMap, "platform_commission", "Phí hoa hồng sàn", tx.get("platform_commission_amount"));
+                mergeNegativeFee(phuPhiMap, "transaction_fee", "Phí giao dịch", tx.get("transaction_fee_amount"));
+                mergeNegativeFee(phuPhiMap, "service_fee", "Phí dịch vụ", tx.get("service_fee_amount"));
+                mergeNegativeFee(phuPhiMap, "affiliate_commission", "Phí tiếp thị liên kết", tx.get("affiliate_commission_amount"));
+
+                JsonNode feeTax = tx.path("fee_tax_breakdown");
+                JsonNode feeObj = feeTax.path("fee");
+                if (feeObj.isObject()) {
+                    Map<String, String> knownFeeLabels = new LinkedHashMap<>();
+                    knownFeeLabels.put("platform_commission_amount", "Phí hoa hồng sàn");
+                    knownFeeLabels.put("transaction_fee_amount", "Phí giao dịch");
+                    knownFeeLabels.put("affiliate_commission_amount", "Phí tiếp thị liên kết");
+                    knownFeeLabels.put("referral_fee_amount", "Phí giới thiệu sàn");
+                    knownFeeLabels.put("voucher_xtra_service_fee_amount", "Phí Voucher Xtra");
+                    knownFeeLabels.put("shipping_fee_guarantee_service_fee_amount", "Phí đảm bảo vận chuyển");
+                    knownFeeLabels.put("flash_sales_service_fee_amount", "Phí Flash Sale");
+                    knownFeeLabels.put("live_specials_fee_amount", "Phí Live Specials");
+                    knownFeeLabels.put("dynamic_commission_amount", "Phí hoa hồng động");
+                    knownFeeLabels.put("bonus_cashback_service_fee_amount", "Phí hoàn tiền thưởng");
+                    knownFeeLabels.put("paylater_handling_fee_amount", "Phí xử lý trả sau");
+                    knownFeeLabels.put("refund_administration_fee_amount", "Phí xử lý hoàn trả");
+                    knownFeeLabels.forEach((field, label) -> {
+                        String ma = field.replace("_service_fee_amount", "").replace("_amount", "");
+                        mergeNegativeFee(phuPhiMap, ma, label, feeObj.get(field));
+                    });
+                    feeObj.fields().forEachRemaining(entry -> {
+                        String field = entry.getKey();
+                        if (!knownFeeLabels.containsKey(field) && field.endsWith("_amount")) {
+                            String ma = field.replace("_service_fee_amount", "").replace("_amount", "");
+                            mergeNegativeFee(phuPhiMap, ma, tenKhoanMucTuField(field, "Phí sàn TikTok Shop"), entry.getValue());
+                        }
+                    });
+                }
+                if (phuPhiMap.size() == feeBeforeCount && sumKhoanMuc(phuPhiMap).compareTo(feeSumBefore) == 0) {
+                    JsonNode fallbackFee = tx.has("fee_amount") ? tx.get("fee_amount")
+                            : (tx.has("fee_tax_amount") ? tx.get("fee_tax_amount") : tx.get("fee_and_tax_amount"));
+                    mergeNegativeFee(phuPhiMap, "fee_amount", "Phí sàn TikTok Shop", fallbackFee);
+                }
+
+                int taxBeforeCount = thueMap.size();
+                java.math.BigDecimal taxSumBefore = sumKhoanMuc(thueMap);
+                mergeNegativeFee(thueMap, "vat", "Thuế GTGT", tx.get("vat_amount"));
+                mergeNegativeFee(thueMap, "pit", "Thuế TNCN", tx.get("pit_amount"));
+                JsonNode taxObj = feeTax.path("tax");
+                if (taxObj.isObject()) {
+                    Map<String, String> knownTaxLabels = new LinkedHashMap<>();
+                    knownTaxLabels.put("vat_amount", "Thuế GTGT");
+                    knownTaxLabels.put("pit_amount", "Thuế TNCN");
+                    knownTaxLabels.put("sales_tax_payment_amount", "Thuế bán hàng");
+                    knownTaxLabels.put("import_vat_amount", "Thuế GTGT nhập khẩu");
+                    knownTaxLabels.forEach((field, label) -> {
+                        String ma = field.replace("_payment_amount", "").replace("_amount", "");
+                        mergeNegativeFee(thueMap, ma, label, taxObj.get(field));
+                    });
+                    taxObj.fields().forEachRemaining(entry -> {
+                        String field = entry.getKey();
+                        if (!knownTaxLabels.containsKey(field) && field.endsWith("_amount")) {
+                            String ma = field.replace("_amount", "");
+                            mergeNegativeFee(thueMap, ma, tenKhoanMucTuField(field, "Thuế sàn TikTok Shop"), entry.getValue());
+                        }
+                    });
+                }
+                if (thueMap.size() == taxBeforeCount && sumKhoanMuc(thueMap).compareTo(taxSumBefore) == 0) {
+                    mergeNegativeFee(thueMap, "withholding_tax", "Thuế khấu trừ", tx.get("withholding_tax_amount"));
+                }
+
+                JsonNode shipBrk = tx.path("shipping_cost_breakdown");
+                java.math.BigDecimal shipCost = parseDecimal(
+                        shipBrk.has("actual_shipping_fee_amount") ? shipBrk.get("actual_shipping_fee_amount")
+                                : (tx.has("actual_shipping_fee_amount") ? tx.get("actual_shipping_fee_amount") : tx.get("shipping_cost_amount")));
+                if (shipCost != null && shipCost.compareTo(java.math.BigDecimal.ZERO) != 0) {
+                    shipActualNeg = shipActualNeg.add(shipCost.abs().negate());
+                    hasRealTxEvidence = true;
+                }
+                java.math.BigDecimal custShip = parseDecimal(shipBrk.get("customer_paid_shipping_fee_amount"));
+                if (custShip != null && custShip.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    shipBuyerPaid = shipBuyerPaid.add(custShip);
+                }
+                java.math.BigDecimal shipInc = parseDecimal(shipBrk.get("tiktok_shop_shipping_incentive_amount"));
+                if (shipInc != null && shipInc.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    shipIncentive = shipIncentive.add(shipInc);
+                }
+            }
+            if (!phuPhiMap.isEmpty() || !thueMap.isEmpty()) {
+                hasRealTxEvidence = true;
+            }
+        } else {
+            // Fallback cấp data cho Finance v202501 nếu không có mảng chi tiết (chỉ chấp nhận khi có bằng chứng quyết toán thật)
+            String dataStmtId = data.path("statement_id").asText("").trim();
+            java.math.BigDecimal topSettle = parseDecimal(
+                    data.has("settlement_amount") ? data.get("settlement_amount") : data.get("total_settlement_amount"));
+            java.math.BigDecimal topRev = parseDecimal(
+                    data.has("revenue_amount") ? data.get("revenue_amount") : data.get("total_revenue_amount"));
+            java.math.BigDecimal topFee = parseDecimal(
+                    data.has("fee_and_tax_amount") ? data.get("fee_and_tax_amount") : data.get("total_fee_tax_amount"));
+            java.math.BigDecimal topShip = parseDecimal(
+                    data.has("shipping_cost_amount") ? data.get("shipping_cost_amount") : data.get("total_shipping_cost_amount"));
+
+            boolean hasNonZeroAmount = (topSettle != null && topSettle.compareTo(java.math.BigDecimal.ZERO) != 0)
+                    || (topRev != null && topRev.compareTo(java.math.BigDecimal.ZERO) != 0)
+                    || (topFee != null && topFee.compareTo(java.math.BigDecimal.ZERO) != 0)
+                    || (topShip != null && topShip.compareTo(java.math.BigDecimal.ZERO) != 0);
+            if (topSettle != null && (!dataStmtId.isEmpty() || hasNonZeroAmount)) {
+                settlementTotal = topSettle;
+                hasSettlement = true;
+                hasRealTxEvidence = true;
+            }
+            if (topRev != null && topRev.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                revenueTotal = topRev;
+            }
+            mergeNegativeFee(phuPhiMap, "fee_amount", "Phí sàn TikTok Shop",
+                    data.has("fee_and_tax_amount") ? data.get("fee_and_tax_amount") : data.get("total_fee_tax_amount"));
+            if (topShip != null && topShip.compareTo(java.math.BigDecimal.ZERO) != 0) {
+                shipActualNeg = topShip.abs().negate();
+            }
+        }
+
+        if (!hasSettlement || !hasRealTxEvidence) {
+            return null;
+        }
+        java.util.List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> phuPhi = new java.util.ArrayList<>(phuPhiMap.values());
+        java.util.List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> thue = new java.util.ArrayList<>(thueMap.values());
+        java.math.BigDecimal tongPhuPhi = phuPhi.stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        java.math.BigDecimal tongThue = thue.stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+
+        base.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+        if (base.getTienHangNiemYet() == null) {
+            if (subtotalBeforeDiscount.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                base.setTienHangNiemYet(subtotalBeforeDiscount);
+            } else if (revenueTotal.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                base.setTienHangNiemYet(revenueTotal);
+            }
+        }
+        if (base.getGiamGiaShop() == null && sellerDiscountFromBreakdown.compareTo(java.math.BigDecimal.ZERO) < 0) {
+            base.setGiamGiaShop(sellerDiscountFromBreakdown);
+        }
+        if (shipBuyerPaid.compareTo(java.math.BigDecimal.ZERO) > 0
+                && (base.getPhiVanChuyenNguoiMua() == null || base.getPhiVanChuyenNguoiMua().compareTo(java.math.BigDecimal.ZERO) == 0)) {
+            base.setPhiVanChuyenNguoiMua(shipBuyerPaid);
+        }
+        if (shipIncentive.compareTo(java.math.BigDecimal.ZERO) > 0 && base.getTroGiaVanChuyenSan() == null) {
+            base.setTroGiaVanChuyenSan(shipIncentive);
+        }
+        base.setPhiVanChuyenThucTe(shipActualNeg.compareTo(java.math.BigDecimal.ZERO) != 0 ? shipActualNeg : base.getPhiVanChuyenThucTe());
+        base.setDanhSachPhuPhi(phuPhi.isEmpty() ? null : phuPhi);
+        base.setTongPhuPhiSan(tongPhuPhi);
+        base.setDanhSachThue(thue.isEmpty() ? null : thue);
+        base.setTongThueSan(tongThue);
+        base.setDoanhThuThucNhan(settlementTotal);
+        base.setCapNhatLuc(java.time.Instant.now().toString());
+        return base;
+    }
+
+    public static com.dev.backend.dto.response.customize.TaiChinhDonSanDto buildProvisionalTaiChinhFromOrder(
+            com.dev.backend.dto.response.customize.TikTokOrderDto order) {
+        com.dev.backend.dto.response.customize.TikTokPaymentDto p = order != null ? order.getPayment() : null;
+        java.math.BigDecimal tienHangNiemYet = order != null ? order.layTienHangNiemYet() : null;
+        java.math.BigDecimal sellerDiscount = p != null ? parseAbsDecimal(p.getSellerDiscount()) : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal platformDiscount = p != null ? parseAbsDecimal(p.getPlatformDiscount()) : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal phiVcNguoiMua = p != null ? parseAbsDecimal(p.getShippingFee()) : java.math.BigDecimal.ZERO;
+        if (phiVcNguoiMua.compareTo(java.math.BigDecimal.ZERO) == 0 && p != null && p.getOriginalShippingFee() != null) {
+            java.math.BigDecimal origShip = parseAbsDecimal(p.getOriginalShippingFee());
+            java.math.BigDecimal shipDisc = parseAbsDecimal(p.getShippingFeeSellerDiscount())
+                    .add(parseAbsDecimal(p.getShippingFeePlatformDiscount()));
+            phiVcNguoiMua = origShip.subtract(shipDisc).max(java.math.BigDecimal.ZERO);
+        }
+        java.math.BigDecimal troGiaVc = p != null ? parseAbsDecimal(p.getShippingFeePlatformDiscount()) : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal totalAmount = p != null ? parseDecimalStr(p.getTotalAmount()) : null;
+
+        return com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                .kenh("TIKTOK_SHOP")
+                .trangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH)
+                .tienHangNiemYet(tienHangNiemYet)
+                .giamGiaShop(sellerDiscount.compareTo(java.math.BigDecimal.ZERO) > 0 ? sellerDiscount.negate() : null)
+                .troGiaSan(platformDiscount.compareTo(java.math.BigDecimal.ZERO) > 0 ? platformDiscount : null)
+                .phiVanChuyenNguoiMua(phiVcNguoiMua)
+                .troGiaVanChuyenSan(troGiaVc.compareTo(java.math.BigDecimal.ZERO) > 0 ? troGiaVc : null)
+                .doanhThuThucNhan(null)
+                .tongKhachTra(totalAmount)
+                .capNhatLuc(java.time.Instant.now().toString())
+                .build();
+    }
+
+    private static void mergeNegativeFee(
+            Map<String, com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> target,
+            String ma, String nhan, JsonNode node) {
+        java.math.BigDecimal v = parseDecimal(node);
+        if (v != null && v.compareTo(java.math.BigDecimal.ZERO) != 0) {
+            java.math.BigDecimal neg = v.abs().negate();
+            target.merge(ma,
+                    com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
+                            .ma(ma)
+                            .nhan(nhan)
+                            .soTien(neg)
+                            .build(),
+                    (oldItem, newItem) -> com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
+                            .ma(oldItem.getMa())
+                            .nhan(oldItem.getNhan())
+                            .soTien(oldItem.getSoTien().add(newItem.getSoTien()))
+                            .build());
+        }
+    }
+
+    private static java.math.BigDecimal sumKhoanMuc(
+            Map<String, com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> map) {
+        return map.values().stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+    }
+
+    private static String tenKhoanMucTuField(String field, String prefix) {
+        String clean = field.replace("_service_fee_amount", "")
+                .replace("_fee_amount", "")
+                .replace("_amount", "")
+                .replace('_', ' ')
+                .trim();
+        return clean.isEmpty() ? prefix : (prefix + " (" + clean + ")");
+    }
+
+    private static java.math.BigDecimal parseDecimal(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        return parseDecimalStr(node.asText(""));
+    }
+
+    private static java.math.BigDecimal parseDecimalStr(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return new java.math.BigDecimal(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static java.math.BigDecimal parseAbsDecimal(String raw) {
+        java.math.BigDecimal v = parseDecimalStr(raw);
+        return v != null ? v.abs() : java.math.BigDecimal.ZERO;
+    }
+
+    private static void addNegativeFee(
+            java.util.List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> list,
+            String ma, String nhan, JsonNode node) {
+        java.math.BigDecimal v = parseDecimal(node);
+        if (v != null && v.compareTo(java.math.BigDecimal.ZERO) != 0) {
+            list.add(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
+                    .ma(ma)
+                    .nhan(nhan)
+                    .soTien(v.abs().negate())
+                    .build());
+        }
+    }
+
     public TikTokAuthorizedShopsResponse getAuthorizedShops(String appKey, String appSecret, String accessToken) {
         if (accessToken == null || accessToken.isBlank()) {
             throw new LoiThamSoException(ThongDiep.of("kenhBan.accessTokenTrongKhiLayGianHangTikTok"));

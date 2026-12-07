@@ -50,7 +50,7 @@ test("sửa: tên cũ sai luật không chặn sửa ô khác; đổi tên thì 
 
 test("email: chặn hai dấu chấm liền, đuôi 1 chữ, chấm đầu/cuối, có dấu", () => {
   for (const email of ["a@gmail..com", "a@b.c", ".nam@gmail.com", "nam.@gmail.com", "nam@côngty.vn", "nam@-congty.vn", "nam@congty", "nam@@congty.vn", "na m@congty.vn"]) {
-    assert.equal(loi({ email }).email, "Email chưa đúng, VD: ten@congty.vn", email);
+    assert.equal(loi({ email }).email, "Email chưa đúng, VD: nguyenvana@gmail.com", email);
   }
   for (const email of ["nam.do@gmail.com", "Nam_Do+shop@cong-ty.com.vn", "a1@b2.io", "muahang@minhkhoi.example.vn"]) {
     assert.equal(loi({ email }).email, undefined, email);

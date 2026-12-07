@@ -21,6 +21,7 @@ import { getGoodsReceiptStatus, getGoodsReceiptTypeLabel } from "@/constants/goo
 import useHangChuaCoKeCuaChungTu from "@/components/kiem-ke/useHangChuaCoKeCuaChungTu";
 import useTaiDuLieu from "@/hooks/useTaiDuLieu";
 import useQuayLai from "@/hooks/useQuayLai";
+import useTaiLaiKhiQuayLai from "@/hooks/useTaiLaiKhiQuayLai";
 import { toast } from "@/lib/thongBaoNhanh";
 import { phieuNhapKhoService } from "@/services/phieuNhapKhoService";
 import { getApiErrorMessage } from "@/utils/apiError";
@@ -80,10 +81,23 @@ export default function ChiTietNhapChuyenKho({ data, onReload }) {
     );
   }, [id, items]);
   const loQ = useTaiDuLieu(taiLo, khoaLo, { enabled: items.length > 0 });
+  // Phiếu đã nhập: quay lại thẻ (vd. vừa xếp kệ ở thẻ khác) thì tải lại lô, cột xếp kệ đi cùng dòng nhắc
+  useTaiLaiKhiQuayLai(() => loQ.reload(), { bat: quyTac.daNhap && items.length > 0 && !loQ.loading, lanCuoi: loQ.capNhatLuc });
 
   const dong = useMemo(() => dongPhieuNhap(items, loQ.data), [items, loQ.data]);
   const bang = useBangChungTu(dong, { theo: "nhom" });
   const soLo = demLo(dong);
+  // Phiếu khách trả đã nhập kho: máy chủ gửi kệ hàng lên lúc nhập (giữ chờ xếp kệ / kho không dùng kệ / kệ chọn lúc nhận
+  // trả). Phiếu hoàn trả nhập trước khi có bước xếp kệ không lưu kệ lúc nhập: máy chủ không gửi, không có cột
+  const hienKe = dong.some((d) => d.keNhap);
+  // Hàng khách trả của phiếu còn giữ chờ xếp kệ: máy chủ đếm cùng lần với dòng nhắc, không chờ lô tải xong
+  const dangGiu = chuaKe.soGiu > 0;
+  // Cột xếp kệ còn hàng giữ mà phiếu không còn hàng chưa có kệ nào: sổ kệ / tồn lô đã được sửa ở nơi khác, hàng giữ chỉ
+  // nhả được bằng Xác nhận đã cất ở màn Hàng chưa có kệ (lọc theo phiếu này). Chỉ xét khi lô đã tải xong: quay lại thẻ thì
+  // số đếm về trước, lô cũ còn ghi chờ xếp — không báo nhầm trong lúc đó
+  const giuLech = chuaKe.daTai && chuaKe.soLo === 0 && !loQ.loading
+    ? dong.reduce((s, d) => s + (d.keNhap ?? []).reduce((a, m) => a + (m.nguon === "GIU_CHO_XEP_KE" ? Number(m.choXepKe) || 0 : 0), 0), 0)
+    : 0;
 
   // Khóa nút thao tác tới khi lời gọi gốc kết thúc (tối đa THOI_HAN_CHO_GOC_MS) rồi tải lại; màn gỡ thì hủy chờ
   function khoaToiKhiGocXong(loi) {
@@ -156,10 +170,19 @@ export default function ChiTietNhapChuyenKho({ data, onReload }) {
         ? (
           <DongThongBao tone="warn" actions={<NutChu onClick={() => navigate(chuaKe.duongDan)}>{t("Xếp kệ")}</NutChu>}>
             <B>{t("{{soLuong}} sản phẩm", { count: Number(chuaKe.soLuong) || 0, soLuong: soVN(chuaKe.soLuong) })}</B>{" "}
-            {t("({{soLo}} lô) của phiếu chưa có kệ ở {{tenKho}}: người nhặt hàng chưa thấy chỗ lấy cho tới khi xếp.", { count: Number(chuaKe.soLo) || 0, soLo: soVN(chuaKe.soLo), tenKho: data.tenKho ?? t("kho nhận") })}
+            {dangGiu
+              ? t("({{soLo}} lô) của phiếu chưa lên kệ ở {{tenKho}}: hàng đang giữ, chưa bán được cho tới khi xếp.", { count: Number(chuaKe.soLo) || 0, soLo: soVN(chuaKe.soLo), tenKho: data.tenKho ?? t("kho nhận") })
+              : t("({{soLo}} lô) của phiếu chưa có kệ ở {{tenKho}}: người nhặt hàng chưa thấy chỗ lấy cho tới khi xếp.", { count: Number(chuaKe.soLo) || 0, soLo: soVN(chuaKe.soLo), tenKho: data.tenKho ?? t("kho nhận") })}
           </DongThongBao>
         )
-        : null;
+        : giuLech > 0
+          ? (
+            <DongThongBao tone="warn" actions={<NutChu onClick={() => navigate(chuaKe.duongDan)}>{t("Mở Hàng chưa có kệ")}</NutChu>}>
+              <B>{t("{{soLuong}} sản phẩm", { count: giuLech, soLuong: soVN(giuLech) })}</B>{" "}
+              {t("của phiếu còn đang giữ nhưng sổ kệ hoặc tồn lô đã được sửa ở nơi khác. Kiểm hàng trên kệ rồi bấm Xác nhận đã cất để nhả phần giữ.")}
+            </DongThongBao>
+          )
+          : null;
 
   return (
     <>
@@ -182,7 +205,7 @@ export default function ChiTietNhapChuyenKho({ data, onReload }) {
           />
         }
         thongBao={thongBao}
-        chinh={<BangHangNhan bang={bang} />}
+        chinh={<BangHangNhan bang={bang} hienKe={hienKe} dongKe={dong} />}
         cotPhai={
           <CotThuocTinh nhan={t("Thông tin phiếu nhập kho")}>
             <NhomThuocTinh>

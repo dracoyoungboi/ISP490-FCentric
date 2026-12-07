@@ -370,11 +370,6 @@ export default function DonChoXuatPage() {
                             icon={ShoppingBag}
                             title={t("Chưa có đơn chờ nhặt hàng")}
                             description={t("Đơn bán đã gửi sang kho sẽ hiện ở đây để gom thành phiếu nhặt hàng.")}
-                            action={
-                                <Link to="/sales-orders" className="text-sm font-medium text-bo-primary hover:underline">
-                                    {t("Xem đơn bán hàng")}
-                                </Link>
-                            }
                         />
                     )
                 ) : (

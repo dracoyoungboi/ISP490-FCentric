@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 import {
     chuanHoaDonViVanChuyen,
     docLoiTuBlob,
+    duongDanHienThiVanDon,
+    giaiMaBase64ThanhPdfBlob,
     laHtmlNoiBoFCentric,
     laPdfBlob,
+    laSuKienChanKhung,
     lamSachHtmlDeNhung,
     trichMaVanDonTuHtml,
     trichTheGhiChu,
@@ -25,11 +28,17 @@ test("phân biệt HTML nội bộ FCentric với HTML từ sàn và trích mã 
       <div class="footer"><div>Shopee Express · Tem in nhiệt chuẩn A6 (100x150mm)</div></div>
       <script>window.onload = function() { window.focus(); window.print(); };</script>
     `;
+    const htmlNoiBoLazada = `<div class="barcode-text">LZD123456</div><div class="footer"><div>FCentric Omnichannel · Tem in nhiệt chuẩn A6 (100x150mm)</div></div>`;
+    const htmlNoiBoTikTok = `<div class="barcode-text">JT998877</div><div class="footer"><div>TikTok Shop · Tem in nhiệt chuẩn A6 (100x150mm)</div></div>`;
     const htmlSanShopee = `<!DOCTYPE html><html><body><h2>SHOPEE EXPRESS (SPX VN)</h2></body></html>`;
 
     assert.equal(laHtmlNoiBoFCentric(htmlNoiBo), true);
+    assert.equal(laHtmlNoiBoFCentric(htmlNoiBoLazada), true);
+    assert.equal(laHtmlNoiBoFCentric(htmlNoiBoTikTok), true);
     assert.equal(laHtmlNoiBoFCentric(htmlSanShopee), false);
     assert.equal(trichMaVanDonTuHtml(htmlNoiBo), "SPXVN068899112233");
+    assert.equal(trichMaVanDonTuHtml(htmlNoiBoLazada), "LZD123456");
+    assert.equal(trichMaVanDonTuHtml(htmlNoiBoTikTok), "JT998877");
     assert.equal(trichMaVanDonTuHtml(`<div class="barcode-text">—</div>`), null);
 });
 
@@ -59,4 +68,21 @@ test("trích xuất thẻ [VẬN ĐƠN] và [ĐƠN VỊ] trong ghi chú đơn h�
     assert.equal(chuanHoaDonViVanChuyen("Shopee Xpress (SPX)"), "SPX EXPRESS");
     assert.equal(chuanHoaDonViVanChuyen("J&T Express"), "J&T EXPRESS");
     assert.equal(chuanHoaDonViVanChuyen(null), null);
+});
+
+test("suy ra đường dẫn /hien-thi, giải mã PDF base64 và nhận diện sự kiện chặn khung", async () => {
+    assert.equal(duongDanHienThiVanDon("/api/v1/don-ban-hang/42/van-don-san"), "/api/v1/don-ban-hang/42/van-don-san/hien-thi");
+    assert.equal(duongDanHienThiVanDon("https://cdn.example.com/label.pdf"), null);
+    assert.equal(duongDanHienThiVanDon(null), null);
+
+    const pdfBlob = giaiMaBase64ThanhPdfBlob(btoa("%PDF-1.4\ntest"));
+    assert.ok(pdfBlob instanceof Blob);
+    assert.equal(pdfBlob.type, "application/pdf");
+    assert.equal(await laPdfBlob(pdfBlob), true);
+    assert.equal(giaiMaBase64ThanhPdfBlob("!!!"), null);
+    assert.equal(giaiMaBase64ThanhPdfBlob(null), null);
+
+    assert.equal(laSuKienChanKhung({ blockedURI: "blob:https://fcentric.net/abc", effectiveDirective: "frame-src" }), true);
+    assert.equal(laSuKienChanKhung({ blockedURI: "https://evil.com/x.pdf", violatedDirective: "default-src 'self'" }), false);
+    assert.equal(laSuKienChanKhung({ blockedURI: "https://fcentric.net/a.pdf", effectiveDirective: "object-src" }), true);
 });

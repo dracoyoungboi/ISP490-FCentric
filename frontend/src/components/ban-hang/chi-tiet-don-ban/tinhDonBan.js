@@ -22,6 +22,30 @@ const PHUONG_THUC_TAI_QUAY = Object.freeze({
   PAYOS: t("Chuyển khoản qua PayOS"),
 });
 
+export const PHUONG_THUC_HUY = "huy"; // chỉ để giữ nhất quán cấu trúc
+
+/**
+ * Hiển thị cột/dòng "Thực nhận":
+ * - Đơn thường / POS: luôn hiển thị tongCong.
+ * - Đơn sàn đã hủy (trangThai = 4 hoặc DA_HUY): hiển thị 0 đ.
+ * - Đơn sàn đã quyết toán (DA_QUYET_TOAN): hiển thị tongCong.
+ * - Đơn sàn chưa chốt quyết toán (TAM_TINH / UOC_TINH_SAN / null): hiển thị "—".
+ */
+export function hienThiThucNhanDon(don, formatMoney, { taiChinhSan } = {}) {
+  if (!don) return "—";
+  if (!laDonSan(don)) {
+    return formatMoney(don.tongCong);
+  }
+  if (Number(don.trangThai) === TT.DA_HUY || don.trangThaiQuyetToanSan === "DA_HUY") {
+    return formatMoney(0);
+  }
+  const trangThaiSan = don.trangThaiQuyetToanSan ?? taiChinhSan?.trangThaiQuyetToan ?? null;
+  if (trangThaiSan === "DA_QUYET_TOAN") {
+    return formatMoney(don.tongCong);
+  }
+  return "—";
+}
+
 /** Mã lý do Shopify hủy đơn (cancel_reason) → tiếng Việt. */
 export const LY_DO_SAN_HUY = Object.freeze({
   customer: t("khách hủy"),
@@ -35,7 +59,7 @@ export const LY_DO_SAN_HUY = Object.freeze({
 // Đơn sàn bị sàn hủy: OmnichannelOrderSyncJob ghi lyDoTuChoi = "Hủy từ sàn Shopify: <cancel_reason>"
 const MAU_SAN_HUY = /^Hủy từ sàn\s+([^:]+):\s*(.*)$/i;
 // Thẻ siêu dữ liệu nội bộ lưu trong ghi chú đơn hàng từ backend (không hiển thị nguyên văn ra ô Ghi chú)
-const MAU_THE_NOI_BO_DON_SAN = /\[(?:VẬN ĐƠN|ĐƠN VỊ|TUYẾN|TRẠM|PTTT|COD|KHO SÀN|KIỆN|PDF_AWB):[^\]]*\]|\[SHOPEE_CHO_XAC_NHAN\]/gi;
+const MAU_THE_NOI_BO_DON_SAN = /\[(?:VẬN ĐƠN|ĐƠN VỊ|TUYẾN|TRẠM|PTTT|COD|KHO SÀN|KIỆN|PDF_AWB|TAI_CHINH_SAN):[^\]]*\]|\[SHOPEE_CHO_XAC_NHAN\]/gi;
 // Câu tự sinh của job đồng bộ đơn sàn (trùng thông tin đã hiện ở khối nguồn đơn)
 const MAU_CAU_DONG_BO_TU_DONG = /(?:^|\|\s*)Đơn hàng đồng bộ (?:tự động )?từ\s+[^|\n]+/gi;
 
@@ -208,10 +232,31 @@ export function dongHangBan(chiTiet, thieuTheoBienThe = null) {
       // Số còn thiếu của biến thể tại kho xuất (dải cảnh báo thiếu hàng); 0 khi đủ hoặc không có dữ liệu
       thieuTaiKho: (ct.bienTheSanPhamId != null && thieuTheoBienThe?.get(Number(ct.bienTheSanPhamId))) || 0,
       soLuong,
+      // Số khách đã trả lại qua các phiếu trả (máy chủ điền ở chi tiết đơn); 0 khi chưa trả
+      daTra: ct.soLuongDaTra != null ? docSo(ct.soLuongDaTra) : 0,
       donGia,
       thanhTien: ct.thanhTien != null ? docSo(ct.thanhTien) : soLuong * donGia,
     };
   });
+}
+
+/**
+ * Tóm tắt khách trả hàng của đơn (`ct`: DonBanHangDetailResponse): các phiếu trả (cũ trước), số đã trả trên tổng số
+ * mua, tiền đã hoàn. `null` khi đơn chưa có phiếu trả nào.
+ */
+export function traHangCuaDon(ct) {
+  const phieu = Array.isArray(ct?.phieuTraHangList) ? ct.phieuTraHangList.filter(Boolean) : [];
+  if (!phieu.length) return null;
+  const dong = Array.isArray(ct?.chiTiet) ? ct.chiTiet.filter(Boolean) : [];
+  const soLuongMua = dong.reduce((s, d) => s + docSo(d.soLuongDat), 0);
+  const soLuongTra = dong.reduce((s, d) => s + docSo(d.soLuongDaTra), 0);
+  return {
+    phieu,
+    soLuongMua,
+    soLuongTra,
+    traHet: soLuongMua > 0 && soLuongTra >= soLuongMua,
+    daHoan: phieu.reduce((s, p) => s + docSo(p.tongTienHoan), 0),
+  };
 }
 
 // Câu hệ thống tự ghi vào ghi chú phiếu xuất (NhatHangServiceImpl, PhieuXuatKhoService.taoLaiPhieuXuat), có thể nối

@@ -194,6 +194,15 @@ test("kệ: còn trống trừ cả hàng chờ nhập; bảo trì / đầy / kh
   assert.equal(conTrongKe({ sucChua: 0 }), null, "kệ không giới hạn");
 });
 
+test("kệ DAY_HANG là kệ đầy chứ không phải bảo trì; KHOA_KIEM_KE báo đang kiểm kê", () => {
+  const ke = { id: 1, maViTri: "A-01-02", sucChua: 100, dangChua: 100, choNhap: 0, trangThai: "DAY_HANG" };
+  assert.deepEqual(keDungDuoc(ke, 0), { duoc: false, ma: KE_KHONG_DUOC.DAY, lyDo: "Đầy" });
+  assert.deepEqual(keDungDuoc({ ...ke, dangChua: 90 }, 10), { duoc: true, ma: "", lyDo: "" }, "cờ đầy cũ nhưng đã bớt hàng");
+  assert.deepEqual(keDungDuoc({ ...ke, trangThai: "KHOA_KIEM_KE" }, 0), { duoc: false, ma: KE_KHONG_DUOC.KIEM_KE, lyDo: "Đang kiểm kê" });
+  assert.equal(coKeHoatDong([ke]), true, "kho toàn kệ đầy vẫn phải chọn kệ (khớp máy chủ)");
+  assert.equal(coKeHoatDong([{ ...ke, trangThai: "KHOA_KIEM_KE" }]), false);
+});
+
 test("mã lô gợi ý theo số phiếu, không trùng lô đã khóa", () => {
   assert.equal(goiYMaLo("PN202610191", []), "LO-PN202610191-01");
   assert.equal(goiYMaLo("PN202610191", ["LO-PN202610191-02"]), "LO-PN202610191-03");

@@ -20,7 +20,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import com.dev.backend.dto.response.customize.VanDonHienThiDto;
 import com.dev.backend.dto.response.customize.VanDonSanDto;
+import io.swagger.v3.oas.annotations.Operation;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -55,7 +57,7 @@ public class DonBanHangController {
         return ResponseEntity.ok(
                 ResponseData.<Page<DonBanHangDto>>builder()
                         .status(HttpStatus.OK.value())
-                        .data(pageEntity.map(donBanHangMapper::toDto))
+                        .data(pageEntity.map(donBanHangService::toDtoCoThongTinSan))
                         .message("Success")
                         .error(null)
                         .build()
@@ -255,5 +257,60 @@ public class DonBanHangController {
                 .contentType(MediaType.parseMediaType(dto.mimeType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + dto.tenTep() + "\"")
                 .body(dto.duLieu());
+    }
+
+    @GetMapping("/{id}/van-don-san/hien-thi")
+    @Operation(summary = "Lấy vận đơn sàn dạng ảnh PNG/HTML để hiển thị và in trực tiếp không bị chặn khung PDF")
+    @RequireAuth(
+            roles = {
+                    IRoleType.quan_tri_vien,
+                    IRoleType.quan_ly_kho,
+                    IRoleType.nhan_vien_kho,
+                    IRoleType.nhan_vien_ban_hang
+            },
+            rolesLogic = RequireAuth.LogicType.OR
+    )
+    public ResponseEntity<ResponseData<VanDonHienThiDto>> inVanDonSanHienThi(@PathVariable Integer id) {
+        return ResponseEntity.ok(
+                ResponseData.<VanDonHienThiDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(donBanHangService.layVanDonSanHienThi(id))
+                        .message("Success")
+                        .error(null)
+                        .build()
+        );
+    }
+
+    @PostMapping("/{id}/lam-moi-tai-chinh-san")
+    @Operation(summary = "Làm mới chi tiết đối soát tài chính đơn hàng từ sàn TMĐT")
+    @RequireAuth(
+            roles = {
+                    IRoleType.quan_tri_vien,
+                    IRoleType.nhan_vien_ban_hang
+            },
+            rolesLogic = RequireAuth.LogicType.OR
+    )
+    public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.TaiChinhDonSanDto>> lamMoiTaiChinhSan(
+            @PathVariable Integer id
+    ) {
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto ketQua = donBanHangService.lamMoiTaiChinhSan(id);
+        String msgKey;
+        if (ketQua != null && com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN
+                .equals(ketQua.getTrangThaiQuyetToan())) {
+            msgKey = "banHang.daCapNhatDoiSoatSan";
+        } else if (ketQua != null && com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_UOC_TINH_SAN
+                .equals(ketQua.getTrangThaiQuyetToan())) {
+            msgKey = "banHang.daCapNhatUocTinhSan";
+        } else {
+            msgKey = "banHang.sanChuaQuyetToanDon";
+        }
+        return ResponseEntity.ok(
+                ResponseData.<com.dev.backend.dto.response.customize.TaiChinhDonSanDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(ketQua)
+                        .message(ThongDiep.dich(msgKey))
+                        .error(null)
+                        .build()
+        );
     }
 }

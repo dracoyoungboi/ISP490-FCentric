@@ -46,9 +46,9 @@ export const TEN_LOAI = {
   chuyen_kho_xuat: t("Chuyển kho (xuất đi)"),
   chuyen_kho_nhan: t("Chuyển kho (nhận về)"),
   nhap_kho_khac: t("Nhập kho khác"),
+  tra_lai: t("Hàng bán trả lại"),
   xuat_kho_khac: t("Xuất kho khác"),
   ban_hang: t("Bán hàng"),
-  tra_lai: t("Hàng bán trả lại"),
   danh_muc: t("Danh mục"),
   bien_dong_kho: t("Biến động kho"),
 };
@@ -284,38 +284,28 @@ export const NHAN_CHUNG_TU = { da_xuat: "Đang khóa", da_mo_khoa: "Đã mở kh
 
 /**
  * Đường dẫn tới màn chi tiết của chứng từ nguồn (null khi loại đó chưa có màn chi tiết mở theo id):
- * đơn bán (cả đơn hoàn trả) theo don_ban_hang.id, phiếu mua và phiếu nhập khác theo phieu_nhap_kho.id.
+ * - đơn bán (cả đơn hoàn trả) theo don_ban_hang.id;
+ * - phiếu xuất kho (xuất chuyển kho, xuất khác, nhập lại hàng của phiếu xuất) theo phieu_xuat_kho.id;
+ * - phiếu nhập kho (mua hàng, nhận chuyển kho, nhập khác, ghi giảm hàng của phiếu nhập) theo phieu_nhap_kho.id;
+ * - kiểm kê kiểu cũ ghi sổ thẳng theo đợt: dot_kiem_ke.id.
+ * Phiếu điều chỉnh DCK (id phiếu, chưa biết nguồn chuyển kho hay kiểm kê), trả hàng tại quầy (không có màn chi
+ * tiết riêng) và tồn đầu kỳ không có đường dẫn.
  */
-export function duongDanChungTu(loai, idNguon) {
+export function duongDanChungTu(loai, idNguon, nguon) {
   if (idNguon == null || idNguon === 0) return null;
   if (loai === "ban_hang" || loai === "tra_lai_don") return `/sales-orders/${idNguon}`;
-  if (loai === "mua_hang" || loai === "nhap_khac_pnk") return `/goods-receipts/${idNguon}`;
+  if (loai === "chuyen_kho_xuat" || loai === "xuat_khac_pxk" || loai === "nhap_khac_pxk") return `/goods-issues/${idNguon}`;
+  if (loai === "mua_hang" || loai === "chuyen_kho_nhan" || loai === "nhap_khac_pnk" || loai === "xuat_khac_pnk") {
+    return `/goods-receipts/${idNguon}`;
+  }
+  if (loai === "nhap_khac_kk" || loai === "xuat_khac_kk") return `/stock-take/${idNguon}`;
+  // Biến động kho chưa có chứng từ: idNguon là id ở bảng nguồn mà máy chủ gửi kèm (chiTiet.nguon)
+  if (loai === "bien_dong_kho") {
+    if (nguon === "phieu_xuat_kho") return `/goods-issues/${idNguon}`;
+    if (nguon === "phieu_nhap_kho") return `/goods-receipts/${idNguon}`;
+    if (nguon === "kiem_ke") return `/stock-take/${idNguon}`;
+  }
   return null;
-}
-
-/**
- * Việc kế toán làm thêm trên AMIS từ kết quả kiểm tra, mỗi dòng một thẻ việc:
- * - Lập tay: biến động kho không có chứng từ trong lô, đơn đã giao rồi bị hoàn trả.
- * - Nhận hóa đơn: phiếu mua chưa có hóa đơn (cảnh báo mua hàng) hoặc nay mới có hóa đơn (phát sinh sau khi xuất).
- * - Lưu ý: các cảnh báo khác (vẫn xuất, kế toán nên đọc).
- * Trả [{ khoa, loai, idNguon, soChungTu, noiDung, viec, loTruoc }]; loTruoc = việc của chứng từ đã giao ở lô trước.
- */
-export function viecKeToan(xemTruoc) {
-  if (!xemTruoc) return [];
-  const dong = (v, viec, nguon, i, loTruoc = false) => ({
-    khoa: `${nguon}-${v.loai}-${v.idNguon ?? ""}-${i}`,
-    loai: v.loai,
-    idNguon: v.idNguon,
-    soChungTu: v.soChungTu,
-    noiDung: v.noiDung,
-    viec,
-    loTruoc,
-  });
-  return [
-    ...(xemTruoc.bienDongKho ?? []).map((v, i) => dong(v, "Lập tay", "bd", i)), // i18n-giu-nguyen: tên nhãn trạng thái
-    ...(xemTruoc.phatSinhSauXuat ?? []).map((v, i) => dong(v, v.loai === "mua_hang" ? "Nhận hóa đơn" : "Lập tay", "sx", i, true)), // i18n-giu-nguyen: tên nhãn trạng thái
-    ...(xemTruoc.canhBao ?? []).map((v, i) => dong(v, v.loai === "mua_hang" ? "Nhận hóa đơn" : "Lưu ý", "cb", i)), // i18n-giu-nguyen: tên nhãn trạng thái
-  ];
 }
 
 /** Số chứng từ theo nhóm hiển thị, đúng thứ tự nhập AMIS: [{ loai, ten, so }]. */

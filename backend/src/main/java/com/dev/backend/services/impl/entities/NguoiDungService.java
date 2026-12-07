@@ -42,6 +42,7 @@ import com.dev.backend.services.impl.utils.PasswordResetRateLimiter;
 import com.dev.backend.services.multitable.PhanQuyenNguoiDungService;
 import com.dev.backend.utils.AvatarImageValidator;
 import com.dev.backend.utils.HoTen;
+import com.dev.backend.utils.MatKhau;
 import jakarta.persistence.EntityManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -515,6 +516,7 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         String soDienThoai = normalizePhone(request.getSoDienThoai());
         if (soDienThoai != null) {
             validatePhone(soDienThoai);
+            chanSoDienThoaiCuaNguoiKhac(soDienThoai, nguoiDung);
             nguoiDung.setSoDienThoai(soDienThoai);
         }
         nguoiDung = nguoiDungRepository.save(nguoiDung);
@@ -653,15 +655,7 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         // cho phép xóa số điện thoại: rỗng -> null (giống createInternalUserByAdmin)
         String soDienThoai = normalizePhone(request.getSoDienThoai());
         validatePhone(soDienThoai);
-        // Số điện thoại cũng dùng để đăng nhập: không cho trùng với tài khoản khác (giống lúc tạo người dùng)
-        if (soDienThoai != null && !soDienThoai.equals(nguoiDung.getSoDienThoai())) {
-            Integer toiId = nguoiDung.getId();
-            boolean trung = nguoiDungRepository.findAllBySoDienThoai(soDienThoai).stream()
-                    .anyMatch(khac -> !khac.getId().equals(toiId));
-            if (trung) {
-                throw new CommonException(ThongDiep.of("heThong.soDienThoaiDaDuocDung"));
-            }
-        }
+        chanSoDienThoaiCuaNguoiKhac(soDienThoai, nguoiDung);
         nguoiDung.setSoDienThoai(soDienThoai);
 
         nguoiDung = nguoiDungRepository.save(nguoiDung); // ngayCapNhat tự cập nhật (@Generated UPDATE)
@@ -816,15 +810,14 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
 
     // OTP đặt lại mật khẩu: hiệu lực 5 phút, tối đa 5 lần nhập sai
     static final long RESET_OTP_TTL_SECONDS = 300;
-    // Độ dài tối thiểu của mật khẩu đặt qua liên kết (cùng mức với đổi mật khẩu và giao diện utils/matKhau.js)
-    static final int MAT_KHAU_TOI_THIEU = 6;
     static final int RESET_OTP_MAX_FAILED_ATTEMPTS = 5;
     private static final String KHOA_RESET_OTP_INVALID = "heThong.maXacNhanKhongTonTai";
-    private static final int BCRYPT_MAX_PASSWORD_BYTES = 72;
     // mã lỗi trong data.code để FE phân biệt: sai mã (nhập lại) / hết hạn-huỷ (phải
     // gửi lại mã)
     static final String RESET_OTP_WRONG_CODE = "RESET_OTP_WRONG";
     static final String RESET_OTP_EXPIRED_CODE = "RESET_OTP_EXPIRED";
+    // mật khẩu mới trùng mật khẩu đang dùng (mã vẫn còn, nhập mật khẩu khác) — xem chanTrungMatKhauDangDung
+    static final String RESET_MAT_KHAU_TRUNG_CU_CODE = "RESET_MAT_KHAU_TRUNG_CU";
 
     private static boolean isResetOtpOf(OtpScheduleObj otpScheduleObj, String email) {
         return otpScheduleObj.getType() == OtpType.RESET_PASSWORD
@@ -937,6 +930,23 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
      * SĐT không UNIQUE: trùng nhiều tài khoản thì coi như không tìm thấy (trước đây
      * truy vấn OR ném lỗi 500).
      */
+    /**
+     * Số điện thoại cũng dùng để đăng nhập và nhận mã quên mật khẩu: một số chỉ thuộc một tài khoản.
+     * Hai tài khoản cùng số thì resolveAccount không chọn được ai, cả hai mất đăng nhập bằng SĐT.
+     * Giữ nguyên số đang có thì không kiểm (tài khoản cũ đã lỡ trùng vẫn lưu được phần khác của hồ sơ).
+     */
+    private void chanSoDienThoaiCuaNguoiKhac(String soDienThoai, NguoiDung nguoiDung) {
+        if (soDienThoai == null || soDienThoai.equals(nguoiDung.getSoDienThoai())) {
+            return;
+        }
+        Integer toiId = nguoiDung.getId();
+        boolean trung = nguoiDungRepository.findAllBySoDienThoai(soDienThoai).stream()
+                .anyMatch(khac -> !khac.getId().equals(toiId));
+        if (trung) {
+            throw new CommonException(ThongDiep.of("heThong.soDienThoaiDaDuocDung"));
+        }
+    }
+
     Optional<NguoiDung> resolveAccount(String rawIdentifier) {
         if (rawIdentifier == null || rawIdentifier.isBlank())
             return Optional.empty();
@@ -956,12 +966,10 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         return byPhone.stream().findFirst();
     }
 
-    // BCrypt từ chối mật khẩu > 72 byte (IllegalArgumentException -> 500). Tính
-    // theo byte UTF-8 vì ký tự có dấu chiếm 2-3 byte.
-    private static void assertPasswordFitsBcrypt(String password) {
-        if (password != null && password.getBytes(StandardCharsets.UTF_8).length > BCRYPT_MAX_PASSWORD_BYTES) {
-            throw new CommonException(ThongDiep.of("heThong.matKhauQuaDai"));
-        }
+    // Luật mật khẩu mới ở utils/MatKhau (8–64 ký tự không dấu, không dấu cách, đủ 4 loại ký tự)
+    private static void kiemMatKhauMoi(String matKhau) {
+        ThongDiep loi = MatKhau.loi(matKhau);
+        if (loi != null) throw new CommonException(loi);
     }
 
     // Bước "Xác thực OTP" (FE bước 2): chỉ kiểm tra mã, KHÔNG tiêu thụ mã — mã vẫn
@@ -981,12 +989,14 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
 
     public ResponseEntity<ResponseData<String>> resetPassword(ResetPasswordRequest rpRequest) {
         // kiểm tra trước khi đụng tới OTP để không làm mất mã / tính là nhập sai
-        assertPasswordFitsBcrypt(rpRequest.getPassword());
+        kiemMatKhauMoi(rpRequest.getPassword());
 
         // tìm xem thông tin người dùng có trong hệ thống hay chưa
         NguoiDung nguoiDung = findUserForPasswordReset(rpRequest.getUsername());
 
         OtpScheduleObj findingResetOtp = checkResetOtp(nguoiDung, rpRequest.getOtp());
+        // mã đúng rồi mới so với mật khẩu đang dùng; trùng thì trừ một lượt của mã
+        chanTrungMatKhauDangDung(findingResetOtp, nguoiDung, rpRequest.getPassword());
 
         // Xoá OTP khỏi bộ nhớ đệm trước khi đổi MK: remove() là nguyên tử nên mỗi mã
         // chỉ dùng được 1 lần,
@@ -1073,6 +1083,48 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
             }
         }
         return findingResetOtp;
+    }
+
+    /**
+     * Quên mật khẩu: không cho đặt lại đúng mật khẩu đang dùng (chốt 27/11/2026). Hộp Đổi mật khẩu chặn việc này
+     * bằng cách so với ô Mật khẩu hiện tại; ở đây người dùng không gõ mật khẩu cũ nên so mật khẩu mới với bản băm
+     * đang lưu.
+     * <p>
+     * Câu "phải khác mật khẩu đang dùng" xác nhận luôn rằng chuỗi vừa gõ CHÍNH LÀ mật khẩu đang dùng. Ai chiếm được
+     * email nhận mã có thể gõ thử nhiều lần để dò ra mật khẩu cũ, rồi đem đi thử ở nơi khác nếu chủ tài khoản dùng
+     * chung mật khẩu. Nên:
+     * <ul>
+     *   <li>chỉ kiểm sau khi mã đã đúng: người không có mã không bao giờ thấy câu này;</li>
+     *   <li>mỗi lần trùng tính là một lần sai của chính mã, chung {@link #RESET_OTP_MAX_FAILED_ATTEMPTS} lượt với
+     *       lần nhập sai mã; hết lượt thì hủy mã, phải gửi mã mới qua email (có giới hạn gửi lại);</li>
+     *   <li>kiểm lại mã còn dùng được và so mật khẩu trong khóa của chính mã, như {@link #checkResetOtp}: gửi nhiều
+     *       yêu cầu cùng lúc cũng không so được quá số lượt.</li>
+     * </ul>
+     * Luồng đặt mật khẩu qua liên kết không cần kiểm: lúc tạo liên kết (tài khoản mới, quản trị viên cấp lại) máy chủ
+     * đã thay mật khẩu bằng chuỗi ngẫu nhiên không ai biết, nên không còn mật khẩu cũ nào để trùng.
+     */
+    private void chanTrungMatKhauDangDung(OtpScheduleObj ma, NguoiDung nguoiDung, String matKhauMoi) {
+        synchronized (ma) {
+            // mã đã bị hủy trong lúc chờ khóa: hết lượt, đã dùng để đặt mật khẩu, hoặc có mã mới thay
+            if (ma.getFailedAttempts().get() >= RESET_OTP_MAX_FAILED_ATTEMPTS
+                    || !GlobalCache.OTP_SCHEDULE_OBJS.contains(ma)) {
+                GlobalCache.OTP_SCHEDULE_OBJS.remove(ma);
+                throw resetOtpExpired(ThongDiep.of(KHOA_RESET_OTP_INVALID));
+            }
+            if (!passwordEncoder.matches(matKhauMoi, nguoiDung.getMatKhauHash())) return;
+
+            int daSai = ma.getFailedAttempts().incrementAndGet();
+            if (daSai >= RESET_OTP_MAX_FAILED_ATTEMPTS) {
+                GlobalCache.OTP_SCHEDULE_OBJS.remove(ma);
+                // mã trả RESET_OTP_EXPIRED: giao diện đưa về bước nhập mã để gửi mã mới
+                throw resetOtpExpired(ThongDiep.of("heThong.thuQuaNhieuLanMaDaHuy", RESET_OTP_MAX_FAILED_ATTEMPTS));
+            }
+            int conLai = RESET_OTP_MAX_FAILED_ATTEMPTS - daSai;
+            // mã riêng để giao diện hiện lỗi dưới ô Mật khẩu mới, giữ nguyên bước và mã đang nhập
+            throw new CommonException(ThongDiep.of("heThong.matKhauMoiTrungMatKhauCu", conLai),
+                    HttpStatus.BAD_REQUEST,
+                    Map.of("code", RESET_MAT_KHAU_TRUNG_CU_CODE, "remainingAttempts", conLai));
+        }
     }
 
     /** So mã trong thời gian không đổi: thời gian phản hồi không lộ mã nhập đúng được mấy chữ số đầu. */
@@ -1257,12 +1309,12 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         if (changePass.getCurrentPassword() == null || changePass.getCurrentPassword().isBlank()) {
             throw new CommonException(ThongDiep.of("heThong.matKhauHienTaiTrong"));
         }
-        if (changePass.getNewPassword() == null || changePass.getNewPassword().isBlank()
-                || changePass.getNewPassword().trim().length() < 6) {
-            throw new CommonException(ThongDiep.of("heThong.matKhauMoiToiThieu", 6));
+        // kiểm mật khẩu mới TRƯỚC khi so mật khẩu hiện tại: không để lỗi này xác nhận ngầm mật khẩu hiện tại đúng.
+        String matKhauMoi = changePass.getNewPassword();
+        kiemMatKhauMoi(matKhauMoi);
+        if (matKhauMoi.equals(changePass.getCurrentPassword())) {
+            throw new CommonException(ThongDiep.of("heThong.matKhauMoiTrungHienTai"));
         }
-        // kiểm mật khẩu mới TRƯỚC khi so mật khẩu hiện tại: không để lỗi này xác nhận ngầm mật khẩu hiện tại đúng
-        assertPasswordFitsBcrypt(changePass.getNewPassword().trim());
 
         // lấy user từ context đăng nhập (token), không tin tưởng id từ frontend;
         // dùng id trong token thay vì email (email có thể đã bị thay đổi -> stale)
@@ -1277,7 +1329,7 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
         loginRateLimiter.recordSuccess(null, nguoiDung.getId());
 
         // chỉ encode mật khẩu mới sau khi đã validate
-        nguoiDung.setMatKhauHash(passwordEncoder.encode(changePass.getNewPassword().trim()));
+        nguoiDung.setMatKhauHash(passwordEncoder.encode(matKhauMoi));
         nguoiDung.setMustChangePassword(false);
 
         update(nguoiDung.getId(), nguoiDung);
@@ -1388,20 +1440,14 @@ public class NguoiDungService extends BaseServiceImpl<NguoiDung, Integer> {
 
     /**
      * Đặt mật khẩu bằng liên kết: dùng một lần (khóa dòng liên kết tới hết giao dịch), gỡ cờ phải đổi mật khẩu, đăng
-     * xuất mọi thiết bị, gửi M4 (trừ lần đặt đầu của tài khoản mới). Mật khẩu giữ nguyên như người dùng gõ (không cắt
-     * khoảng trắng), giống Quên mật khẩu.
+     * xuất mọi thiết bị, gửi M4 (trừ lần đặt đầu của tài khoản mới). Mật khẩu kiểm theo utils/MatKhau như Quên mật
+     * khẩu và Đổi mật khẩu.
      */
     @Transactional
     public ResponseEntity<ResponseData<String>> datMatKhauQuaLienKet(DatMatKhauQuaLienKetRequest request) {
         String matKhau = request == null ? null : request.getMatKhauMoi();
         // kiểm mật khẩu trước khi đụng tới liên kết: nhập sai thì liên kết vẫn còn nguyên
-        if (matKhau == null || matKhau.isBlank()) {
-            throw new CommonException(ThongDiep.of("heThong.nhapMatKhauMoi"));
-        }
-        if (matKhau.codePointCount(0, matKhau.length()) < MAT_KHAU_TOI_THIEU) {
-            throw new CommonException(ThongDiep.of("heThong.matKhauMoiToiThieu", MAT_KHAU_TOI_THIEU));
-        }
-        assertPasswordFitsBcrypt(matKhau);
+        kiemMatKhauMoi(matKhau);
 
         Instant luc = Instant.now();
         // Khóa dòng liên kết: request khác cùng mã (hoặc quản trị viên đang gửi liên kết mới) chờ tới khi giao dịch này

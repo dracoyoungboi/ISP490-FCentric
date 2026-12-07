@@ -51,8 +51,8 @@ public class ChiTietDonBanHang {
     BigDecimal donGia;
 
     @ColumnDefault("(`so_luong_dat` * `don_gia`)")
-    @Column(name = "thanh_tien", precision = 15, scale = 2)
-    @Generated(event = EventType.INSERT)
+    @Column(name = "thanh_tien", precision = 15, scale = 2, insertable = false, updatable = false)
+    @Generated(event = {EventType.INSERT, EventType.UPDATE})
     BigDecimal thanhTien;
 
     /** Giảm giá của dòng, tiền đã gồm thuế (đơn Shopify: tổng discount_allocations của dòng); đơn khác luôn 0. */

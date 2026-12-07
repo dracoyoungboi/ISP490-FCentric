@@ -28,6 +28,7 @@ import com.dev.backend.constant.variables.IHanhDong;
 import com.dev.backend.constant.variables.ITable;
 import com.dev.backend.event.InventoryRestockedEvent;
 import com.dev.backend.utils.SauCommit;
+import com.dev.backend.services.impl.kiemke.HoanKeService;
 import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import org.springframework.http.HttpStatus;
 import org.springframework.context.ApplicationEventPublisher;
@@ -129,6 +130,20 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
     /** Kệ của lô xếp nhiều kệ; null khi unit test dựng tay (khi đó lô chỉ một kệ như trước). */
     @Autowired(required = false)
     private LoHangKeNhapRepository loHangKeNhapRepository;
+
+    /** Kệ người nhận chọn khi khách trả tại quầy (phiếu nhập PN-RET của quầy); null khi unit test dựng tay. */
+    @Autowired(required = false)
+    private PhieuTraHangRepository phieuTraHangRepository;
+
+    @Autowired(required = false)
+    private ChiTietPhieuTraHangRepository chiTietPhieuTraHangRepository;
+
+    /**
+     * Lệnh hoàn kệ giữ hàng khách trả chờ xếp kệ (phiếu nhập hoàn trả từ phiếu xuất vào kho có kệ); null khi unit test
+     * dựng tay — khi đó nhập như kho không có kệ (không giữ hàng).
+     */
+    @Autowired(required = false)
+    private CanhBaoRepository canhBaoRepository;
 
     @Autowired
     private ChiTietTraHangNccRepository chiTietTraHangNccRepository;
@@ -491,6 +506,11 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
 
         Kho kho = phieu.getKho();
         BigDecimal tongTien = BigDecimal.ZERO;
+        // Phiếu khách trả (hoàn từ phiếu xuất, không đơn mua) vào kho có kệ: hàng không tự lên kệ nào mà vào Hàng chưa có
+        // kệ, bị giữ không bán tới khi người kho mang lên kệ và bấm Xếp kệ. Kho chưa khai báo kệ nào thì khu nhận cũng là
+        // chỗ cất: nhập là bán được ngay
+        boolean giuChoXepKe = phieu.getDonMuaHang() == null && canhBaoRepository != null
+                && viTriKhoRepository.existsByKho_Id(kho.getId());
 
         // Chốt chặn kiểm kê (BR-STK-13): giữ mutex kho TRƯỚC khi khóa dòng tồn; kệ đích đang khóa, kho đang kiểm toàn bộ
         // hoặc lô thuộc danh mục đang kiểm thì dừng (hàng chưa vào kho)
@@ -500,7 +520,7 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
                 if (ct.getSoLuongNhap() == null || ct.getSoLuongNhap().signum() <= 0) continue;
                 LoHang lo = ct.getLoHang();
                 // Lô nhiều kệ: kiểm từng kệ hàng sẽ lên, không chỉ kệ chính
-                List<KeLen> keLen = keLenCuaLo(lo, ct.getSoLuongNhap().intValue(), keNhapTheoLo, kho);
+                List<KeLen> keLen = giuChoXepKe ? List.of() : keLenCuaLo(lo, ct.getSoLuongNhap().intValue(), keNhapTheoLo, kho);
                 if (keLen.isEmpty()) {
                     khoaKiemKeGuard.kiemTraNhapKho(kho.getId(), List.of(lo.getId()), "nhập hàng vào kho");
                 }
@@ -528,6 +548,9 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
 
         // Map lưu tổng số lượng PO đã xử lý (Đạt + Lỗi) theo từng biến thể để trừ Incoming chính xác
         Map<Integer, BigDecimal> poQtyHandledPerVariant = new HashMap<>();
+        // Hàng khách trả đang giữ chờ xếp kệ theo lô (một lệnh mỗi lô), kèm dòng phiếu của lô
+        Map<Integer, Integer> giuTheoLo = new LinkedHashMap<>();
+        Map<Integer, ChiTietPhieuNhapKho> dongCuaLo = new HashMap<>();
 
         for (ChiTietPhieuNhapKho ct : danhSachNhapTheoLo) {
             LoHang loHang = ct.getLoHang();
@@ -542,10 +565,10 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
                 continue;
             }
 
-            // 2. Ghi nhận số lượng ĐẠT lên sổ kệ (ton_kho_vi_tri) khi kệ của lô thuộc đúng kho nhập; phiếu nhập hoàn trả về
-            // kho khác kho của kệ thì hàng vào phần chưa có kệ của kho nhập (sổ kệ phải đi cùng tồn lô ở kho, xem SoTonKeService).
-            // Lô nhiều kệ: mỗi kệ một dòng sổ kệ theo phần đã xếp lúc khóa lô.
-            List<KeLen> keLen = keLenCuaLo(loHang, soLuongNhap.intValue(), keNhapTheoLo, kho);
+            // 2. Ghi nhận số lượng ĐẠT lên sổ kệ (ton_kho_vi_tri) khi kệ của lô thuộc đúng kho nhập (sổ kệ phải đi cùng tồn
+            // lô ở kho, xem SoTonKeService). Lô nhiều kệ: mỗi kệ một dòng sổ kệ theo phần đã xếp lúc khóa lô. Phiếu khách
+            // trả không ghi kệ nào: hàng vào phần chưa có kệ của kho nhập
+            List<KeLen> keLen = giuChoXepKe ? List.of() : keLenCuaLo(loHang, soLuongNhap.intValue(), keNhapTheoLo, kho);
             for (KeLen ke : keLen) {
                 TonKhoViTri tkvt = tonKhoViTriRepository.findByViTriKho_IdAndLoHang_Id(ke.ke().getId(), loHang.getId())
                         .orElse(TonKhoViTri.builder()
@@ -573,6 +596,14 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
             tonKho.setSoLuongTon(soLuongSau);
             tonKho.setNgayNhapGanNhat(Instant.now());
             tonKho.setLanCapNhatCuoi(Instant.now());
+            if (giuChoXepKe) {
+                // Giữ ở so_luong_da_dat như hàng chờ hoàn kệ: quầy, phân bổ nhặt, chuyển kho và tồn đẩy lên sàn đều trừ phần này
+                int giu = soLuongNhap.setScale(0, java.math.RoundingMode.HALF_UP).intValue();
+                BigDecimal dat = tonKho.getSoLuongDaDat() == null ? BigDecimal.ZERO : tonKho.getSoLuongDaDat();
+                tonKho.setSoLuongDaDat(dat.add(BigDecimal.valueOf(giu)));
+                giuTheoLo.merge(loHang.getId(), giu, Integer::sum);
+                dongCuaLo.putIfAbsent(loHang.getId(), ct);
+            }
             tonKhoTheoLoRepository.save(tonKho);
 
             // Tích lũy số lượng ĐẠT của biến thể từ các lô (hàng lỗi xử lý theo biên bản trả hàng)
@@ -602,8 +633,9 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
             lichSuGiaoDichKhoRepository.save(history);
             sanPhamIdsCanCapNhat.add(ct.getBienTheSanPham().getSanPham().getId());
 
-            // Kích hoạt phát tán InventoryRestockedEvent cho SKU có số lượng Đạt nhập kho
-            if (eventPublisher != null && soLuongNhap.compareTo(BigDecimal.ZERO) > 0) {
+            // Kích hoạt phát tán InventoryRestockedEvent cho SKU có số lượng Đạt nhập kho (hàng khách trả đang giữ chưa bán
+            // được: đẩy tồn khi xếp kệ nhả phần giữ)
+            if (eventPublisher != null && !giuChoXepKe && soLuongNhap.compareTo(BigDecimal.ZERO) > 0) {
                 try {
                     eventPublisher.publishEvent(new InventoryRestockedEvent(this, ct.getBienTheSanPham().getId(), soLuongNhap, kho.getId()));
                 } catch (Exception ex) {
@@ -613,6 +645,13 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
 
             // Cộng tổng tiền cho phiếu
             tongTien = tongTien.add(soLuongNhap.multiply(ct.getDonGia()));
+        }
+        // Một lệnh giữ mỗi lô: màn Hàng chưa có kệ xếp lô này thì đóng lệnh, nhả phần giữ
+        for (Map.Entry<Integer, Integer> e : giuTheoLo.entrySet()) {
+            ChiTietPhieuNhapKho ct = dongCuaLo.get(e.getKey());
+            if (e.getValue() > 0) {
+                canhBaoRepository.save(HoanKeService.lenhKhachTra(phieu, ct.getBienTheSanPham(), ct.getLoHang(), e.getValue()));
+            }
         }
 
         // Đơn mua vừa chuyển sang nhận đủ (báo người mua sau khi lưu)
@@ -1216,9 +1255,46 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
             }
         }
         Map<Integer, List<LoHangKeNhap>> keNhapTheoLo = keNhapTheoLo(loIds);
+        // Phiếu khách trả đã nhập kho: hàng lên kệ nào lúc nhập (trả tại quầy: kệ người nhận chọn; hoàn từ phiếu xuất: giữ
+        // chờ xếp kệ, kho không có kệ thì không dùng kệ). Phiếu đơn mua / chuyển kho đã có kệ của lô và phanKe, không tính
+        // thêm. Phiếu hoàn từ phiếu xuất nhập trước khi có bước xếp kệ (không lệnh giữ, kho có kệ) tự cộng vào kệ của lô lúc
+        // đó mà không lưu kệ nào: kệ của lô có thể đã đổi sau (chuyển kệ, xếp kệ cho lô chưa có kệ) nên không nêu kệ (null)
+        boolean khachTraDaNhap = !tuDonMua && phieu.getPhieuChuyenKho() == null
+                && Integer.valueOf(TrangThaiPhieuNhap.COMPLETED.getValue()).equals(phieu.getTrangThai());
+        List<ViTriKho> keTraTaiQuay = khachTraDaNhap ? keTraTaiQuay(phieuNhapKhoId, bienTheSanPhamId) : null;
+        // Lệnh giữ hàng của phiếu theo lô; phiếu không có lệnh nào là phiếu nhập trước khi có bước xếp kệ, hoặc vào kho
+        // không có kệ
+        Map<Integer, CanhBao> lenhGiu = khachTraDaNhap && keTraTaiQuay == null ? lenhGiuTheoLo(phieuNhapKhoId) : Map.of();
+        boolean khoKhongKe = khachTraDaNhap && keTraTaiQuay == null && lenhGiu.isEmpty()
+                && !viTriKhoRepository.existsByKho_Id(phieu.getKho().getId());
         return dsLo.stream()
                 .map(ct -> {
                     LoHang lo = ct.getLoHang();
+                    List<LoHangKhaiBaoDto.PhanKeDto> keKhiNhap = null;
+                    String nguonKe = null;
+                    Integer choXepKe = null;
+                    Instant xepKeLuc = null;
+                    if (khachTraDaNhap) {
+                        int soNhap = ct.getSoLuongNhap() != null ? ct.getSoLuongNhap().intValue() : 0;
+                        if (keTraTaiQuay != null) {
+                            nguonKe = "KE_DA_CHON";
+                            // Một kệ: cả số của dòng lên kệ đó; mã hàng trả ở hai dòng khác kệ thì chỉ nêu các kệ
+                            keKhiNhap = keTraTaiQuay.stream().map(k -> LoHangKhaiBaoDto.PhanKeDto.builder()
+                                    .viTriKhoId(k.getId()).maViTri(k.getMaViTri())
+                                    .soLuong(keTraTaiQuay.size() == 1 ? soNhap : null).build()).toList();
+                        } else if (!lenhGiu.isEmpty()) {
+                            nguonKe = "GIU_CHO_XEP_KE";
+                            keKhiNhap = List.of();
+                            CanhBao lenh = lenhGiu.get(lo.getId());
+                            boolean conCho = lenh != null && Integer.valueOf(0).equals(lenh.getTrangThai());
+                            choXepKe = conCho && lenh.getSoLuongHienTai() != null
+                                    ? lenh.getSoLuongHienTai().setScale(0, java.math.RoundingMode.HALF_UP).intValue() : 0;
+                            xepKeLuc = lenh != null && !conCho ? lenh.getNgayXuLy() : null;
+                        } else if (khoKhongKe) {
+                            nguonKe = "KHO_KHONG_KE";
+                            keKhiNhap = List.of();
+                        }
+                    }
                     return LoHangKhaiBaoDto.builder()
                             .chiTietPhieuNhapKhoId(ct.getId())
                             .loHangId(lo.getId())
@@ -1238,9 +1314,47 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
                                             .soLuong(k.getSoLuong())
                                             .build())
                                     .toList())
+                            .keKhiNhap(keKhiNhap)
+                            .nguonKeKhiNhap(nguonKe)
+                            .choXepKe(choXepKe)
+                            .xepKeLuc(xepKeLuc)
                             .build();
                 })
                 .toList();
+    }
+
+    /**
+     * Lệnh giữ hàng chờ xếp kệ của phiếu khách trả, theo lô (HoanKeService.lenhKhachTra: mỗi lô một lệnh lúc nhập kho);
+     * rỗng khi phiếu không có lệnh nào.
+     */
+    private Map<Integer, CanhBao> lenhGiuTheoLo(Integer phieuNhapKhoId) {
+        if (canhBaoRepository == null) return Map.of();
+        Map<Integer, CanhBao> kq = new HashMap<>();
+        for (CanhBao cb : canhBaoRepository.lenhCuaPhieuNhap(HoanKeService.nguonPhieuNhap(phieuNhapKhoId))) {
+            if (cb.getLoHang() != null) kq.putIfAbsent(cb.getLoHang().getId(), cb);
+        }
+        return kq;
+    }
+
+    /**
+     * Kệ người nhận chọn cho hàng đạt của một mã hàng khi khách trả tại quầy, nếu phiếu nhập này do phiếu trả tại quầy lập
+     * (theo thứ tự dòng trả, không trùng); null khi phiếu nhập không phải của quầy (hoàn từ phiếu xuất). Rỗng: kho không
+     * quản lý kệ, hàng vào phần chưa có kệ.
+     */
+    private List<ViTriKho> keTraTaiQuay(Integer phieuNhapKhoId, Integer bienTheSanPhamId) {
+        if (phieuTraHangRepository == null || chiTietPhieuTraHangRepository == null) return null;
+        PhieuTraHang phieuTra = phieuTraHangRepository.findFirstByPhieuNhapKhoIdOrderByIdAsc(phieuNhapKhoId).orElse(null);
+        if (phieuTra == null) return null;
+        List<Integer> keIds = chiTietPhieuTraHangRepository.findByPhieuTraHangIdOrderByIdAsc(phieuTra.getId()).stream()
+                .filter(d -> bienTheSanPhamId.equals(d.getBienTheSanPhamId()) && ChiTietPhieuTraHang.DAT.equals(d.getTinhTrang()))
+                .map(ChiTietPhieuTraHang::getViTriKhoId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        if (keIds.isEmpty()) return List.of();
+        Map<Integer, ViTriKho> theoId = new HashMap<>();
+        viTriKhoRepository.findAllById(keIds).forEach(k -> theoId.put(k.getId(), k));
+        return keIds.stream().map(theoId::get).filter(Objects::nonNull).toList();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -1454,6 +1568,7 @@ public class PhieuNhapKhoService extends BaseServiceImpl<PhieuNhapKho, Integer> 
                 .tongTien(phieu.getTongTien())
                 .cheDoXacNhanChatLuong(cheDoXacNhanChatLuong())
                 .tienToMaLo(tienToMaLo())
+                .khoCoKe(phieu.getKho() != null && viTriKhoRepository.existsByKho_Id(phieu.getKho().getId()))
                 .tenNguoiNhap(phieu.getNguoiNhap() != null ? phieu.getNguoiNhap().getHoTen() : null)
                 .tenNguoiDuyet(phieu.getNguoiDuyet() != null ? phieu.getNguoiDuyet().getHoTen() : null);
 

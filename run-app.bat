@@ -1,5 +1,9 @@
 @echo off
 setlocal
+
+REM Cua so frontend goi lai chinh file nay voi tham so "frontend".
+if /i "%~1"=="frontend" goto frontend
+
 title Khoi dong FCentric
 
 REM ====================================================
@@ -30,8 +34,8 @@ if not exist "%~dp0backend\mvnw.cmd" (
 
 REM FRONTEND:
 REM Build giao dien moi vao dist, sau do chay tren cong 5173.
-REM && chi chay lenh tiep theo khi lenh truoc thanh cong.
-start "FCentric - Frontend" /D "%~dp0frontend" cmd /k "call npm run build && call serve -s dist -l 5173"
+REM Phan chay nam o nhan :frontend cuoi file (tu chay lai khi serve bi sap).
+start "FCentric - Frontend" /D "%~dp0frontend" cmd /k ""%~f0" frontend"
 
 REM BACKEND:
 REM Xoa target cu (clean), dong goi JAR, bo qua chay test, roi khoi dong Java.
@@ -45,3 +49,34 @@ start "FCentric - Backend" /D "%~dp0backend" cmd /k "call .\mvnw.cmd -DskipTests
 REM Hai cua so chay doc lap va giu hien thi log.
 REM Giu chung mo trong khi web dang hoat dong.
 endlocal
+exit /b 0
+
+REM ====================================================
+REM FRONTEND: build mot lan, roi chay serve trong vong lap.
+REM serve co the sap khi may quet do tep bat don dap (loi EMFILE
+REM "too many open files"); vong lap cho 5 giay roi chay lai.
+REM Muon dung han: Ctrl + C, hoi "Terminate batch job (Y/N)?" thi go Y.
+REM --no-port-switching: cong 5173 dang ban thi bao loi va thu lai,
+REM khong lang le chay sang cong khac (Cloudflare Tunnel chi tro 5173).
+REM Moi lan sap ghi mot dong vao frontend-tu-chay-lai.log o thu muc goc.
+REM ====================================================
+:frontend
+title FCentric - Frontend
+cd /d "%~dp0frontend"
+call npm run build
+if errorlevel 1 (
+    echo LOI: Build frontend that bai, khong chay serve.
+    exit /b 1
+)
+set LAN_CHAY=0
+:frontend_chay
+set /a LAN_CHAY+=1
+echo [%date% %time%] Chay serve lan %LAN_CHAY%
+call serve -s dist -l 5173 --no-port-switching
+set MA_THOAT=%errorlevel%
+echo [%date% %time%] serve da dung (ma thoat %MA_THOAT%). Chay lai sau 5 giay...
+>>"%~dp0frontend-tu-chay-lai.log" echo [%date% %time%] serve dung lan %LAN_CHAY%, ma thoat %MA_THOAT%
+REM Cho 5 giay bang ping (timeout loi ngay khi cua so khong co ban phim,
+REM lam vong lap chay lai lien tuc khong nghi).
+ping -n 6 127.0.0.1 >nul
+goto frontend_chay

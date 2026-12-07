@@ -39,6 +39,7 @@ import useDemTheoTrangThai from "@/hooks/useDemTheoTrangThai";
 import useTaiLaiKhiQuayLai from "@/hooks/useTaiLaiKhiQuayLai";
 import { cn } from "@/lib/utils";
 import { formatCurrency, formatDate, formatNumber } from "@/utils/formatters";
+import { hienThiThucNhanDon } from "@/components/ban-hang/chi-tiet-don-ban/tinhDonBan";
 import { localeHienThi, t } from "@/i18n";
 
 const TAB_MAS = DON_BAN_HANG_TABS.map((tab) => tab.ma);
@@ -221,7 +222,8 @@ export default function ChannelOrdersPage() {
   const dsKho = useTaiDuLieu(() => getKhoList().catch(() => []), "kho-xuat");
   const loc = { kenh, tuKhoa, khoId, soNgay, yeuCauHuy: locYeuCauHuy };
   const khoaLoc = `${khoaKenh}|${tuKhoa}|${khoId}|${soNgay}|${locYeuCauHuy ? "yeu-cau-huy" : ""}`;
-  // Chỉ tải đơn khi gian hàng đã kết nối (kể cả ủy quyền hết hạn: đơn đã về vẫn xem được); chưa kết nối thì trang chuyển đi
+  // Chỉ tải đơn khi gian hàng đã kết nối (kể cả ủy quyền hết hạn: đơn đã về vẫn xem được); chưa kết nối thì trang chuyển đi.
+  // Gồm 3 nhóm gọi API khi mở/lọc màn Đơn hàng sàn: (1) danh sách đơn trang hiện tại, (2) đếm số lượng từng tab trạng thái, (3) đếm riêng đơn khách yêu cầu hủy (TikTok).
   const ds = useTaiDuLieu(
     () =>
       donBanHangKenhService.filterDonBan({
@@ -332,7 +334,7 @@ export default function ChannelOrdersPage() {
     setTab(tab, { yeuCauHuy: null });
     veTrangDau();
   };
-  // "Xem đơn" ở thanh nhắc: bỏ mọi lọc khác, về tab Tất cả, chỉ còn đúng các đơn thanh nhắc đang đếm
+  // Nút "Xem đơn" từ thanh nhắc yêu cầu hủy (TikTok): xóa bộ lọc khác, bật ?yeuCauHuy=1 để gom đúng các đơn chưa xuất kho cần xử lý
   const xemYeuCauHuy = () => {
     boLocTrongTrang();
     setTab(TAB_MAC_DINH, { yeuCauHuy: "1" });
@@ -562,7 +564,7 @@ export default function ChannelOrdersPage() {
                         {formatDate(don.ngayDatHang)}
                         {don.khoXuat?.tenKho ? ` · ${don.khoXuat.tenKho}` : ""}
                       </span>
-                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-heading">{formatCurrency(don.tongCong)}</span>
+                      <span className="shrink-0 text-[15px] font-semibold tabular-nums text-bo-heading">{hienThiThucNhanDon(don, formatCurrency)}</span>
                     </span>
                     {co.length ? <OrderFlagBadges value={co} /> : null}
                   </Link>
@@ -578,7 +580,7 @@ export default function ChannelOrdersPage() {
                 <th className={`${TH} text-left`}>{t("Khách hàng")}</th>
                 <th className={`${TH} text-left cam-ung:max-lg:hidden`}>{t("Kho xuất")}</th>
                 <th className={`${TH} text-left cam-ung:max-lg:hidden`}>{t("Ngày nhận")}</th>
-                <th className={`${TH} text-right`}>{t("Tổng tiền")}</th>
+                <th className={`${TH} text-right`}>{t("Thực nhận")}</th>
                 <th className={`${TH} text-left`}>{t("Trạng thái")}</th>
               </tr>
             </thead>
@@ -617,7 +619,7 @@ export default function ChannelOrdersPage() {
                     </td>
                     <td className="px-3 py-3 text-bo-muted cam-ung:max-lg:hidden">{don.khoXuat?.tenKho || "—"}</td>
                     <td className="whitespace-nowrap px-3 py-3 tabular-nums text-bo-muted cam-ung:max-lg:hidden">{formatDate(don.ngayDatHang)}</td>
-                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-bo-heading">{formatCurrency(don.tongCong)}</td>
+                    <td className="whitespace-nowrap px-3 py-3 text-right font-semibold tabular-nums text-bo-heading">{hienThiThucNhanDon(don, formatCurrency)}</td>
                     <td className="px-3 py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <StatusBadge quyTrinh="donBan" label={st.label} />

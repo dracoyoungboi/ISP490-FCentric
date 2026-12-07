@@ -86,6 +86,11 @@ public final class DungChungTuAmis {
             "SAN_SHOPIFY", "Kênh bán Shopify (website)");
     static final String MA_KHACH_LE = KhachHang.MA_KHACH_LE;
     static final String TEN_KHACH_LE = "Khách lẻ";
+    /**
+     * Khách gom ghi "Cá nhân": khách lẻ tại quầy và người mua trên website Shopify. Shopify không thu hộ (tiền về qua chuyển
+     * khoản, COD, cổng thanh toán), nên khác ba sàn TMĐT là công ty thu hộ rồi trả lại cho cửa hàng.
+     */
+    static final Set<String> KHACH_NHOM_CA_NHAN = Set.of(MA_KHACH_LE, "SAN_SHOPIFY");
 
     /**
      * Số điện thoại / email giả do đồng bộ sàn (bản cũ) tạo cho khách thiếu thông tin: không gửi sang kế toán.
@@ -124,7 +129,22 @@ public final class DungChungTuAmis {
         }
     }
 
-    public record VanDe(String loai, Integer idNguon, String soChungTu, String noiDung) {
+    /**
+     * Một lỗi / cảnh báo / việc kế toán làm thêm. {@code noiDung}: câu đầy đủ (ghi vào tệp hướng dẫn, đối chiếu).
+     * {@code viec}: mã việc để màn Tạo lô xếp theo việc cần làm (xem VIEC_* trong XuatKeToanService), null = việc chung
+     * "xem lại". {@code chiTiet}: số liệu tách sẵn để màn hiện thành cột (maKho, soLuong, soDon, giaTri…), có thể rỗng.
+     */
+    public record VanDe(String loai, Integer idNguon, String soChungTu, String noiDung, String viec, Map<String, Object> chiTiet) {
+        public VanDe(String loai, Integer idNguon, String soChungTu, String noiDung) {
+            this(loai, idNguon, soChungTu, noiDung, null, Map.of());
+        }
+
+        /** Cùng vấn đề, đổi mã việc (dùng khi ghép phiếu xuất ↔ phiếu nhập lại của đơn hủy). */
+        public VanDe voiViec(String viecMoi, Map<String, Object> themChiTiet) {
+            Map<String, Object> ct = new LinkedHashMap<>(chiTiet);
+            ct.putAll(themChiTiet);
+            return new VanDe(loai, idNguon, soChungTu, noiDung, viecMoi, ct);
+        }
     }
 
     /** Một tệp Excel trong tệp nén: tên (không đuôi), mẫu, các dòng. */
@@ -300,31 +320,68 @@ public final class DungChungTuAmis {
                     BigDecimal thueSuat, boolean dichVu) {
     }
 
-    /** Kết quả tách thuế cả đơn: loi != null thì không dựng được; canhBaoGiamGia: đơn Shopify cũ phải suy giảm giá. */
+    /** Kết quả tách thuế cả đơn: loi != null thì không dựng được; canhBaoGiamGia: phải suy chiết khấu / phí thêm từ tổng cộng. */
     record TinhDon(List<DongTien> dong, BigDecimal truocThue, BigDecimal thue, Set<BigDecimal> thueSuatDung, String loi,
                    String canhBaoGiamGia) {
     }
 
+    /**
+     * Chiết khấu / phí thêm để chứng từ bán ra đúng tổng cộng của đơn (số khách trả). chenh = tổng dòng sau giảm + phí vận
+     * chuyển − tổng cộng. Dương (khách trả ít hơn: voucher sàn, giảm giá chưa lưu từng dòng, mã giảm phí ship): phần tổng
+     * dòng vượt tiền hàng ghi chiết khấu dòng, phần còn lại chiết khấu dòng phí vận chuyển (tối đa bằng phí), dư nữa lại về
+     * dòng hàng. Âm (khách trả nhiều hơn: phí, thuế của sàn): ghi thêm vào dòng phí vận chuyển.
+     */
+    record DieuChinhTong(BigDecimal giamDong, BigDecimal giamPhi, BigDecimal phiThem) {
+    }
+
+    static DieuChinhTong dieuChinhTong(BigDecimal sauGiamDong, BigDecimal tienHang, BigDecimal phi, BigDecimal tongCong) {
+        BigDecimal chenh = sauGiamDong.add(phi).subtract(tongCong);
+        if (chenh.signum() < 0) {
+            return new DieuChinhTong(BigDecimal.ZERO, BigDecimal.ZERO, chenh.negate());
+        }
+        BigDecimal theoTienHang = sauGiamDong.subtract(tienHang).max(BigDecimal.ZERO).min(chenh);
+        BigDecimal conLai = chenh.subtract(theoTienHang);
+        BigDecimal giamPhi = conLai.min(phi);
+        return new DieuChinhTong(theoTienHang.add(conLai.subtract(giamPhi)), giamPhi, BigDecimal.ZERO);
+    }
+
     /** Tách thuế từng dòng của đơn theo thuế suất tại ngày (ngày giao hàng của đơn). */
     TinhDon tinhDon(NguonKeToan.DonBan don, List<NguonKeToan.DongBan> dong, LocalDate ngay) {
-        // Giảm giá từng dòng (gồm thuế): đơn Shopify mới có sẵn; đơn Shopify cũ suy ra từ tổng dòng − tiền hàng
+        // Giảm giá từng dòng (gồm thuế) đã lưu; phần thiếu để chứng từ ra đúng tổng cộng chia thêm theo tiền còn lại của dòng
         List<BigDecimal> giamGia = new ArrayList<>();
+        List<BigDecimal> conLaiDong = new ArrayList<>();
         BigDecimal tongDong = BigDecimal.ZERO;
         BigDecimal tongGiamLuu = BigDecimal.ZERO;
         for (NguonKeToan.DongBan d : dong) {
             tongDong = tongDong.add(TachThue.dong(d.thanhTien()));
             tongGiamLuu = tongGiamLuu.add(TachThue.dong(d.tienGiamGia()));
             giamGia.add(TachThue.dong(d.tienGiamGia()));
+            conLaiDong.add(TachThue.dong(d.thanhTien()).subtract(TachThue.dong(d.tienGiamGia())));
         }
         BigDecimal tienHang = TachThue.dong(don.tienHang());
+        BigDecimal phiGoc = TachThue.dong(don.phiVanChuyen());
+        BigDecimal tongCong = TachThue.dong(don.tongCong());
+        DieuChinhTong dc = dieuChinhTong(tongDong.subtract(tongGiamLuu), tienHang, phiGoc, tongCong);
+        if (dc.giamDong().signum() > 0) {
+            List<BigDecimal> them = TachThue.chiaTheoTyLe(dc.giamDong(), conLaiDong);
+            for (int i = 0; i < giamGia.size(); i++) giamGia.set(i, giamGia.get(i).add(them.get(i)));
+        }
         String canhBaoGiam = null;
-        if (tongGiamLuu.signum() == 0 && tongDong.compareTo(tienHang) > 0) {
-            // Chỉ đơn Shopify đi tới đây (kiemTraDonBan chặn đơn khác lệch tổng)
-            giamGia = TachThue.chiaTheoTyLe(tongDong.subtract(tienHang),
-                    dong.stream().map(NguonKeToan.DongBan::thanhTien).toList());
+        boolean shopifyCu = don.laShopify() && tongGiamLuu.signum() == 0 && tongDong.compareTo(tienHang) > 0
+                && dc.giamDong().compareTo(tongDong.subtract(tienHang)) == 0;
+        boolean giamPhiShopify = don.laShopify() && dc.giamPhi().signum() > 0;
+        if (shopifyCu) {
             canhBaoGiam = "Đơn Shopify không có giảm giá từng dòng (kéo về trước khi lưu, hoặc đơn bị sửa / hoàn tiền trên"
-                    + " Shopify): " + tien(tongDong.subtract(tienHang)) + " đ chênh giữa tổng dòng và tiền hàng ghi"
+                    + " Shopify): " + tien(dc.giamDong()) + " đ chênh giữa tổng dòng và tiền hàng ghi"
                     + " thành chiết khấu, chia theo tỷ lệ tiền dòng. Đơn có hoàn tiền thì kiểm lại trên Shopify.";
+        } else if (dc.giamDong().signum() > 0 || dc.phiThem().signum() > 0 || (dc.giamPhi().signum() > 0 && !giamPhiShopify)) {
+            canhBaoGiam = "Tổng cộng " + tien(tongCong) + " đ khác tổng dòng " + tien(tongDong.subtract(tongGiamLuu))
+                    + " đ (tiền hàng ghi trên đơn " + tien(tienHang) + " đ) cộng phí vận chuyển " + tien(phiGoc)
+                    + " đ: chứng từ lấy tổng cộng (số khách trả) làm chuẩn"
+                    + (dc.giamDong().signum() > 0 ? ", " + tien(dc.giamDong()) + " đ chiết khấu chia theo dòng hàng" : "")
+                    + (dc.giamPhi().signum() > 0 ? ", " + tien(dc.giamPhi()) + " đ chiết khấu trên phí vận chuyển" : "")
+                    + (dc.phiThem().signum() > 0 ? ", " + tien(dc.phiThem()) + " đ thu thêm ghi vào dòng phí vận chuyển" : "")
+                    + ". Đối chiếu với đơn trên kênh bán.";
         }
 
         List<DongTien> kqDong = new ArrayList<>();
@@ -345,17 +402,16 @@ public final class DungChungTuAmis {
             truocThue = truocThue.add(t.sauChietKhau());
             thue = thue.add(t.tienThue());
         }
-        BigDecimal phi = TachThue.dong(don.phiVanChuyen());
+        BigDecimal phi = phiGoc.add(dc.phiThem());
         if (phi.signum() > 0) {
             BigDecimal ts = thueSuat.mucChung(ngay);
             if (ts == null) {
                 return new TinhDon(List.of(), BigDecimal.ZERO, BigDecimal.ZERO, thueSuatDung, "Chưa có thuế suất chung áp dụng ngày "
                         + ngay.format(GhiTepAmis.NGAY) + " cho phí vận chuyển.", null);
             }
-            // Mã giảm phí ship Shopify: chiết khấu trên dòng phí (kiemTraDonBan đã giới hạn 0 < giảm ≤ phí)
-            BigDecimal giamPhi = giamPhiVanChuyen(don).max(BigDecimal.ZERO);
+            // Mã giảm phí ship Shopify, voucher sàn phần vượt tiền hàng: chiết khấu trên dòng phí (tối đa bằng phí)
             thueSuatDung.add(ts.stripTrailingZeros());
-            TachThue.Dong t = TachThue.tach(BigDecimal.ONE, phi, giamPhi, ts);
+            TachThue.Dong t = TachThue.tach(BigDecimal.ONE, phi, dc.giamPhi(), ts);
             kqDong.add(new DongTien(cauHinh.getMaDichVuVanChuyen(), cauHinh.getTenDichVuVanChuyen(), null, BigDecimal.ONE, t,
                     ts, true));
             truocThue = truocThue.add(t.sauChietKhau());
@@ -426,7 +482,20 @@ public final class DungChungTuAmis {
                 canhBao(ChungTuXuatKeToan.LOAI_BAN_HANG, don.id(), don.soDon(), "Khách trả kết hợp tại quầy: xuất dạng \""
                         + CHUA_THU_TIEN + "\" (" + cauHinh.getTkPhaiThu() + "). Lập phiếu thu trên AMIS: tiền mặt "
                         + tien(TachThue.dong(don.tienMatDaThu())) + " đ vào " + cauHinh.getTkTienMat() + ", QR payOS "
-                        + tien(TachThue.dong(don.nganHangDaThu())) + " đ vào " + cauHinh.getTkNganHang() + ".");
+                        + tien(TachThue.dong(don.nganHangDaThu())) + " đ vào " + cauHinh.getTkNganHang() + ".",
+                        ViecKeToan.LAP_PHIEU_THU, chiTiet(
+                                "tienMat", TachThue.dong(don.tienMatDaThu()), "tkTienMat", cauHinh.getTkTienMat(),
+                                "chuyenKhoan", TachThue.dong(don.nganHangDaThu()), "tkNganHang", cauHinh.getTkNganHang(),
+                                "tkPhaiThu", cauHinh.getTkPhaiThu()));
+            } else if (don.daThanhToan() && don.phuongThucPos() == null && maNhomKenh(don.maKenh()) == null) {
+                // Đơn bán thường không lưu cách thu (tiền mặt hay chuyển khoản): vẫn xuất phải thu, nhắc lập phiếu thu
+                // để công nợ khách không treo trên AMIS trong khi F Centric đã ghi thu đủ
+                canhBao(ChungTuXuatKeToan.LOAI_BAN_HANG, don.id(), don.soDon(), "Đơn đã ghi đã thanh toán trên F Centric"
+                        + " nhưng không lưu cách thu: xuất dạng \"" + CHUA_THU_TIEN + "\" (" + cauHinh.getTkPhaiThu()
+                        + "). Lập phiếu thu " + tien(TachThue.dong(don.tongCong())) + " đ trên AMIS (tiền mặt vào "
+                        + cauHinh.getTkTienMat() + ", chuyển khoản vào " + cauHinh.getTkNganHang() + ") để tất toán công nợ.",
+                        ViecKeToan.THU_TIEN_DON_THUONG, chiTiet("soTien", TachThue.dong(don.tongCong()),
+                                "soDon", don.soDon(), "idDon", don.id()));
             }
             kq.them("30_BanHang", HoSoAmis.BAN_HANG, rows, ngay);
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_BAN_HANG, don.id(), don.soDon(), ngay,
@@ -454,37 +523,15 @@ public final class DungChungTuAmis {
                 return "Dòng " + d.maSku() + " có số lượng hoặc tiền không hợp lệ.";
             }
         }
-        BigDecimal tongDong = dong.stream().map(d -> TachThue.dong(d.thanhTien())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal tongGiam = dong.stream().map(d -> TachThue.dong(d.tienGiamGia())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal tienHang = TachThue.dong(don.tienHang());
-        BigDecimal phi = TachThue.dong(don.phiVanChuyen());
-        if (phi.signum() < 0) {
+        if (TachThue.dong(don.phiVanChuyen()).signum() < 0) {
             return "Phí vận chuyển âm.";
         }
-        BigDecimal giamPhi = giamPhiVanChuyen(don);
-        boolean giamPhiShopify = don.laShopify() && giamPhi.signum() > 0 && giamPhi.compareTo(phi) <= 0;
-        if (giamPhi.signum() != 0 && !giamPhiShopify) {
-            return "Tổng cộng " + tien(don.tongCong()) + " đ khác tiền hàng " + tien(tienHang) + " đ cộng phí vận chuyển "
-                    + tien(phi) + " đ (đơn sàn có thuế hoặc phí khác, hoặc đơn cũ bị sửa phí). Xem tay.";
+        if (TachThue.dong(don.tongCong()).signum() < 0) {
+            return "Tổng cộng của đơn âm.";
         }
-        BigDecimal sauGiam = tongDong.subtract(tongGiam);
-        if (sauGiam.compareTo(tienHang) == 0) {
-            return null;
-        }
-        if (don.laShopify() && tongGiam.signum() == 0 && tongDong.compareTo(tienHang) > 0) {
-            return null;  // đơn Shopify cũ: suy giảm giá ở tinhDon
-        }
-        return "Tổng các dòng " + tien(sauGiam) + " đ khác tiền hàng " + tien(tienHang)
-                + " đ (đơn sàn có dòng bị bỏ qua khi kéo về, có voucher / giảm giá của sàn, hoặc đơn bị sửa). Xem tay.";
-    }
-
-    /**
-     * Tiền hàng + phí vận chuyển − tổng cộng. Khác 0 ở đơn Shopify dùng mã giảm phí ship: phí lưu là phí trước giảm
-     * (total_shipping_price_set), tổng cộng là số khách trả sau giảm (total_price). kiemTraDonBan chỉ cho đơn Shopify có
-     * phần giảm trong khoảng (0, phí]; tinhDon ghi phần này thành chiết khấu của dòng phí vận chuyển.
-     */
-    static BigDecimal giamPhiVanChuyen(NguonKeToan.DonBan don) {
-        return TachThue.dong(don.tienHang()).add(TachThue.dong(don.phiVanChuyen())).subtract(TachThue.dong(don.tongCong()));
+        // Tổng dòng, tiền hàng, phí, tổng cộng lệch nhau (voucher / phí của sàn, đơn bị sửa): không chặn, tinhDon lấy tổng
+        // cộng làm chuẩn để chứng từ bán đi cùng phiếu xuất kho đã trừ tồn
+        return null;
     }
 
     private Map<String, Object> dauChungTuBan(NguonKeToan.DonBan don, LocalDate ngay, KhachCt kh) {
@@ -672,7 +719,8 @@ public final class DungChungTuAmis {
             }
             if (!p.donDaGiao() && !donTrongLo.contains(p.donId())) {
                 canhBao(ChungTuXuatKeToan.LOAI_TRA_LAI_QUAY, p.id(), p.soPhieu(), "Đơn gốc " + p.soDon()
-                        + " bán trước ngày mốc nên không có chứng từ bán trên AMIS; phiếu trả vẫn ghi giảm doanh thu kỳ này.");
+                        + " bán trước ngày mốc nên không có chứng từ bán trên AMIS; phiếu trả vẫn ghi giảm doanh thu kỳ này.",
+                        ViecKeToan.DE_BIET, chiTiet("soDon", p.soDon()));
             }
             if (tong.compareTo(TachThue.dong(p.tongTienHoan())) != 0) {
                 canhBao(ChungTuXuatKeToan.LOAI_TRA_LAI_QUAY, p.id(), p.soPhieu(), "Tổng tiền các dòng " + tien(tong)
@@ -681,18 +729,21 @@ public final class DungChungTuAmis {
             if (chuyenKhoan) {
                 canhBao(ChungTuXuatKeToan.LOAI_TRA_LAI_QUAY, p.id(), p.soPhieu(), "Hoàn tiền chuyển khoản " + tien(tong)
                         + " đ: chứng từ trả lại ghi giảm trừ công nợ (" + cauHinh.getTkPhaiThu() + "). Lập chứng từ chi tiền gửi"
-                        + " (" + cauHinh.getTkNganHang() + ") trả khách trên AMIS cùng số tiền.");
+                        + " (" + cauHinh.getTkNganHang() + ") trả khách trên AMIS cùng số tiền.",
+                        ViecKeToan.LAP_PHIEU_CHI, chiTiet("soTien", tong, "tkNganHang", cauHinh.getTkNganHang(),
+                                "soDon", p.soDon()));
             }
             if (!rowsHong.isEmpty()) {
                 canhBao(ChungTuXuatKeToan.LOAI_TRA_LAI_QUAY, p.id(), p.soPhieu(), "Hàng lỗi (" + rowsHong.size()
                         + " dòng) ghi thành chứng từ " + p.soPhieu() + "-L không kèm phiếu nhập kho: hàng lỗi không vào tồn,"
-                        + " giá vốn đã ghi lúc bán giữ nguyên. Xử lý hàng lỗi (trả nhà cung cấp, hủy) theo quy định của công ty.");
+                        + " giá vốn đã ghi lúc bán giữ nguyên. Xử lý hàng lỗi (trả nhà cung cấp, hủy) theo quy định của công ty.",
+                        ViecKeToan.HANG_LOI, chiTiet("soDong", rowsHong.size(), "chungTuAmis", p.soPhieu() + "-L"));
             }
             if (!rowsDat.isEmpty()) {
-                kq.them("31_HangTraLai", HoSoAmis.TRA_LAI, rowsDat, ngay);
+                kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rowsDat, ngay);
             }
             if (!rowsHong.isEmpty()) {
-                kq.them("31_HangTraLai", HoSoAmis.TRA_LAI, rowsHong, ngay);
+                kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rowsHong, ngay);
             }
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_TRA_LAI_QUAY, p.id(), p.soPhieu(), ngay, tong, truocThue, thue,
                     rowsDat.size() + rowsHong.size(), kh.ma()));
@@ -747,9 +798,10 @@ public final class DungChungTuAmis {
                 rows.add(r);
             }
             canhBao(ChungTuXuatKeToan.LOAI_TRA_LAI_DON, don.id(), so, "Đơn " + don.soDon() + " bị hoàn trả: chứng từ trả lại"
-                    + " giảm trừ công nợ, không kèm phiếu nhập kho. Hàng về kho (phiếu nhập hoàn trả PN-RET) thì lập phiếu nhập"
-                    + " kho loại \"Nhập kho hàng bán trả lại\" trên AMIS; tiền đã thu của khách thì lập phiếu chi khi hoàn tiền.");
-            kq.them("31_HangTraLai", HoSoAmis.TRA_LAI, rows, ngay);
+                    + " giảm trừ công nợ, không kèm phiếu nhập kho: hàng về kho theo phiếu nhập hoàn trả PN-RET đã thành phiếu nhập"
+                    + " kho khác trong lô có phiếu đó. Tiền đã thu của khách thì lập phiếu chi khi hoàn tiền.",
+                    ViecKeToan.TRA_LAI_DON, chiTiet("soDon", don.soDon(), "soTien", TachThue.dong(don.tongCong())));
+            kq.them("23_HangTraLai", HoSoAmis.TRA_LAI, rows, ngay);
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_TRA_LAI_DON, don.id(), so, ngay, TachThue.dong(don.tongCong()),
                     td.truocThue(), td.thue(), rows.size(), kh.ma()));
         }
@@ -764,6 +816,7 @@ public final class DungChungTuAmis {
             case "phieu_dieu_chinh_kho" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_DCK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_DCK;
             case "phieu_xuat_kho" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_PXK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_PXK;
             case "phieu_nhap_kho" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_PNK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_PNK;
+            case "kiem_ke" -> tang ? ChungTuXuatKeToan.LOAI_NHAP_KHAC_KK : ChungTuXuatKeToan.LOAI_XUAT_KHAC_KK;
             default -> throw new IllegalArgumentException(loaiThamChieu);
         };
     }
@@ -861,6 +914,10 @@ public final class DungChungTuAmis {
             case "ghi_giam_chuyen_kho" -> "Ghi giảm hao hụt chuyển kho" + so;
             case "xuat_khac" -> (tang ? "Nhập lại hàng của phiếu xuất khác" : "Xuất kho khác theo phiếu") + so;
             case "nhap_khac" -> (tang ? "Nhập kho khác theo phiếu" : "Ghi giảm hàng của phiếu nhập khác") + so;
+            case "nhap_hang_hoan" -> (tang ? "Nhập lại hàng hoàn của đơn bán theo phiếu" : "Ghi giảm hàng hoàn theo phiếu") + so;
+            case "nhap_lai_ban_truoc_moc" -> "Nhập lại hàng của phiếu xuất bán trước ngày mốc" + so;
+            case "xuat_ban_khong_doanh_thu" -> (tang ? "Nhập lại hàng của phiếu xuất bán đơn hủy / hoàn trả"
+                    : "Xuất hàng theo phiếu xuất bán của đơn hủy / hoàn trả (không ghi doanh thu)") + so;
             default -> "Biến động kho" + so;
         };
         String kq = cau + ghiChu;
@@ -979,7 +1036,9 @@ public final class DungChungTuAmis {
                 canhBao(ChungTuXuatKeToan.LOAI_MUA_HANG, p.id(), p.soPhieu(), "Chưa nhập hóa đơn nhà cung cấp: xuất dạng \""
                         + KHONG_KEM_HOA_DON + "\", AMIS ghi giá trị hàng " + tien(truocThue) + " đ (tách thuế "
                         + phanTram(tsTach) + "%), thuế " + tien(thueCho) + " đ chờ hóa đơn. Khi nhận hóa đơn, kế toán vào Mua hàng"
-                        + " › Nhận hóa đơn trên AMIS và chọn phiếu này; đã có hóa đơn thì nên nhập ở phiếu nhập trước khi xuất.");
+                        + " › Nhận hóa đơn trên AMIS và chọn phiếu này; đã có hóa đơn thì nên nhập ở phiếu nhập trước khi xuất.",
+                        ViecKeToan.NHAN_HOA_DON, chiTiet("giaTri", truocThue, "thue", thueCho, "thueSuat", tsTach,
+                                "nhaCungCap", p.maNhaCungCap()));
             }
             kq.them("10_MuaHang", HoSoAmis.MUA_HANG, rows, ngay);
             kq.chungTu.add(new ChungTu(ChungTuXuatKeToan.LOAI_MUA_HANG, p.id(), p.soPhieu(), ngay, tong,
@@ -1115,12 +1174,13 @@ public final class DungChungTuAmis {
                 ngayMoc, tong, tong, BigDecimal.ZERO, gop.size()));
         if (gop.isEmpty()) {
             canhBao(ChungTuXuatKeToan.LOAI_TON_DAU_KY, 0, "Tồn đầu kỳ", "Không có hàng tồn ở đầu ngày mốc "
-                    + ngayMoc.format(GhiTepAmis.NGAY) + " nên không có tệp số dư ban đầu.");
+                    + ngayMoc.format(GhiTepAmis.NGAY) + " nên không có tệp số dư ban đầu.", ViecKeToan.DE_BIET, Map.of());
             return;
         }
         kq.them("05_TonDauKy", HoSoAmis.TON_DAU_KY, new ArrayList<>(gop.values()), null);
         canhBao(ChungTuXuatKeToan.LOAI_TON_DAU_KY, 0, "Tồn đầu kỳ", "Giá trị tồn tính từ giá vốn lô (đơn giá đơn mua đã gồm thuế) trừ thuế theo mức chung "
-                + phanTram(ts) + "%. Kế toán kiểm lại trước khi nhập số dư.");
+                + phanTram(ts) + "%. Kế toán kiểm lại trước khi nhập số dư.",
+                ViecKeToan.KIEM_TON_DAU_KY, chiTiet("thueSuat", ts, "giaTri", tong, "soMatHang", gop.size()));
     }
 
     // ── Danh mục ───────────────────────────────────────────────────────────
@@ -1164,7 +1224,7 @@ public final class DungChungTuAmis {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("Mã khách hàng", ma);
             r.put("Tên khách hàng", MA_KHACH_LE.equals(ma) ? TEN_KHACH_LE : TEN_KHACH_NHOM.get(ma));
-            r.put("Là tổ chức/cá nhân", MA_KHACH_LE.equals(ma) ? CA_NHAN : TO_CHUC);
+            r.put("Là tổ chức/cá nhân", KHACH_NHOM_CA_NHAN.contains(ma) ? CA_NHAN : TO_CHUC);
             dongKh.add(r);
         }
         if (!dongKh.isEmpty()) {
@@ -1244,5 +1304,19 @@ public final class DungChungTuAmis {
 
     private void canhBao(String loai, Integer id, String so, String noiDung) {
         kq.canhBao.add(new VanDe(loai, id, so, noiDung));
+    }
+
+    /** Cảnh báo kèm mã việc và số liệu tách sẵn cho màn Tạo lô (xem VanDe). */
+    private void canhBao(String loai, Integer id, String so, String noiDung, String viec, Map<String, Object> chiTiet) {
+        kq.canhBao.add(new VanDe(loai, id, so, noiDung, viec, chiTiet));
+    }
+
+    /** Map giữ thứ tự, bỏ cặp có giá trị null (Map.of không nhận null). */
+    static Map<String, Object> chiTiet(Object... cap) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        for (int i = 0; i + 1 < cap.length; i += 2) {
+            if (cap[i + 1] != null) m.put((String) cap[i], cap[i + 1]);
+        }
+        return m;
     }
 }

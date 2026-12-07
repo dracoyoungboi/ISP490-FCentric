@@ -47,6 +47,9 @@ public class HangChuaCoKeService {
             NGUON_NHA_CUNG_CAP = "NHA_CUNG_CAP",
             NGUON_KHAC = "KHAC";
 
+    /** Lý do của lệnh hoàn kệ (KiemKeDto.HoanKe.lyDo). */
+    static final String LY_DO_HUY_DON = "DON_HUY", LY_DO_HUY_CHUYEN_KHO = "CHUYEN_KHO_HUY", LY_DO_KHACH_TRA = "KHACH_TRA";
+
     /** Cùng chứng từ: theo mã lô, rồi id lô. */
     private static final Comparator<SoTonKeService.HangChuaCoKe> THEO_MA_LO = Comparator.comparing(
             (SoTonKeService.HangChuaCoKe h) -> h.maLo() == null ? "" : h.maLo()).thenComparing(SoTonKeService.HangChuaCoKe::loHangId);
@@ -62,8 +65,10 @@ public class HangChuaCoKeService {
     // ───────────────────────────── Đọc ─────────────────────────────
 
     /**
-     * Lô còn hàng chưa có kệ ở kho theo thứ tự hiển thị (chứng từ mới nhất trước, không rõ chứng từ ở cuối). Gợi ý tính
-     * lần lượt theo đúng thứ tự đó để các lô liền nhau không cùng được gợi ý vào một kệ không đủ chỗ cho tất cả.
+     * Lô còn hàng chưa có kệ ở kho theo thứ tự hiển thị (lô có hàng chờ hoàn kệ trước, rồi chứng từ mới nhất trước, không
+     * rõ chứng từ ở cuối). Gợi ý tính lần lượt theo đúng thứ tự đó để các lô liền nhau không cùng được gợi ý vào một kệ
+     * không đủ chỗ cho tất cả. Hàng chờ hoàn kệ nằm trong {@code chuaCoKe} (và trong số xếp được): xếp lô thì lệnh hoàn kệ
+     * của lô đóng trước ({@link SoTonKeService#xepKe}).
      */
     @Transactional(readOnly = true)
     public List<KiemKeDto.HangChuaCoKe> danhSach(Integer khoId) {
@@ -74,8 +79,12 @@ public class HangChuaCoKeService {
         List<Integer> loIds = ds.stream().map(SoTonKeService.HangChuaCoKe::loHangId).toList();
         Map<Integer, List<DongNhapLo>> nhapTheoLo = nhapTheoLo(khoId, loIds);
         Map<Integer, KiemKeDto.NguonNhap> nguon = ganNhat(nhapTheoLo);
+        Map<Integer, List<KiemKeDto.HoanKe>> hoanKe = hoanKeTheoLo(khoId);
+        Map<Integer, Integer> keVuaLay = keVuaLay(khoId, hoanKe.keySet());
         List<SoTonKeService.HangChuaCoKe> theoThuTu = new ArrayList<>(ds);
-        theoThuTu.sort(Comparator.comparing((SoTonKeService.HangChuaCoKe h) -> ngayNguon(nguon.get(h.loHangId())), Comparator.reverseOrder())
+        // Lô có hàng chờ hoàn kệ lên đầu (hàng đang nằm ở khu đóng gói, bị giữ không bán tới khi cất), lệnh mới trước
+        theoThuTu.sort(Comparator.comparing((SoTonKeService.HangChuaCoKe h) -> lucHoanKe(hoanKe.get(h.loHangId())), Comparator.reverseOrder())
+                .thenComparing(h -> ngayNguon(nguon.get(h.loHangId())), Comparator.reverseOrder())
                 .thenComparing(h -> phieuNhapId(nguon.get(h.loHangId())), Comparator.reverseOrder())
                 .thenComparing(THEO_MA_LO));
 
@@ -93,12 +102,139 @@ public class HangChuaCoKeService {
             int giuNhat = coTheDangGiu.contains(h.loHangId())
                     ? Math.min(h.chuaCoKe(), phanBoKe.giuChuaCoKe(khoId, h.loHangId(), null)) : 0;
             boolean dangKiemKe = loDangKiemKe.contains(h.loHangId());
-            ChonKeGoiY.KetQua goiY = chonKe.chon(h.loHangId(), h.bienTheId(), sanPhamId, h.keChinhId(),
-                    h.chuaCoKe() - giuNhat, dangKiemKe);
+            List<KiemKeDto.HoanKe> lenh = hoanKe.getOrDefault(h.loHangId(), List.of());
+            // Kệ vừa lấy hàng ra chỉ có nghĩa với hàng đã nhặt của chứng từ bị hủy; hàng khách trả gợi ý kệ của lô
+            boolean coLenhHuy = lenh.stream().anyMatch(l -> !LY_DO_KHACH_TRA.equals(l.lyDo()));
+            ChonKeGoiY.KetQua goiY = chonKe.chon(h.loHangId(), h.bienTheId(), sanPhamId,
+                    coLenhHuy ? keVuaLay.get(h.loHangId()) : null, h.keChinhId(), h.chuaCoKe() - giuNhat, dangKiemKe);
+            int cho = Math.min(h.chuaCoKe(), lenh.stream().mapToInt(KiemKeDto.HoanKe::soLuong).sum());
+            List<DongNhapLo> nhapCuaLo = nhapTheoLo.get(h.loHangId());
+            List<KiemKeDto.PhanChungTu> phan = new ArrayList<>(chiaPhan(h, nhapCuaLo, cho));
+            phan.addAll(phanKhachTra(lenh, nhapCuaLo, cho));
             kq.add(new KiemKeDto.HangChuaCoKe(h.loHangId(), h.maLo(), KiemKeDocService.sanPham(bt), h.tonLo(), h.trenKe(),
                     h.chuaCoKe(), giuNhat, dangKiemKe, goiYDto(goiY.goiY()),
                     goiY.lienQuan().stream().map(HangChuaCoKeService::lienQuanDto).toList(), nguon.get(h.loHangId()),
-                    chiaPhan(h, nhapTheoLo.get(h.loHangId()))));
+                    phan, cho, lenh));
+        }
+        return kq;
+    }
+
+    /**
+     * Phần chờ hoàn kệ của lô tính cho phiếu nhập khách trả của từng lệnh giữ: {@code cho} (số chờ hoàn kệ của lô còn trong
+     * hàng chưa có kệ) chia cho MỌI lệnh của lô theo thứ tự mới trước (danh sách đã mới trước), chỉ ghi phần của lệnh khách
+     * trả — lọc màn theo phiếu nhập và dòng nhắc "Xếp kệ" trên phiếu đếm cả hàng đang giữ của phiếu. Mới trước là phần bù
+     * đúng của phần lệch chia cũ trước (HoanKeService.chiaLech): một lệnh không vừa nằm trong bảng vừa nằm trong khối lệch.
+     */
+    static List<KiemKeDto.PhanChungTu> phanKhachTra(List<KiemKeDto.HoanKe> lenh, List<DongNhapLo> nhapCuaLo, int cho) {
+        if (lenh == null || lenh.isEmpty() || cho <= 0) return List.of();
+        List<KiemKeDto.PhanChungTu> kq = new ArrayList<>();
+        int con = cho;
+        for (KiemKeDto.HoanKe l : lenh) {
+            if (con <= 0) break;
+            int lay = Math.min(con, Math.max(0, l.soLuong()));
+            con -= lay;
+            if (!LY_DO_KHACH_TRA.equals(l.lyDo()) || l.chungTuId() == null) continue;
+            if (lay <= 0) continue;
+            KiemKeDto.NguonNhap nguon = nhapCuaLo == null ? null : nhapCuaLo.stream().map(DongNhapLo::nguon)
+                    .filter(n -> l.chungTuId().equals(n.phieuNhapId())).findFirst().orElse(null);
+            kq.add(new KiemKeDto.PhanChungTu(l.chungTuId(), l.soChungTu(), null, lay, nguon));
+        }
+        return kq;
+    }
+
+    /**
+     * Lệnh hoàn kệ có lô còn chờ ở kho, theo lô (mới trước), kèm chứng từ: phiếu nhập khách trả của lệnh giữ hàng khách
+     * trả (nguong_canh_bao âm), phiếu chuyển kho của phiếu nhặt, hoặc đơn bán đã hủy trong phiếu nhặt có mã này mà lúc cập
+     * nhật gần lúc tạo lệnh nhất (lệnh không lưu id đơn; hủy đơn từ sàn ghi ngày cập nhật của đơn cùng lúc tạo lệnh). Lệnh
+     * không có lô không ở đây (không nằm trong hàng chưa có kệ).
+     */
+    private Map<Integer, List<KiemKeDto.HoanKe>> hoanKeTheoLo(Integer khoId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT cb.id, cb.lo_hang_id, cb.so_luong_hien_tai, cb.ngay_canh_bao, ds.id, ds.ma_pick_list,
+                       pck.id, pck.so_phieu_chuyen,
+                       (SELECT d.id FROM don_ban_hang d JOIN chi_tiet_don_ban_hang c ON c.don_ban_hang_id = d.id
+                         WHERE d.danh_sach_nhat_hang_id = ds.id AND d.trang_thai = 4
+                           AND c.bien_the_san_pham_id = cb.bien_the_san_pham_id
+                         ORDER BY ABS(TIMESTAMPDIFF(SECOND, COALESCE(d.ngay_cap_nhat, d.ngay_tao), cb.ngay_canh_bao)), d.id DESC
+                         LIMIT 1) AS don_id,
+                       cb.nguong_canh_bao < 0 AS khach_tra, pn.id, pn.so_phieu_nhap
+                  FROM canh_bao cb
+                  LEFT JOIN danh_sach_nhat_hang ds ON ds.id = cb.nguong_canh_bao
+                  LEFT JOIN phieu_xuat_kho px ON px.id = ds.phieu_xuat_kho_id
+                  LEFT JOIN phieu_chuyen_kho pck ON pck.id = px.phieu_chuyen_kho_id
+                  LEFT JOIN phieu_nhap_kho pn ON cb.nguong_canh_bao < 0 AND pn.id = -cb.nguong_canh_bao
+                 WHERE cb.kho_id = :kho AND cb.loai_canh_bao = 'HOAN_KE_CHO_CAT' AND cb.trang_thai = 0
+                   AND cb.lo_hang_id IS NOT NULL
+                 ORDER BY cb.id DESC
+                """).setParameter("kho", khoId).getResultList();
+        if (rows.isEmpty()) return Map.of();
+        Set<Integer> donIds = rows.stream().filter(r -> r[8] != null).map(r -> so(r[8])).collect(Collectors.toSet());
+        Map<Integer, String> soDon = new HashMap<>();
+        if (!donIds.isEmpty()) {
+            @SuppressWarnings("unchecked")
+            List<Object[]> don = em.createNativeQuery("SELECT id, so_don_hang FROM don_ban_hang WHERE id IN (:ids)")
+                    .setParameter("ids", donIds).getResultList();
+            don.forEach(d -> soDon.put(so(d[0]), (String) d[1]));
+        }
+        Map<Integer, List<KiemKeDto.HoanKe>> kq = new LinkedHashMap<>();
+        for (Object[] r : rows) {
+            int sl = r[2] == null ? 0 : SoTonKeService.soNguyen(new BigDecimal(r[2].toString()));
+            if (sl <= 0) continue;
+            if (laDung(r[9])) {
+                kq.computeIfAbsent(so(r[1]), k -> new ArrayList<>()).add(new KiemKeDto.HoanKe(so(r[0]), sl, LY_DO_KHACH_TRA,
+                        (String) r[11], r[10] == null ? null : so(r[10]), null, null, thoiDiem(r[3])));
+                continue;
+            }
+            boolean chuyenKho = r[6] != null;
+            Integer donId = r[8] == null ? null : so(r[8]);
+            kq.computeIfAbsent(so(r[1]), k -> new ArrayList<>()).add(new KiemKeDto.HoanKe(so(r[0]), sl,
+                    chuyenKho ? LY_DO_HUY_CHUYEN_KHO : LY_DO_HUY_DON,
+                    chuyenKho ? (String) r[7] : donId == null ? null : soDon.get(donId),
+                    chuyenKho ? so(r[6]) : donId,
+                    r[4] == null ? null : so(r[4]), (String) r[5], thoiDiem(r[3])));
+        }
+        return kq;
+    }
+
+    /**
+     * Kệ hàng chờ hoàn kệ vừa được lấy ra, theo lô: dòng sổ kệ của lô ở kho được sửa gần nhất (lúc hủy, sổ kệ bớt đúng dòng
+     * nơi đã nhặt — SoTonKeService.goKhoiKe; dòng còn 0 vẫn giữ). Chỉ là gợi ý cất về chỗ cũ, người cất đổi kệ khác được.
+     */
+    private Map<Integer, Integer> keVuaLay(Integer khoId, Collection<Integer> loIds) {
+        if (loIds == null || loIds.isEmpty()) return Map.of();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT t.lo_hang_id, t.vi_tri_kho_id
+                  FROM ton_kho_vi_tri t JOIN vi_tri_kho v ON v.id = t.vi_tri_kho_id
+                 WHERE v.kho_id = :kho AND t.lo_hang_id IN (:lo)
+                 ORDER BY t.lo_hang_id, t.ngay_cap_nhat DESC, t.id DESC
+                """).setParameter("kho", khoId).setParameter("lo", loIds).getResultList();
+        Map<Integer, Integer> kq = new HashMap<>();
+        for (Object[] r : rows) kq.putIfAbsent(so(r[0]), so(r[1]));
+        return kq;
+    }
+
+    /** Lúc lệnh hoàn kệ mới nhất của lô (lô không có lệnh xếp sau cùng ở nhóm này). */
+    private static Instant lucHoanKe(List<KiemKeDto.HoanKe> lenh) {
+        if (lenh == null || lenh.isEmpty()) return Instant.EPOCH;
+        return lenh.stream().map(KiemKeDto.HoanKe::luc).filter(Objects::nonNull).max(Comparator.naturalOrder()).orElse(Instant.EPOCH.plusSeconds(1));
+    }
+
+    /** Hàng chờ hoàn kệ theo lô ở kho (đã ra khỏi sổ kệ, nằm trong phần chưa có kệ): không chia cho phiếu nhập nào. */
+    private Map<Integer, Integer> choHoanKe(Integer khoId, Collection<Integer> loIds) {
+        if (loIds == null || loIds.isEmpty()) return Map.of();
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery("""
+                SELECT lo_hang_id, SUM(so_luong_hien_tai) FROM canh_bao
+                 WHERE kho_id = :kho AND loai_canh_bao = 'HOAN_KE_CHO_CAT' AND trang_thai = 0 AND lo_hang_id IS NOT NULL
+                 GROUP BY lo_hang_id
+                """).setParameter("kho", khoId).getResultList();
+        Set<Integer> can = new HashSet<>(loIds);
+        Map<Integer, Integer> kq = new HashMap<>();
+        for (Object[] r : rows) {
+            Integer lo = so(r[0]);
+            if (can.contains(lo) && r[1] != null) kq.put(lo, SoTonKeService.soNguyen(new BigDecimal(r[1].toString())));
         }
         return kq;
     }
@@ -112,13 +248,25 @@ public class HangChuaCoKeService {
         kiemTraXemKho(khoId);
         List<SoTonKeService.HangChuaCoKe> ds = soTonKe.hangChuaCoKe(khoId);
         if (ds.isEmpty() || (phieuChuyenId == null && phieuNhapId == null)) {
-            return new KiemKeDto.DemChuaCoKe(ds.size(), ds.stream().mapToLong(SoTonKeService.HangChuaCoKe::chuaCoKe).sum());
+            return new KiemKeDto.DemChuaCoKe(ds.size(), ds.stream().mapToLong(SoTonKeService.HangChuaCoKe::chuaCoKe).sum(), 0);
         }
-        Map<Integer, List<DongNhapLo>> nhapTheoLo = nhapTheoLo(khoId, ds.stream().map(SoTonKeService.HangChuaCoKe::loHangId).toList());
+        List<Integer> loIds = ds.stream().map(SoTonKeService.HangChuaCoKe::loHangId).toList();
+        Map<Integer, List<DongNhapLo>> nhapTheoLo = nhapTheoLo(khoId, loIds);
+        Map<Integer, Integer> choHoanKe = choHoanKe(khoId, loIds);
+        // Phiếu nhập khách trả: thêm hàng đang giữ chờ xếp kệ của phiếu (lệnh hoàn kệ của phiếu)
+        Map<Integer, List<KiemKeDto.HoanKe>> hoanKe = phieuNhapId != null ? hoanKeTheoLo(khoId) : Map.of();
         int soLo = 0;
         long soLuong = 0;
+        long soGiu = 0;
         for (SoTonKeService.HangChuaCoKe h : ds) {
-            int phan = chiaPhan(h, nhapTheoLo.get(h.loHangId())).stream()
+            int cho = Math.min(h.chuaCoKe(), choHoanKe.getOrDefault(h.loHangId(), 0));
+            List<KiemKeDto.PhanChungTu> dsPhan = new ArrayList<>(chiaPhan(h, nhapTheoLo.get(h.loHangId()), cho));
+            List<KiemKeDto.PhanChungTu> giu = phanKhachTra(hoanKe.get(h.loHangId()), nhapTheoLo.get(h.loHangId()), cho);
+            dsPhan.addAll(giu);
+            if (phieuNhapId != null) {
+                soGiu += giu.stream().filter(p -> phieuNhapId.equals(p.phieuNhapId())).mapToInt(KiemKeDto.PhanChungTu::soLuong).sum();
+            }
+            int phan = dsPhan.stream()
                     .filter(p -> (phieuChuyenId == null || phieuChuyenId.equals(p.phieuChuyenId()))
                             && (phieuNhapId == null || phieuNhapId.equals(p.phieuNhapId())))
                     .mapToInt(KiemKeDto.PhanChungTu::soLuong).sum();
@@ -127,7 +275,7 @@ public class HangChuaCoKeService {
                 soLuong += phan;
             }
         }
-        return new KiemKeDto.DemChuaCoKe(soLo, soLuong);
+        return new KiemKeDto.DemChuaCoKe(soLo, soLuong, soGiu);
     }
 
     /**
@@ -149,9 +297,11 @@ public class HangChuaCoKeService {
             Set<Integer> loCoChuyenKho = loCoPhieuNhapChuyenKho(kho);
             ds = ds.stream().filter(h -> loCoChuyenKho.contains(h.loHangId())).toList();
             if (ds.isEmpty()) continue;
-            Map<Integer, List<DongNhapLo>> nhapTheoLo = nhapTheoLo(kho, ds.stream().map(SoTonKeService.HangChuaCoKe::loHangId).toList());
+            List<Integer> loIds = ds.stream().map(SoTonKeService.HangChuaCoKe::loHangId).toList();
+            Map<Integer, List<DongNhapLo>> nhapTheoLo = nhapTheoLo(kho, loIds);
+            Map<Integer, Integer> choHoanKe = choHoanKe(kho, loIds);
             for (SoTonKeService.HangChuaCoKe h : ds) {
-                for (KiemKeDto.PhanChungTu p : chiaPhan(h, nhapTheoLo.get(h.loHangId()))) {
+                for (KiemKeDto.PhanChungTu p : chiaPhan(h, nhapTheoLo.get(h.loHangId()), choHoanKe.getOrDefault(h.loHangId(), 0))) {
                     if (p.phieuChuyenId() != null && p.soLuong() > 0) kq.merge(p.phieuChuyenId(), p.soLuong(), Integer::sum);
                 }
             }
@@ -188,7 +338,15 @@ public class HangChuaCoKeService {
      * giữ phần chưa có kệ nào. Xấp xỉ: kệ chính của lô có thể được gán sau lần nhập đó.
      */
     static List<KiemKeDto.PhanChungTu> chiaPhan(SoTonKeService.HangChuaCoKe h, List<DongNhapLo> nhapMoiTruoc) {
-        return chiaPhan(h.chuaCoKe(), nhapMoiTruoc, h.keChinhId() != null);
+        return chiaPhan(h, nhapMoiTruoc, 0);
+    }
+
+    /**
+     * Như {@link #chiaPhan(SoTonKeService.HangChuaCoKe, List)}, trừ trước {@code choHoanKe}: hàng chờ hoàn kệ của lô (rời
+     * kệ khi đơn / phiếu chuyển bị hủy sau khi nhặt) không thuộc phiếu nhập nào.
+     */
+    static List<KiemKeDto.PhanChungTu> chiaPhan(SoTonKeService.HangChuaCoKe h, List<DongNhapLo> nhapMoiTruoc, int choHoanKe) {
+        return chiaPhan(h.chuaCoKe() - Math.max(0, choHoanKe), nhapMoiTruoc, h.keChinhId() != null);
     }
 
     static List<KiemKeDto.PhanChungTu> chiaPhan(int chuaCoKe, List<DongNhapLo> nhapMoiTruoc) {
@@ -199,7 +357,8 @@ public class HangChuaCoKeService {
      * Chia {@code chuaCoKe} sản phẩm chưa có kệ của một lô cho các phiếu nhập của lô vào kho theo thứ tự mới nhất trước,
      * mỗi phiếu tối đa số đã nhập lô đó: hàng về sau là hàng chưa kịp xếp (hệ thống không biết món nào trong lô đã xếp).
      * Phần còn lại sau phiếu cũ nhất (hàng có từ trước, điều chỉnh kiểm kê) không thuộc phiếu nào.
-     * {@code boQuaNhapLenThangKe}: bỏ qua phiếu nhập không qua chuyển kho (hàng đã lên thẳng kệ chính của lô).
+     * {@code boQuaNhapLenThangKe}: bỏ qua phiếu nhập không qua chuyển kho (hàng đã lên thẳng kệ chính của lô). Phiếu
+     * khách trả có lệnh giữ luôn bỏ qua: hàng của phiếu theo lệnh ({@link #phanKhachTra}), {@code chuaCoKe} đã trừ phần đó.
      */
     static List<KiemKeDto.PhanChungTu> chiaPhan(int chuaCoKe, List<DongNhapLo> nhapMoiTruoc, boolean boQuaNhapLenThangKe) {
         if (chuaCoKe <= 0 || nhapMoiTruoc == null || nhapMoiTruoc.isEmpty()) return List.of();
@@ -207,7 +366,7 @@ public class HangChuaCoKeService {
         int con = chuaCoKe;
         for (DongNhapLo d : nhapMoiTruoc) {
             if (con <= 0) break;
-            if (boQuaNhapLenThangKe && d.nguon().phieuChuyenId() == null) continue;
+            if (d.quaLenhGiu() || (boQuaNhapLenThangKe && d.nguon().phieuChuyenId() == null)) continue;
             int lay = Math.min(con, Math.max(0, d.soLuong()));
             if (lay <= 0) continue;
             kq.add(new KiemKeDto.PhanChungTu(d.nguon().phieuNhapId(), d.nguon().soPhieuNhap(), d.nguon().phieuChuyenId(), lay, d.nguon()));
@@ -266,8 +425,11 @@ public class HangChuaCoKeService {
                 so(r[4]))).toList();
     }
 
-    /** Một phiếu nhập của lô vào kho và tổng số đã nhập lô đó theo phiếu. */
-    record DongNhapLo(KiemKeDto.NguonNhap nguon, int soLuong) {
+    /**
+     * Một phiếu nhập của lô vào kho và tổng số đã nhập lô đó theo phiếu. {@code quaLenhGiu}: phiếu khách trả nhập vào chờ
+     * xếp kệ (có lệnh giữ hàng, mọi trạng thái) — hàng của phiếu tính theo lệnh, không chia theo phiếu.
+     */
+    record DongNhapLo(KiemKeDto.NguonNhap nguon, int soLuong, boolean quaLenhGiu) {
     }
 
     /** Phiếu nhập gần nhất của mỗi lô (đầu danh sách của {@link #nhapTheoLo}). */
@@ -284,6 +446,7 @@ public class HangChuaCoKeService {
      * kèm tổng số đã nhập lô đó theo phiếu (gộp các dòng cùng lô của một phiếu).
      */
     private Map<Integer, List<DongNhapLo>> nhapTheoLo(Integer khoId, List<Integer> loIds) {
+        Set<Integer> coLenhGiu = phieuNhapCoLenhGiu(khoId);
         Map<Integer, LinkedHashMap<Integer, DongNhapLo>> gom = new HashMap<>();
         for (int i = 0; i < loIds.size(); i += CO_LO_IN) {
             List<Integer> lo = loIds.subList(i, Math.min(loIds.size(), i + CO_LO_IN));
@@ -307,13 +470,23 @@ public class HangChuaCoKeService {
             for (Object[] r : rows) {
                 int sl = r[9] == null ? 0 : SoTonKeService.soNguyen(new BigDecimal(r[9].toString()));
                 gom.computeIfAbsent(so(r[0]), k -> new LinkedHashMap<>())
-                        .merge(so(r[1]), new DongNhapLo(nguonDto(r), sl),
-                                (a, b) -> new DongNhapLo(a.nguon(), a.soLuong() + b.soLuong()));
+                        .merge(so(r[1]), new DongNhapLo(nguonDto(r), sl, coLenhGiu.contains(so(r[1]))),
+                                (a, b) -> new DongNhapLo(a.nguon(), a.soLuong() + b.soLuong(), a.quaLenhGiu()));
             }
         }
         Map<Integer, List<DongNhapLo>> kq = new HashMap<>();
         gom.forEach((lo, theoPhieu) -> kq.put(lo, new ArrayList<>(theoPhieu.values())));
         return kq;
+    }
+
+    /** Phiếu nhập khách trả vào kho có lệnh giữ hàng chờ xếp kệ (mọi trạng thái): nguong_canh_bao = −id phiếu nhập. */
+    private Set<Integer> phieuNhapCoLenhGiu(Integer khoId) {
+        @SuppressWarnings("unchecked")
+        List<Object> rows = em.createNativeQuery("""
+                SELECT DISTINCT CAST(-nguong_canh_bao AS SIGNED) FROM canh_bao
+                 WHERE kho_id = :kho AND loai_canh_bao = 'HOAN_KE_CHO_CAT' AND nguong_canh_bao < 0
+                """).setParameter("kho", khoId).getResultList();
+        return rows.stream().map(HangChuaCoKeService::so).collect(Collectors.toSet());
     }
 
     /**
@@ -353,6 +526,12 @@ public class HangChuaCoKeService {
         return ((Number) o).intValue();
     }
 
+    /** Cột biểu thức so sánh của MySQL (0 / 1, kiểu số hoặc Boolean tùy driver). */
+    private static boolean laDung(Object o) {
+        if (o instanceof Boolean b) return b;
+        return o instanceof Number n && n.intValue() != 0;
+    }
+
     private static Instant thoiDiem(Object o) {
         if (o == null) return null;
         if (o instanceof Instant i) return i;
@@ -379,19 +558,19 @@ public class HangChuaCoKeService {
             int sl = p == null || p.soLuong() == null ? 0 : p.soLuong();
             Integer loId = p == null ? null : p.loHangId();
             Integer keId = p == null ? null : p.viTriKhoId();
-            kq.add(xepMotPhan(khoId, loId, keId, sl));
+            kq.add(xepMotPhan(khoId, loId, keId, sl, p != null && Boolean.TRUE.equals(p.hoanKe()), p == null ? null : p.phieuNhapId()));
         }
         return kq;
     }
 
-    private KiemKeDto.KetQuaXepKe xepMotPhan(Integer khoId, Integer loId, Integer keId, int sl) {
+    private KiemKeDto.KetQuaXepKe xepMotPhan(Integer khoId, Integer loId, Integer keId, int sl, boolean hoanKe, Integer phieuNhapId) {
         if (loId == null || keId == null) {
             return new KiemKeDto.KetQuaXepKe(loId, keId, sl, false, ThongDiep.dich("khoVanHanh.thieuLoHoacKe"));
         }
         // Bộ nhớ phiên dùng chung cả yêu cầu (open-in-view): bỏ thực thể của phần trước để phần này đọc lại kệ, tồn lô mới nhất
         em.clear();
         try {
-            soTonKe.xepKe(khoId, loId, keId, sl);
+            soTonKe.xepKe(khoId, loId, keId, sl, hoanKe, phieuNhapId);
             return new KiemKeDto.KetQuaXepKe(loId, keId, sl, true, null);
         } catch (CommonException | LoiCoMaException e) {
             // Lý do của từng phần hiện thẳng trên màn: câu theo ngôn ngữ của request

@@ -34,14 +34,22 @@ public class OmnichannelRateLimitState {
     private final Map<String, BucketSnapshot> buckets = new ConcurrentHashMap<>();
     private final Map<String, Deque<Instant>> rollingWindowCalls = new ConcurrentHashMap<>();
 
+    /**
+     * Cập nhật phần trăm sử dụng hạn mức API của một sàn sau mỗi response HTTP:
+     * - Gặp 429: đánh dấu bucket 100% ngay để kích hoạt cơ chế giãn nhịp.
+     * - Shopify có header {@code X-Shopify-Shop-Api-Call-Limit} (dạng {@code 32/40}) -> parse trực tiếp.
+     * - Sàn khác (Shopee/Lazada/TikTok) -> đếm số request trong cửa sổ trượt 60s gần nhất chia cho trần 120 RPM.
+     */
     public void updateFromHeader(String channelCode, String callLimitHeader, int httpStatus) {
         if (channelCode == null || channelCode.isBlank()) return;
         String key = normalizeChannel(channelCode);
         Instant now = Instant.now();
+        // Khối 1: Nếu sàn trả HTTP 429 thì chốt bucket = 100% ngay để chặn luồng định kỳ gọi tiếp
         if (httpStatus == 429) {
             buckets.put(key, new BucketSnapshot(40, 40, 100.0d, now));
             return;
         }
+        // Khối 2: Nếu là Shopify có header X-Shopify-Shop-Api-Call-Limit (VD 32/40) -> tính % dùng trực tiếp
         if (callLimitHeader != null && !callLimitHeader.isBlank()) {
             Matcher m = RATIO_PATTERN.matcher(callLimitHeader);
             if (m.find()) {

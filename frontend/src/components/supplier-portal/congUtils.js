@@ -25,18 +25,6 @@ export const GHI_CHU_BIEN_BAN_TOI_DA = 255;
 /** Bộ đếm ký tự ghi chú chỉ hiện khi gần chạm giới hạn. */
 export const GHI_CHU_BIEN_BAN_HIEN_DEM = 200;
 
-/** Khoảng thời gian của trang Lịch sử (số tháng; 1 = 30 ngày). Mặc định 6 tháng như máy chủ. */
-export const KHOANG_LICH_SU = Object.freeze(["1", "6", "12"]);
-export const KHOANG_MAC_DINH = "6";
-export const chuanHoaKhoang = (k) => (KHOANG_LICH_SU.includes(String(k)) ? String(k) : KHOANG_MAC_DINH);
-
-/** Tên khoảng thời gian ("30 ngày gần nhất"…), dùng ở ô chọn và chân bảng. */
-export function tenKhoang(k) {
-  const khoang = chuanHoaKhoang(k);
-  if (khoang === "1") return t("30 ngày gần nhất");
-  return khoang === "12" ? t("12 tháng gần nhất") : t("6 tháng gần nhất");
-}
-
 const pad2 = (n) => String(n).padStart(2, "0");
 /** yyyy-MM-dd theo giờ Việt Nam. */
 export function ngayVietNam(d) {
@@ -44,21 +32,51 @@ export function ngayVietNam(d) {
   return `${vn.getUTCFullYear()}-${pad2(vn.getUTCMonth() + 1)}-${pad2(vn.getUTCDate())}`;
 }
 
-/** `tuNgay` gửi máy chủ: 30 ngày trước / 6 tháng trước / 12 tháng trước (theo ngày Việt Nam). */
-export function tuNgayTheoKhoang(k, bayGio = new Date()) {
-  const khoang = chuanHoaKhoang(k);
-  if (khoang === "1") return ngayVietNam(new Date(bayGio.getTime() - 30 * 86400e3));
-  const [y, m, d] = ngayVietNam(bayGio).split("-").map(Number);
-  // Lùi số tháng, ngày vượt cuối tháng thì lấy ngày cuối tháng (31/08 lùi 6 tháng → 28 hoặc 29/02)
-  const thang = m - 1 - Number(khoang);
-  const cuoiThang = new Date(Date.UTC(y, thang + 1, 0)).getUTCDate();
-  const kq = new Date(Date.UTC(y, thang, Math.min(d, cuoiThang)));
-  return `${kq.getUTCFullYear()}-${pad2(kq.getUTCMonth() + 1)}-${pad2(kq.getUTCDate())}`;
-}
-
 /** Số việc trên tab "Cần xử lý": biên bản chờ chọn + đơn chờ báo giá. */
 export function demViec(viec) {
   return (viec?.bienBanCho?.length ?? 0) + (viec?.donChoBaoGia?.length ?? 0);
+}
+
+/** Số ngày lịch (giờ Việt Nam) từ hôm nay tới mốc: âm = đã qua, 0 = hôm nay; không có mốc thì null. */
+export function soNgayToiMoc(moc, bayGio = new Date()) {
+  if (!moc) return null;
+  const d = new Date(moc);
+  if (Number.isNaN(d.getTime())) return null;
+  return Math.round((Date.parse(ngayVietNam(d)) - Date.parse(ngayVietNam(bayGio))) / 86400e3);
+}
+
+/** Thứ tự mức gấp trên trang Cần xử lý: đỏ (quá hạn / hôm nay), cam (sắp đến hạn), xám (còn thời gian). */
+const THU_TU_MUC_GAP = { do: 0, cam: 1, xam: 2 };
+
+/**
+ * Gom biên bản chờ trả lời và đơn chờ báo giá của /viec-can-lam thành một danh sách, gấp nhất trước.
+ * Biên bản theo hạn trả lời (quá giờ hạn là quá hạn, kể cả trong ngày hạn; còn ≤ 2 ngày là cam); đơn theo hạn báo giá
+ * `hanBaoGia` (gửi được tới hết ngày hạn: hôm nay là đỏ, còn 1 ngày là cam — cùng lúc email nhắc), đơn cũ không có hạn
+ * thì theo ngày cần giao (đã qua / hôm nay là đỏ, còn ≤ 3 ngày là cam). Cùng mức thì biên bản trước (quá hạn chưa chọn cách bù là bị trừ tiền),
+ * rồi mốc sớm trước. Không có mốc thì xám và xếp cuối nhóm.
+ * Mỗi phần tử: `{ loai: "bien-ban" | "bao-gia", id, so, soNgay, quaHan, mucGap, duLieu }`.
+ */
+export function xepViecCanLam(viec, bayGio = new Date()) {
+  const bienBan = (viec?.bienBanCho ?? []).map((bb) => {
+    const soNgay = soNgayToiMoc(bb.hanTraLoi, bayGio);
+    const quaHan = bb.hanTraLoi ? new Date(bb.hanTraLoi).getTime() < bayGio.getTime() : false;
+    const mucGap = soNgay == null ? "xam" : quaHan || soNgay <= 0 ? "do" : soNgay <= 2 ? "cam" : "xam";
+    return { loai: "bien-ban", id: bb.id, so: bb.soBienBan, soNgay, quaHan, mucGap, duLieu: bb };
+  });
+  const baoGia = (viec?.donChoBaoGia ?? []).map((d) => {
+    const theoHan = Boolean(d.hanBaoGia);
+    const soNgay = soNgayToiMoc(theoHan ? d.hanBaoGia : d.ngayCanGiao, bayGio);
+    const nguongCam = theoHan ? 1 : 3;
+    const mucGap = soNgay == null ? "xam" : soNgay <= 0 ? "do" : soNgay <= nguongCam ? "cam" : "xam";
+    return { loai: "bao-gia", id: d.id, so: d.soDonMua, soNgay, quaHan: soNgay != null && soNgay < 0, mucGap, duLieu: d };
+  });
+  const moc = (v) => (v.soNgay == null ? Number.POSITIVE_INFINITY : v.soNgay);
+  return [...bienBan, ...baoGia].sort(
+    (a, b) =>
+      THU_TU_MUC_GAP[a.mucGap] - THU_TU_MUC_GAP[b.mucGap] ||
+      (a.loai === b.loai ? 0 : a.loai === "bien-ban" ? -1 : 1) ||
+      moc(a) - moc(b),
+  );
 }
 
 /** "67%" — tỉ lệ được chấp nhận; chưa gửi báo giá nào thì null. */
@@ -248,6 +266,14 @@ export function trangThaiTheDong(d, chon) {
 /** Id các dòng còn thiếu lựa chọn bắt buộc, theo thứ tự dòng. */
 export function dongConThieu(bb, chonTheoDong) {
   return dsDongChon(bb).filter((d) => soCauThieu(d, chonTheoDong?.[d.id]) > 0).map((d) => d.id);
+}
+
+/** Số dòng có câu bắt buộc (mẫu số của thanh "Đã chọn x/N dòng"). */
+export function soDongCanChon(bb) {
+  return dsDongChon(bb).filter((d) => {
+    const can = canChon(d);
+    return can.cachBu || can.hangLoi;
+  }).length;
 }
 
 /** Số sản phẩm của các dòng còn thiếu lựa chọn bắt buộc (bộ đếm "Còn … sản phẩm chưa chọn đủ"). */

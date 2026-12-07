@@ -59,12 +59,16 @@ export function cauChoNhap(data) {
 
 /**
  * Câu của hộp xác nhận nhập trả (chỉ phiếu khách trả hàng). `tong`: `{ soSanPham, soDong, soLuong }` của cả phiếu,
- * `soLo`: số mã lô (null khi chưa biết).
+ * `soLo`: số mã lô (null khi chưa biết). Kho nhận có kệ (`data.khoCoKe`): hàng chờ xếp kệ, chưa bán được; kho không có
+ * kệ nào: bán được ngay. Máy chủ cũ không gửi `khoCoKe` thì không nói thêm.
  */
 export function moTaXacNhan(data, tong, soLo = null) {
   const tg = tong ?? {};
   const tomTat = t("{{soSanPham}} sản phẩm, {{soDong}} biến thể (tổng số lượng {{soLuong}}{{phanLo}})", { count: Number(tg.soSanPham) || 0, soSanPham: soVN(tg.soSanPham), soDong: soVN(tg.soDong), soLuong: soVN(tg.soLuong), phanLo: soLo != null ? t(", {{soLo}} lô", { count: Number(soLo) || 0, soLo: soVN(soLo) }) : "" });
-  return t("Cộng lại {{tomTat}} vào tồn {{tenKho}} theo đúng lô đã bán.", { tomTat, tenKho: data?.tenKho || t("kho nhận") });
+  const cau = t("Cộng lại {{tomTat}} vào tồn {{tenKho}} theo đúng lô đã bán.", { tomTat, tenKho: data?.tenKho || t("kho nhận") });
+  if (data?.khoCoKe === true) return `${cau} ${t("Hàng chưa bán được cho tới khi xếp lên kệ (màn Hàng chưa có kệ).")}`;
+  if (data?.khoCoKe === false) return `${cau} ${t("Kho không dùng kệ nên hàng bán được ngay.")}`;
+  return cau;
 }
 
 /**
@@ -86,10 +90,77 @@ export function loCuaDong(lots, soLuongDong) {
   return [...theoMa].map(([maLo, so]) => (khopDong ? { maLo, soLuong: so } : { maLo }));
 }
 
+/** Nguồn kệ của hàng khách trả (LoHangKhaiBaoDto.nguonKeKhiNhap) sau khi có bước xếp kệ. */
+export const NGUON_KE = Object.freeze({ GIU_CHO_XEP_KE: "GIU_CHO_XEP_KE", KHO_KHONG_KE: "KHO_KHONG_KE" });
+
+/**
+ * Hàng của dòng lên kệ nào lúc nhập kho (phiếu khách trả đã nhập; LoHangKhaiBaoDto.keKhiNhap), mỗi mã lô một mục
+ * `{ maLo, ke: ["A-01-01"], nguon, choXepKe, xepKeLuc }`; `ke` rỗng = hàng vào phần chưa có kệ. `nguon`: "KE_DA_CHON"
+ * (trả tại quầy) · "GIU_CHO_XEP_KE" (giữ chờ xếp kệ; `choXepKe` số còn chờ, `xepKeLuc` lúc xếp hết) · "KHO_KHONG_KE".
+ * null khi không áp dụng hoặc không biết (phiếu chuyển kho, phiếu chưa nhập, phiếu hoàn trả nhập trước khi có bước xếp kệ
+ * không lưu kệ lúc nhập: máy chủ không gửi `keKhiNhap`).
+ */
+export function keKhiNhapCuaDong(lots) {
+  const ds = (Array.isArray(lots) ? lots : []).filter((l) => Array.isArray(l?.keKhiNhap));
+  if (!ds.length) return null;
+  const theoMa = new Map();
+  for (const l of ds) {
+    const maLo = String(l.maLo ?? "").trim();
+    const muc = theoMa.get(maLo)
+      ?? { maLo, ke: [], nguon: l.nguonKeKhiNhap ?? null, choXepKe: 0, xepKeLuc: null };
+    for (const k of l.keKhiNhap) {
+      if (k?.maViTri && !muc.ke.includes(k.maViTri)) muc.ke.push(k.maViTri);
+    }
+    // Mỗi lô một lệnh giữ: các dòng cùng lô mang cùng số, không cộng dồn
+    muc.choXepKe = Math.max(muc.choXepKe, docSo(l.choXepKe));
+    muc.xepKeLuc = muc.xepKeLuc ?? l.xepKeLuc ?? null;
+    theoMa.set(maLo, muc);
+  }
+  return [...theoMa.values()];
+}
+
+/** Tên cột kệ: phiếu hàng giữ chờ xếp kệ / kho không dùng kệ nói việc xếp kệ, trả tại quầy nói kệ lúc nhập. */
+export function tieuDeCotKe(dongs) {
+  const moi = (Array.isArray(dongs) ? dongs : []).some((d) => (d?.keNhap ?? []).some((m) => m.nguon === NGUON_KE.GIU_CHO_XEP_KE || m.nguon === NGUON_KE.KHO_KHONG_KE));
+  // Ngữ cảnh "cot": tiêu đề cột ("Shelving"), khác nút Xếp kệ ("Shelve")
+  return moi ? t("Xếp kệ", { context: "cot" }) : t("Kệ khi nhập");
+}
+
+/**
+ * Chữ chính của ô kệ khi nhập: `{ chu, kieu }` — `kieu` "ke" (mã kệ), "cho" (còn việc phải làm), "xong", "mo" (không
+ * áp dụng). Hàng giữ chờ xếp kệ: "Chờ xếp kệ" / "Đã xếp kệ"; kho không dùng kệ; trả tại quầy theo mã kệ hoặc "Chưa có kệ".
+ */
+export function oKeKhiNhap(muc) {
+  if (!muc) return { chu: "—", kieu: "mo" };
+  if (muc.nguon === NGUON_KE.KHO_KHONG_KE) return { chu: t("Kho không dùng kệ"), kieu: "mo" };
+  if (muc.nguon === NGUON_KE.GIU_CHO_XEP_KE) {
+    if (docSo(muc.choXepKe) > 0) return { chu: t("Chờ xếp kệ"), kieu: "cho" };
+    return muc.xepKeLuc ? { chu: t("Đã xếp kệ"), kieu: "xong" } : { chu: "—", kieu: "mo" };
+  }
+  if (muc.ke.length) return { chu: muc.ke.join(", "), kieu: "ke" };
+  return { chu: t("Chưa có kệ"), kieu: "cho" };
+}
+
+/**
+ * Câu phụ dưới kệ khi nhập, nói thẳng còn phải làm gì: hàng lên kệ chọn ở quầy thì không cần xếp, quầy không chọn kệ thì
+ * cần xếp kệ; hàng giữ chờ xếp kệ thì còn bao nhiêu chưa bán được. Đã xếp kệ: "" (ô hiện lúc xếp). "" khi không có gì để
+ * nói thêm.
+ */
+export function cauKeKhiNhap(muc) {
+  if (!muc) return "";
+  if (muc.nguon === NGUON_KE.KHO_KHONG_KE) return t("Nhập là bán được ngay");
+  if (muc.nguon === NGUON_KE.GIU_CHO_XEP_KE) {
+    const con = docSo(muc.choXepKe);
+    return con > 0 ? t("Còn {{soLuong}} sản phẩm chưa bán được cho tới khi xếp", { count: con, soLuong: soVN(con) }) : "";
+  }
+  if (muc.nguon !== "KE_DA_CHON") return "";
+  return muc.ke.length ? t("Đã lên kệ chọn lúc nhận hàng trả") : t("Không chọn kệ lúc nhận hàng trả nên cần xếp kệ");
+}
+
 /**
  * Dòng chứng từ (bangChungTu.js) từ `items[]` của GET …/{id}/detail; gom theo tên sản phẩm (`tenBienThe` là tên sản
  * phẩm). `loTheoBienThe`: `{ [bienTheSanPhamId]: lots[] | null }` (null = tải lô lỗi); chưa có (đang tải) → undefined.
- * `trangThaiLo`: "dangTai" | "loi" | "co".
+ * `trangThaiLo`: "dangTai" | "loi" | "co". `keNhap`: kệ khi nhập (keKhiNhapCuaDong), null khi không áp dụng.
  */
 export function dongPhieuNhap(items, loTheoBienThe) {
   return (Array.isArray(items) ? items : []).map((it, i) => {
@@ -109,6 +180,7 @@ export function dongPhieuNhap(items, loTheoBienThe) {
       soLuong,
       lo: lots ? loCuaDong(lots, soLuong) : [],
       trangThaiLo: lots === undefined ? "dangTai" : lots === null ? "loi" : "co",
+      keNhap: lots ? keKhiNhapCuaDong(lots) : null,
     };
   });
 }

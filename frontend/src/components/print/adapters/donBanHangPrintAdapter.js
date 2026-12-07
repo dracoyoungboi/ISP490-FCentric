@@ -109,7 +109,11 @@ function toDonBanHangPrintModel(raw) {
             grandTotal: formatPrintMoney(don.tongCong),
         },
         amountInWords: docSoTienBangChu(don.tongCong),
-        notes: textOrNull(don.ghiChu),
+        notes: textOrNull(
+            don.ghiChu
+                ? String(don.ghiChu).replace(/\s*\[TAI_CHINH_SAN:[^\]]*\]/gi, "").trim()
+                : don.ghiChu
+        ),
         signatures: {
             creator: { name: dash(seller.hoTen) },
             // Ô trống để khách ký và ghi rõ họ tên, không in sẵn tên khách hàng.

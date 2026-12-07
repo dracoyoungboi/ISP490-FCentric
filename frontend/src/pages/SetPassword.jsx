@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, Eye, EyeOff, Info, Loader2 } from 'lucide-re
 import AuthShell from '../components/auth/AuthShell';
 import { nguoiDungService } from '../services/nguoiDungService';
 import { getApiErrorCode, getApiErrorMessage } from '../utils/apiError';
-import { GOI_Y_MAT_KHAU, kiemTraMatKhauMoi } from '../utils/matKhau';
+import { GOI_Y_MAT_KHAU, danMatKhauBoDauCachHaiDau, kiemTraMatKhauMoi } from '../utils/matKhau';
 import { formatDateTime } from '../utils/dateTime';
 import { t } from "@/i18n";
 
@@ -184,6 +184,8 @@ export default function SetPasswordPage() {
                     type={hien[k] ? 'text' : 'password'}
                     className={`${INPUT_BASE} ${loiO[k] ? INPUT_ERROR : INPUT_NORMAL} pr-10`}
                     value={giaTri}
+                    // cả hai ô đều là mật khẩu mới: dán thì bỏ dấu cách dính ở hai đầu
+                    onPaste={danMatKhauBoDauCachHaiDau}
                     onChange={(e) => {
                         datGiaTri(e.target.value);
                         setLoiChung('');
@@ -219,12 +221,7 @@ export default function SetPasswordPage() {
                     <AlertCircle size={13} className="shrink-0" />{loiO[k]}
                 </p>
             ) : k === 'moi' ? (
-                <>
-                    {GOI_Y_MAT_KHAU ? <p className={`${DONG_PHU} text-gray-500`}>{GOI_Y_MAT_KHAU}</p> : null}
-                    {giaTri && giaTri !== giaTri.trim() ? (
-                        <p className={`${DONG_PHU} text-orange-800`}>{t("Mật khẩu có dấu cách ở đầu hoặc cuối — sẽ được giữ nguyên.")}</p>
-                    ) : null}
-                </>
+                <p className={`${DONG_PHU} text-gray-500`}>{GOI_Y_MAT_KHAU}</p>
             ) : null}
         </div>
     );

@@ -39,8 +39,19 @@ public final class KiemKeYeuCau {
     public record Huy(String lyDo, Long phienBan) {
     }
 
-    /** Xếp hàng chưa có kệ lên kệ (cùng kho). */
-    public record XepKe(Integer loHangId, Integer viTriKhoId, Integer soLuong) {
+    /**
+     * Xếp hàng chưa có kệ lên kệ (cùng kho). {@code hoanKe} true: phần xếp là hàng chờ hoàn kệ của lô (đóng lệnh hoàn kệ
+     * trước, nhả phần giữ); null / false: hàng chưa có kệ thường được tính trước. {@code phieuNhapId}: xếp từ phiếu nhập
+     * khách trả (màn lọc theo phiếu) — lệnh giữ hàng của phiếu đó đóng trước các lệnh khác của lô.
+     */
+    public record XepKe(Integer loHangId, Integer viTriKhoId, Integer soLuong, Boolean hoanKe, Integer phieuNhapId) {
+        public XepKe(Integer loHangId, Integer viTriKhoId, Integer soLuong) {
+            this(loHangId, viTriKhoId, soLuong, null, null);
+        }
+
+        public XepKe(Integer loHangId, Integer viTriKhoId, Integer soLuong, Boolean hoanKe) {
+            this(loHangId, viTriKhoId, soLuong, hoanKe, null);
+        }
     }
 
     /** Xếp nhiều phần lên kệ một lượt; một lô chia nhiều kệ là nhiều phần cùng loHangId. */

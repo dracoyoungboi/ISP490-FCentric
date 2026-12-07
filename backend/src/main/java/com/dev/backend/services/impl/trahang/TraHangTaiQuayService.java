@@ -11,6 +11,7 @@ import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.i18n.ThongDiep;
 import com.dev.backend.repository.*;
 import com.dev.backend.services.impl.entities.PosCatalogService;
+import com.dev.backend.services.impl.kiemke.KhoaKiemKeGuard;
 import com.dev.backend.utils.PublicAssetUrl;
 import jakarta.persistence.EntityManager;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -19,7 +20,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -46,6 +46,8 @@ public class TraHangTaiQuayService {
     private EntityManager em;
     @Autowired
     private PosCatalogService posCatalogService;
+    @Autowired(required = false)
+    private KhoaKiemKeGuard khoaKiemKeGuard;
     @Autowired
     private PhieuTraHangRepository phieuTraHangRepository;
     @Autowired
@@ -98,7 +100,7 @@ public class TraHangTaiQuayService {
             KhachHang kh = d.getKhachHang();
             String tt = trangThaiTraHang(d.getId());
             kq.add(new TraHangDto.DonTomTat(d.getId(), d.getSoDonHang(), thanhToanLuc(d),
-                    d.getKhoXuat() == null ? null : d.getKhoXuat().getTenKho(), d.getTongCong(),
+                    TraHangQuyTac.hanTraDen(thanhToanLuc(d)), d.getKhoXuat() == null ? null : d.getKhoXuat().getTenKho(), d.getTongCong(),
                     kh == null ? null : kh.getTenKhachHang(), kh == null ? null : TraHangQuyTac.cheSoDienThoai(kh.getSoDienThoai()),
                     tt, !DA_TRA_HET.equals(tt), TraHangQuyTac.quaHan(thanhToanLuc(d), bayGio)));
         }
@@ -127,7 +129,7 @@ public class TraHangTaiQuayService {
                 + " order by coalesce(d.ngayGiaoHang, d.ngayDatHang) desc, d.id desc";
         var query = em.createQuery(jpql, DonBanHang.class)
                 .setParameter("hoanThanh", ITrangThaiDonBanHang.HOAN_THANH)
-                .setParameter("tu", bayGio.minus(TraHangQuyTac.HAN_TRA))
+                .setParameter("tu", TraHangQuyTac.conHanTu(bayGio))
                 .setMaxResults(TOI_DA_GAN_DAY);
         if (!moiCuaHang) query.setParameter("kho", khoNhanId);
         List<DonBanHang> ds = query.getResultList();
@@ -144,7 +146,8 @@ public class TraHangTaiQuayService {
         for (DonBanHang d : ds) {
             KhachHang kh = d.getKhachHang();
             String tt = trangThaiTra.get(d.getId());
-            kq.add(new TraHangDto.DonTomTat(d.getId(), d.getSoDonHang(), thanhToanLuc(d), d.getKhoXuat().getTenKho(),
+            kq.add(new TraHangDto.DonTomTat(d.getId(), d.getSoDonHang(), thanhToanLuc(d),
+                    TraHangQuyTac.hanTraDen(thanhToanLuc(d)), d.getKhoXuat().getTenKho(),
                     d.getTongCong(), kh == null ? null : kh.getTenKhachHang(),
                     kh == null ? null : TraHangQuyTac.cheSoDienThoai(kh.getSoDienThoai()),
                     tt, !DA_TRA_HET.equals(tt), TraHangQuyTac.quaHan(thanhToanLuc(d), bayGio)));
@@ -166,7 +169,14 @@ public class TraHangTaiQuayService {
         Map<Integer, BigDecimal> daTra = daTraTheoDong(don.getId());
         Map<Integer, BigDecimal> daHoan = daHoanTheoDong(don.getId());
         List<Integer> bienTheIds = don.getChiTietDonBanHangs().stream().map(c -> c.getBienTheSanPham().getId()).toList();
+        // Đợt kiểm kê đang giữ khóa ở cửa hàng nhận: đánh dấu kệ và mã chưa nhận lại hàng Đạt được để màn báo ngay
+        // (chốt chặn thật vẫn là KhoaKiemKeGuard lúc xác nhận). Đọc thường như các đường chỉ hiển thị khác.
+        KhoaKiemKeGuard.TrangThaiKhoa khoa = khoaKiemKeGuard == null ? null : khoaKiemKeGuard.trangThaiHienThi(khoNhanId);
+        boolean coKhoa = khoa != null && !khoa.trong();
         List<TraHangDto.Ke> ke = keCuaKho(khoNhanId);
+        if (coKhoa) {
+            ke = ke.stream().map(k -> new TraHangDto.Ke(k.id(), k.ma(), k.conCho(), khoa.keDangKhoaToan(k.id()))).toList();
+        }
         Map<Integer, Integer> keGoiY = keGoiY(khoNhanId, don.getId(), bienTheIds, ke);
         List<TraHangDto.Dong> dong = new ArrayList<>();
         for (ChiTietDonBanHang ct : don.getChiTietDonBanHangs()) {
@@ -182,7 +192,9 @@ public class TraHangTaiQuayService {
                     TraHangQuyTac.donGiaThucTra(ct.getThanhTien(), ct.getTienGiamGia(), ct.getSoLuongDat()),
                     keGoiY.get(bt.getId()),
                     TraHangQuyTac.tienHoan(ct.getThanhTien(), ct.getTienGiamGia(), ct.getSoLuongDat(), tra,
-                            daHoan.getOrDefault(ct.getId(), BigDecimal.ZERO), ct.getSoLuongDat().subtract(tra).max(BigDecimal.ZERO))));
+                            daHoan.getOrDefault(ct.getId(), BigDecimal.ZERO), ct.getSoLuongDat().subtract(tra).max(BigDecimal.ZERO)),
+                    coKhoa && khoa.danhMucDangKhoa(bt.getSanPham() == null || bt.getSanPham().getDanhMuc() == null
+                            ? null : bt.getSanPham().getDanhMuc().getId())));
         }
 
         KhachHang kh = don.getKhachHang();
@@ -191,8 +203,7 @@ public class TraHangTaiQuayService {
                         tenKho(p.getKhoNhanId())))
                 .toList();
         return new TraHangDto.DonGoc(don.getId(), don.getSoDonHang(), thanhToan,
-                thanhToan == null ? null : thanhToan.plus(TraHangQuyTac.HAN_TRA),
-                thanhToan == null ? 0 : Math.max(0, Duration.between(thanhToan, bayGio).toDays()), quaHan,
+                TraHangQuyTac.hanTraDen(thanhToan), TraHangQuyTac.soNgayDaQua(thanhToan, bayGio), quaHan,
                 don.getKhoXuat().getId(), don.getKhoXuat().getTenKho(), khoNhan.getId(), khoNhan.getTenKho(),
                 !Objects.equals(don.getKhoXuat().getId(), khoNhan.getId()),
                 don.getNguoiTao() == null ? null : tenNguoi(don.getNguoiTao()),
@@ -211,6 +222,33 @@ public class TraHangTaiQuayService {
         if (!coQuyenKho(p.getKhoNhanId()) && !coQuyenKho(p.getKhoBanId())) {
             throw new CommonException(HttpStatus.FORBIDDEN, ThongDiep.of("traHang.khongCoQuyenXemPhieu"));
         }
+        return bienBan(p);
+    }
+
+    /**
+     * Các phiếu trả của một đơn bán, cũ trước (cột Chứng từ liên quan ở Chi tiết đơn bán hàng). Không kiểm quyền kho
+     * ở đây: màn chi tiết đơn đã kiểm phạm vi xem đơn trước khi gọi. Tên chủ tài khoản luôn bỏ (màn không hiện).
+     * {@code xemTaiChinh} = false (vai trò kho, không có quyền xem biên bản ở POS): bỏ thêm ngân hàng, số tài khoản, mã
+     * giao dịch và người / lý do duyệt quá hạn; vẫn giữ cách hoàn và số tiền hoàn (đã hiện ở khối tiền của đơn).
+     */
+    @Transactional(readOnly = true)
+    public List<TraHangDto.PhieuChiTiet> phieuCuaDon(Integer donBanHangId, boolean xemTaiChinh) {
+        return phieuTraHangRepository.findByDonBanHangIdOrderByIdAsc(donBanHangId).stream()
+                .map(this::bienBan)
+                .map(p -> anChoManDon(p, xemTaiChinh))
+                .toList();
+    }
+
+    static TraHangDto.PhieuChiTiet anChoManDon(TraHangDto.PhieuChiTiet p, boolean xemTaiChinh) {
+        return new TraHangDto.PhieuChiTiet(p.id(), p.soPhieu(), p.ngayTao(), p.soPhieuNhap(), p.donBanHangId(),
+                p.soDonHang(), p.thanhToanLuc(), p.khoBan(), p.khoNhan(), p.traCheo(), p.khachHang(), p.soDienThoai(),
+                p.nguoiLap(), p.quaHan(), xemTaiChinh ? p.nguoiDuyet() : null, xemTaiChinh ? p.lyDoDuyet() : null,
+                p.phuongThucHoan(), xemTaiChinh ? p.nganHang() : null, xemTaiChinh ? p.soTaiKhoan() : null, null,
+                xemTaiChinh ? p.maGiaoDich() : null, p.tongSoLuong(), p.soLuongDat(), p.soLuongLoi(),
+                p.tongTienHoan(), p.ghiChu(), p.dong());
+    }
+
+    private TraHangDto.PhieuChiTiet bienBan(PhieuTraHang p) {
         DonBanHang don = em.find(DonBanHang.class, p.getDonBanHangId());
         KhachHang kh = don.getKhachHang();
         List<TraHangDto.DongPhieu> dong = new ArrayList<>();
@@ -426,7 +464,7 @@ public class TraHangTaiQuayService {
                 """).setParameter("kho", khoId).setParameter("hd", IKiemKe.KE_HOAT_DONG)
                 .setParameter("day", IKiemKe.KE_DAY_HANG).getResultList();
         return rows.stream().map(r -> new TraHangDto.Ke(((Number) r[0]).intValue(), (String) r[1],
-                conCho(r[2] == null ? null : ((Number) r[2]).intValue(), ((Number) r[3]).intValue()))).toList();
+                conCho(r[2] == null ? null : ((Number) r[2]).intValue(), ((Number) r[3]).intValue()), false)).toList();
     }
 
     /** Số còn xếp thêm được; null khi kệ không đặt sức chứa (cùng quy ước SoTonKeService.kiemTraSucChua). */
@@ -436,7 +474,7 @@ public class TraHangTaiQuayService {
     }
 
     static boolean conChoXep(TraHangDto.Ke ke) {
-        return ke != null && (ke.conCho() == null || ke.conCho() > 0);
+        return ke != null && !ke.dangKiemKe() && (ke.conCho() == null || ke.conCho() > 0);
     }
 
     public Set<Integer> keHoatDongCuaKho(Integer khoId) {

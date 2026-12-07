@@ -42,5 +42,11 @@ public class TikTokPaymentDto implements Serializable {
 
     @JsonProperty("original_shipping_fee")
     String originalShippingFee;
+
+    @JsonProperty("shipping_fee_seller_discount")
+    String shippingFeeSellerDiscount;
+
+    @JsonProperty("shipping_fee_platform_discount")
+    String shippingFeePlatformDiscount;
 }
 

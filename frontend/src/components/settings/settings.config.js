@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Barcode, Boxes, Calculator, CreditCard, FileText, IdCard, PackageCheck, Percent, Printer, RefreshCcw, Store } from "lucide-react";
+import { ArrowLeftRight, Barcode, Boxes, Calculator, CreditCard, FileText, Hourglass, IdCard, PackageCheck, Percent, Printer, RefreshCcw, Store } from "lucide-react";
 import { t } from "@/i18n";
 
 /**
@@ -8,7 +8,7 @@ import { t } from "@/i18n";
  * - roles:     vai trò được mở trang (frontend chỉ là UX — backend @RequireAuth mới là chốt chặn thật).
  * - editRoles: vai trò được sửa; vai trò còn lại chỉ xem (tiêu đề hiện nhãn "Chỉ xem").
  *
- * Thứ tự theo luồng hàng, khớp sidebar chính: Cửa hàng (thiết lập chung) → Kho (nhập rồi tồn) → Bán hàng
+ * Thứ tự theo luồng hàng, khớp sidebar chính: Cửa hàng (thiết lập chung, sản phẩm) → Mua hàng → Kho (nhập rồi tồn) → Bán hàng
  * (tại quầy rồi kênh online) → Kế toán (xuất sang phần mềm kế toán). Mục đầu tiên vai trò được mở là trang /settings mở mặc định.
  */
 const QTV = "quan_tri_vien";
@@ -16,18 +16,23 @@ const QLK = "quan_ly_kho";
 
 export const SETTINGS_GROUPS = [
   { key: "cua-hang", label: t("Cửa hàng") },
+  { key: "mua-hang", label: t("Mua hàng") },
   { key: "kho", label: t("Kho") },
   { key: "ban-hang", label: t("Bán hàng") },
   { key: "ke-toan", label: t("Kế toán") },
 ];
 
 export const SETTINGS_PAGES = [
-  // ThongTinCongTyController: GET cho QTV và QLK; PUT, logo chỉ QTV (quản lý kho chỉ xem)
-  { key: "store", label: t("Thông tin cửa hàng"), to: "/settings/store", group: "cua-hang", icon: Store, roles: [QTV, QLK], editRoles: [QTV] },
-  // CauHinhMauInController: GET cho QTV và QLK; sửa, kích hoạt, xóa mẫu chỉ QTV (quản lý kho chỉ xem)
-  { key: "print", label: t("Mẫu in"), to: "/settings/print-templates", group: "cua-hang", icon: Printer, roles: [QTV, QLK], editRoles: [QTV] },
+  // SRS 4.4 "Print Template & Company Profile": chỉ quản trị viên. API đọc (GET /thong-tin-cong-ty, /cau-hinh-mau-in) vẫn
+  // mở cho mọi vai trò vì in chứng từ cần, chỉ trang cấu hình là đóng.
+  { key: "store", label: t("Thông tin cửa hàng"), to: "/settings/store", group: "cua-hang", icon: Store, roles: [QTV], editRoles: [QTV] },
+  { key: "print", label: t("Mẫu in"), to: "/settings/print-templates", group: "cua-hang", icon: Printer, roles: [QTV], editRoles: [QTV] },
+  // Sản phẩm (mã vạch, tem) là dữ liệu gốc nên đứng trước mua hàng: menu không hiện tên nhóm, nằm giữa Báo giá nhà cung cấp
+  // và Nhập kho thì đọc như chen giữa hai bước mua → nhận hàng.
   // Sản phẩm, Nhập kho, Tồn kho, Khách hàng, Đồng bộ kênh bán: GET /dieu-hanh-he-thong/cau-hinh cho QTV và QLK; PUT chỉ QTV
-  { key: "product", label: t("Sản phẩm"), to: "/settings/product", group: "kho", icon: Barcode, roles: [QTV, QLK], editRoles: [QTV] },
+  { key: "product", label: t("Sản phẩm"), to: "/settings/product", group: "cua-hang", icon: Barcode, roles: [QTV, QLK], editRoles: [QTV] },
+  // Số ngày chờ báo giá (RFQ_RESPONSE_DAYS) qua /dieu-hanh-he-thong/cau-hinh: GET cho QTV và QLK; PUT chỉ QTV
+  { key: "purchasing", label: t("Báo giá nhà cung cấp"), to: "/settings/purchasing", group: "mua-hang", icon: Hourglass, roles: [QTV, QLK], editRoles: [QTV] },
   { key: "inbound", label: t("Nhập kho"), to: "/settings/inbound", group: "kho", icon: PackageCheck, roles: [QTV, QLK], editRoles: [QTV] },
   { key: "stock", label: t("Tồn kho"), to: "/settings/stock", group: "kho", icon: Boxes, roles: [QTV, QLK], editRoles: [QTV] },
   // Ai được xử lý chênh lệch khi nhận hàng chuyển kho (CHUYEN_KHO_QUYEN_XU_LY_LECH) qua /dieu-hanh-he-thong/cau-hinh
@@ -42,8 +47,8 @@ export const SETTINGS_PAGES = [
   { key: "vat", label: t("Thuế GTGT"), to: "/settings/vat", group: "ban-hang", icon: Percent, roles: [QTV, QLK], editRoles: [QTV] },
   // Đồng bộ kênh bán: SRS 4.4 "Omnichannel Integration" chỉ quản trị viên
   { key: "sync", label: t("Đồng bộ kênh bán"), to: "/settings/sync", group: "ban-hang", icon: RefreshCcw, roles: [QTV], editRoles: [QTV] },
-  // KeToanController: chỉ QTV (chưa có vai trò kế toán)
-  { key: "accounting", label: t("Xuất kế toán"), to: "/settings/accounting", group: "ke-toan", icon: Calculator, roles: [QTV], editRoles: [QTV] },
+  // SRS 4.4 "VAT Rate & Accounting Config": quản lý kho xem tài khoản MISA (GET /ke-toan/cau-hinh); lưu, xuất lô chỉ QTV
+  { key: "accounting", label: t("Xuất kế toán"), to: "/settings/accounting", group: "ke-toan", icon: Calculator, roles: [QTV, QLK], editRoles: [QTV] },
 ];
 
 /** Vai trò được mở ít nhất một trang cấu hình. */

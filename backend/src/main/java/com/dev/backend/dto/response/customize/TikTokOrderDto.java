@@ -93,6 +93,43 @@ public class TikTokOrderDto implements Serializable {
     @JsonProperty("line_items")
     List<TikTokOrderItemDto> lineItems;
 
+    /**
+     * Lấy tiền hàng niêm yết (trước giảm giá sàn/shop).
+     * Ưu tiên {@code payment.original_total_product_price}; fallback cộng {@code line_items[].original_price}.
+     */
+    public java.math.BigDecimal layTienHangNiemYet() {
+        if (payment != null && payment.getOriginalTotalProductPrice() != null
+                && !payment.getOriginalTotalProductPrice().isBlank()) {
+            try {
+                java.math.BigDecimal val = new java.math.BigDecimal(payment.getOriginalTotalProductPrice().trim());
+                if (val.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    return val;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if (lineItems != null && !lineItems.isEmpty()) {
+            java.math.BigDecimal sum = java.math.BigDecimal.ZERO;
+            for (TikTokOrderItemDto item : lineItems) {
+                if (item == null) {
+                    continue;
+                }
+                String raw = item.getOriginalPrice() != null ? item.getOriginalPrice() : item.getSalePrice();
+                if (raw != null && !raw.isBlank()) {
+                    try {
+                        int qty = item.getQuantity() != null && item.getQuantity() > 0 ? item.getQuantity() : 1;
+                        sum = sum.add(new java.math.BigDecimal(raw.trim()).multiply(java.math.BigDecimal.valueOf(qty)));
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+            }
+            if (sum.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                return sum;
+            }
+        }
+        return null;
+    }
+
     /** Lấy warehouse_id chuẩn hóa từ payload đơn TikTok Shop (null nếu trống). */
     public String resolveWarehouseId() {
         return (warehouseId != null && !warehouseId.isBlank()) ? warehouseId.trim() : null;

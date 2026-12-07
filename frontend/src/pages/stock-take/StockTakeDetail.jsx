@@ -20,6 +20,7 @@ import HopRaLaiKiemKe from "@/components/kiem-ke/HopRaLaiKiemKe";
 import ThanhQuetKiemKe from "@/components/kiem-ke/ThanhQuetKiemKe";
 import TomTatKiemKe from "@/components/kiem-ke/TomTatKiemKe";
 import XemTruocPhamVi from "@/components/kiem-ke/XemTruocPhamVi";
+import NutGoVanDe from "@/components/kiem-ke/NutGoVanDe";
 import useLuuSoDem from "@/components/kiem-ke/useLuuSoDem";
 import {
   BO_LOC,
@@ -895,9 +896,7 @@ function ManKiemKe({ dotId }) {
                 loi={qXem.error && !qXem.loading ? getApiErrorMessage(qXem.error, t("lỗi kết nối")) : null}
                 onThuLai={qXem.reload}
                 cheDo={theoDanhMuc ? "theo_lo" : "toan_ke"}
-                nutCuaVanDe={(v) =>
-                  /hàng chưa có kệ/i.test(v.noiDungGoc ?? v.noiDung) ? <NutChu onClick={() => navigate(`/warehouse/unshelved?khoId=${dot.kho?.id}&tuDot=${dot.id}`)}>{t("Xếp kệ")}</NutChu> : null
-                }
+                nutCuaVanDe={(v) => <NutGoVanDe v={v} khoId={dot.kho?.id} dotId={dot.id} onMo={navigate} />}
               />
             </section>
           ) : tt === TT_DOT.DA_HUY && !dot.ngayBatDau ? (

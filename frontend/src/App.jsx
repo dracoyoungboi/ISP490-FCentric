@@ -397,7 +397,7 @@ const CAY_DUONG_DAN = (
         <Route path="/sales-orders" element={<DonBanHangList />} />
         <Route path="/sales-orders/:id" element={<DonBanHangDetail />} />
       </Route>
-      {/* Đã bỏ báo giá bán và màn Tạo đơn bán (chỉ bán lẻ): đường dẫn cũ về danh sách đơn bán */}
+      {/* Đơn bán chỉ tạo từ quầy POS và sàn: đường dẫn cũ của màn tạo đơn thủ công về danh sách đơn bán */}
       <Route path="/sales-orders/create" element={<Navigate to="/sales-orders" replace />} />
       <Route path="/sales-quotations/*" element={<Navigate to="/sales-orders" replace />} />
 
@@ -477,6 +477,7 @@ const CAY_DUONG_DAN = (
           <Route path="inbound" element={<OperationsSettingsPage key="inbound" part="inbound" />} />
           <Route path="documents" element={<OperationsSettingsPage key="documents" part="documents" />} />
           <Route path="transfer" element={<OperationsSettingsPage key="transfer" part="transfer" />} />
+          <Route path="purchasing" element={<OperationsSettingsPage key="purchasing" part="purchasing" />} />
           <Route path="store" element={<StoreSettingsPage />} />
           <Route path="payment" element={<PaymentSettingsPage />} />
           <Route path="vat" element={<VatSettingsPage />} />
@@ -490,7 +491,7 @@ const CAY_DUONG_DAN = (
 
       {/* Trình sửa mẫu in một màn (xem trước + chỉnh sửa): toàn chiều rộng, ngoài khung Cấu hình.
           Đường dẫn cũ (trang xem mẫu, /edit, theo định danh mẫu) chuyển về trình sửa của loại chứng từ.
-          Chỉ quản trị viên (sửa mẫu in); quản lý kho xem danh sách mẫu ở Cấu hình › Mẫu in. */}
+          Chỉ quản trị viên (SRS 4.4 "Print Template": cả danh sách mẫu ở Cấu hình › Mẫu in cũng chỉ quản trị viên). */}
       <Route element={<RequireRole roles={["quan_tri_vien"]} />}>
         <Route path="/settings/print-templates/:documentType" element={<PrintTemplateEditorPage />} />
         <Route path="/settings/print-templates/:documentType/edit" element={<MauInRedirect />} />

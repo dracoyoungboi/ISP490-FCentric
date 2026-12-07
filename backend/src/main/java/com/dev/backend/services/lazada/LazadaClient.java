@@ -250,6 +250,176 @@ public class LazadaClient {
     }
 
     /**
+     * Lấy chi tiết giao dịch tài chính đơn hàng từ Lazada (/finance/transaction/details/get).
+     */
+    public JsonNode getTransactionDetails(String appKey, String appSecret, String accessToken,
+                                          String orderId, Instant startTime, Instant endTime) {
+        if (orderId == null || orderId.isBlank()) {
+            return null;
+        }
+        try {
+            String apiPath = "/finance/transaction/details/get";
+            java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")
+                    .withZone(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+            Instant start = startTime != null ? startTime : Instant.now().minusSeconds(90L * 86400);
+            Instant end = endTime != null ? endTime : Instant.now();
+
+            Map<String, String> params = new HashMap<>();
+            params.put("app_key", appKey.trim());
+            params.put("access_token", accessToken.trim());
+            params.put("trade_order_id", orderId.trim());
+            params.put("start_time", fmt.format(start));
+            params.put("end_time", fmt.format(end));
+            params.put("limit", "500");
+            params.put("offset", "0");
+            params.put("timestamp", String.valueOf(System.currentTimeMillis()));
+            params.put("sign_method", LazadaSignatureHelper.SIGN_METHOD_SHA256);
+
+            String sign = LazadaSignatureHelper.calculateSignature(apiPath, params, appSecret);
+            params.put("sign", sign);
+            return executeGet(API_GATEWAY_VN + apiPath, params);
+        } catch (Exception ex) {
+            log.warn("[LazadaClient] Lỗi lấy giao dịch tài chính đơn {}: {}", orderId, ex.getMessage());
+            return null;
+        }
+    }
+
+    public static com.dev.backend.dto.response.customize.TaiChinhDonSanDto parseFinanceToTaiChinh(
+            JsonNode txResp, JsonNode orderNode, List<JsonNode> itemNodes) {
+        if (txResp == null || !"0".equals(txResp.path("code").asText(""))) {
+            return null;
+        }
+        JsonNode data = txResp.path("data");
+        if (!data.isArray() || data.isEmpty()) {
+            return null;
+        }
+
+        com.dev.backend.dto.response.customize.TaiChinhDonSanDto dto = buildProvisionalTaiChinhFromOrder(orderNode, itemNodes);
+        java.math.BigDecimal netTotal = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal itemPriceCreditTotal = java.math.BigDecimal.ZERO;
+        boolean hasRealTx = false;
+        List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> phuPhi = new java.util.ArrayList<>();
+        List<com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc> thue = new java.util.ArrayList<>();
+        java.math.BigDecimal shipActual = java.math.BigDecimal.ZERO;
+
+        for (JsonNode tx : data) {
+            java.math.BigDecimal amt = parseLzdDecimal(tx.get("amount"));
+            if (amt == null) {
+                continue;
+            }
+            if (amt.compareTo(java.math.BigDecimal.ZERO) != 0 || !tx.path("statement").asText("").isBlank()) {
+                hasRealTx = true;
+            }
+            netTotal = netTotal.add(amt);
+            String feeName = tx.path("fee_name").asText("").trim();
+            String feeLower = feeName.toLowerCase(java.util.Locale.ROOT);
+            if (amt.compareTo(java.math.BigDecimal.ZERO) > 0 && feeLower.contains("item price credit")) {
+                itemPriceCreditTotal = itemPriceCreditTotal.add(amt);
+            }
+            if (amt.compareTo(java.math.BigDecimal.ZERO) < 0) {
+                if (feeLower.contains("vat") || feeLower.contains("tax") || feeLower.contains("wht")
+                        || feeLower.contains("thuế") || feeLower.contains("gtgt") || feeLower.contains("tncn")) {
+                    thue.add(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
+                            .ma(tx.path("fee_type").asText("tax"))
+                            .nhan(feeName.isEmpty() ? "Thuế sàn" : feeName)
+                            .soTien(amt)
+                            .build());
+                } else if (feeLower.contains("shipping") && !feeLower.contains("paid by customer")) {
+                    shipActual = shipActual.add(amt);
+                } else {
+                    phuPhi.add(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc.builder()
+                            .ma(tx.path("fee_type").asText("fee"))
+                            .nhan(feeName.isEmpty() ? "Phí sàn Lazada" : feeName)
+                            .soTien(amt)
+                            .build());
+                }
+            }
+        }
+        if (!hasRealTx) {
+            return null;
+        }
+        if (dto.getTienHangNiemYet() == null && itemPriceCreditTotal.compareTo(java.math.BigDecimal.ZERO) > 0) {
+            dto.setTienHangNiemYet(itemPriceCreditTotal);
+        }
+        java.math.BigDecimal tongPhuPhi = phuPhi.stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+        java.math.BigDecimal tongThue = thue.stream()
+                .map(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.KhoanMuc::getSoTien)
+                .reduce(java.math.BigDecimal.ZERO, java.math.BigDecimal::add);
+
+        dto.setTrangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_DA_QUYET_TOAN);
+        dto.setPhiVanChuyenThucTe(shipActual.compareTo(java.math.BigDecimal.ZERO) != 0 ? shipActual : null);
+        dto.setDanhSachPhuPhi(phuPhi.isEmpty() ? null : phuPhi);
+        dto.setTongPhuPhiSan(tongPhuPhi);
+        dto.setDanhSachThue(thue.isEmpty() ? null : thue);
+        dto.setTongThueSan(tongThue);
+        dto.setDoanhThuThucNhan(netTotal);
+        dto.setCapNhatLuc(Instant.now().toString());
+        return dto;
+    }
+
+    public static com.dev.backend.dto.response.customize.TaiChinhDonSanDto buildProvisionalTaiChinhFromOrder(
+            JsonNode orderNode, List<JsonNode> itemNodes) {
+        java.math.BigDecimal tienHangNiemYet = java.math.BigDecimal.ZERO;
+        if (itemNodes != null) {
+            for (JsonNode item : itemNodes) {
+                java.math.BigDecimal p = parseLzdDecimal(item.get("item_price"));
+                if (p == null || p.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                    p = parseLzdDecimal(item.get("paid_price"));
+                }
+                if (p != null && p.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    java.math.BigDecimal qty = parseLzdDecimal(item.get("quantity"));
+                    if (qty == null || qty.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+                        qty = java.math.BigDecimal.ONE;
+                    }
+                    tienHangNiemYet = tienHangNiemYet.add(p.multiply(qty));
+                }
+            }
+        }
+        java.math.BigDecimal price = orderNode != null ? parseLzdDecimal(orderNode.get("price")) : null;
+        if (tienHangNiemYet.compareTo(java.math.BigDecimal.ZERO) <= 0 && price != null) {
+            tienHangNiemYet = price;
+        }
+        java.math.BigDecimal voucherSeller = orderNode != null ? parseLzdAbs(orderNode.get("voucher_seller")) : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal voucherPlatform = orderNode != null ? parseLzdAbs(orderNode.get("voucher_platform")) : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal phiVcNguoiMua = orderNode != null ? parseLzdAbs(orderNode.get("shipping_fee")) : java.math.BigDecimal.ZERO;
+        java.math.BigDecimal tongKhachTra = price != null ? price.add(phiVcNguoiMua) : null;
+
+        return com.dev.backend.dto.response.customize.TaiChinhDonSanDto.builder()
+                .kenh("LAZADA")
+                .trangThaiQuyetToan(com.dev.backend.dto.response.customize.TaiChinhDonSanDto.TRANG_THAI_TAM_TINH)
+                .tienHangNiemYet(tienHangNiemYet.compareTo(java.math.BigDecimal.ZERO) > 0 ? tienHangNiemYet : null)
+                .giamGiaShop(voucherSeller.compareTo(java.math.BigDecimal.ZERO) > 0 ? voucherSeller.negate() : null)
+                .troGiaSan(voucherPlatform.compareTo(java.math.BigDecimal.ZERO) > 0 ? voucherPlatform : null)
+                .phiVanChuyenNguoiMua(phiVcNguoiMua)
+                .doanhThuThucNhan(null)
+                .tongKhachTra(tongKhachTra)
+                .capNhatLuc(Instant.now().toString())
+                .build();
+    }
+
+    private static java.math.BigDecimal parseLzdDecimal(JsonNode node) {
+        if (node == null || node.isMissingNode() || node.isNull()) {
+            return null;
+        }
+        String raw = node.asText("").replace(",", "").trim();
+        if (raw.isEmpty()) {
+            return null;
+        }
+        try {
+            return new java.math.BigDecimal(raw);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static java.math.BigDecimal parseLzdAbs(JsonNode node) {
+        java.math.BigDecimal v = parseLzdDecimal(node);
+        return v != null ? v.abs() : java.math.BigDecimal.ZERO;
+    }
+
+    /**
      * Lấy thông tin mã vận đơn (tracking_code), package_id và đơn vị vận chuyển từ Lazada (/order/items/get).
      */
     public com.dev.backend.dto.response.customize.LazadaOrderTrackingDto getOrderTracking(String appKey, String appSecret, String accessToken, String orderId) {

@@ -22,10 +22,12 @@ import {
 } from "@/components/chung-tu/thoiHanThaoTac";
 import BangHangBan from "@/components/ban-hang/BangHangBan";
 import TongTienBan from "@/components/ban-hang/TongTienBan";
+import GoiYThucNhanSan from "@/components/ban-hang/chi-tiet-don-ban/GoiYThucNhanSan";
 import { idKho } from "@/components/ban-hang/chonKho";
 import HopGuiSangKho from "@/components/ban-hang/chi-tiet-don-ban/HopGuiSangKho";
 import ThuocTinhDonBan from "@/components/ban-hang/chi-tiet-don-ban/ThuocTinhDonBan";
 import DaiThieuTonKhoXuat from "@/components/ban-hang/chi-tiet-don-ban/DaiThieuTonKhoXuat";
+import NhanTraHang from "@/components/ban-hang/chi-tiet-don-ban/NhanTraHang";
 import {
   buocDonBan,
   cauLechDong,
@@ -35,6 +37,7 @@ import {
   duongDanChuyenKhoBu,
   gioNgay,
   hauQuaHuy,
+  hienThiThucNhanDon,
   laDonBaSan,
   laDonSan,
   laDonTaiQuay,
@@ -46,6 +49,7 @@ import {
   thieuTonDonBan,
   thongBaoDonBan,
   tienDonBan,
+  traHangCuaDon,
 } from "@/components/ban-hang/chi-tiet-don-ban/tinhDonBan";
 import MockModeNotice from "@/components/shared/MockModeNotice";
 import StatusBadge from "@/components/shared/StatusBadge";
@@ -108,6 +112,26 @@ function ChiTietDonBanHang({ id }) {
   const don = ct?.donBanHang ?? null;
   const laPos = laDonTaiQuay(ct);
   const laSan = laDonSan(don);
+  const taiChinhSan = ct?.taiChinhSan ?? null;
+  const [dangLamMoiTaiChinh, setDangLamMoiTaiChinh] = useState(false);
+
+  const handleLamMoiTaiChinh = useCallback(async () => {
+    if (!id || dangLamMoiTaiChinh) return;
+    setDangLamMoiTaiChinh(true);
+    try {
+      const res = await donBanHangService.lamMoiTaiChinhSan(id);
+      if (res?.data?.trangThaiQuyetToan === "DA_QUYET_TOAN") {
+        toast.success(res?.message || t("Đã cập nhật dữ liệu đối soát từ sàn."));
+      } else {
+        toast.info(res?.message || t("Đơn hàng chưa được sàn quyết toán."));
+      }
+      q.reload();
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t("Không thể cập nhật dữ liệu đối soát từ sàn.")));
+    } finally {
+      setDangLamMoiTaiChinh(false);
+    }
+  }, [id, dangLamMoiTaiChinh, q]);
 
   const [hop, setHop] = useState(""); // "" | "guiKho" | "huy" | "daGiao" | "hoanTra"
   const [buocThuCongKho, setBuocThuCongKho] = useState(false); // true chỉ khi API gửi tự động lỗi cần chọn thủ công
@@ -165,6 +189,7 @@ function ChiTietDonBanHang({ id }) {
   const buoc = buocDonBan(ct);
   const tien = tienDonBan(don, dong, { laSan });
   const thanhToan = thanhToanDonBan(ct);
+  const traHang = traHangCuaDon(ct);
 
   // ── Thao tác ────────────────────────────────────────────────────────────
   const guiThangKhoHienTai = async () => {
@@ -448,9 +473,23 @@ function ChiTietDonBanHang({ id }) {
   // Thiếu số của máy chủ thì hiện "—" (không ghi "0 ₫" như thể khách đưa 0 đồng)
   const tienHoacTrong = (so) => (so == null || so === "" ? null : formatCurrency(so));
   const mucTien = [
-    { ma: "hang", nhan: t("Tiền hàng"), giaTri: formatCurrency(tien.tienHang) },
+    { ma: "hang", nhan: laSan ? t("Tiền hàng niêm yết") : t("Tiền hàng"), giaTri: formatCurrency(tien.tienHang) },
     { ma: "phi", nhan: t("Phí vận chuyển"), giaTri: formatCurrency(tien.phi) },
-    { ma: "tong", nhan: t("Tổng cộng"), giaTri: formatCurrency(tien.tongCong), tong: true },
+    {
+      ma: "tong",
+      nhan: laSan ? t("Tiền hàng thực nhận") : t("Tổng cộng"),
+      giaTri: laSan ? hienThiThucNhanDon(don, formatCurrency, { taiChinhSan }) : formatCurrency(tien.tongCong),
+      tong: true,
+      goiY: laSan && laBan ? (
+        <GoiYThucNhanSan
+          tenKenh={tenKenh}
+          taiChinh={taiChinhSan}
+          daHuy={Number(don?.trangThai) === 4}
+          onLamMoi={handleLamMoiTaiChinh}
+          dangLamMoi={dangLamMoiTaiChinh}
+        />
+      ) : null,
+    },
     // Thuế GTGT chụp lúc chốt đơn (giá đã gồm thuế, tách ngược từ tổng cộng): phần "trong đó" ngay dưới Tổng cộng, như
     // bản in hóa đơn — không xếp trước tổng để khỏi đọc thành thuế cộng thêm
     ...(don.thueSuatGtgt != null && don.tienThueGtgt != null ? [
@@ -463,6 +502,18 @@ function ChiTietDonBanHang({ id }) {
     // Trả kết hợp tại quầy: phần tiền mặt khách trả trước và phần quét QR payOS
     thanhToan.ketHop ? { ma: "tien-mat", nhan: t("Tiền mặt"), giaTri: formatCurrency(thanhToan.ketHop.tienMat) } : null,
     thanhToan.ketHop ? { ma: "qr", nhan: "QR payOS", giaTri: formatCurrency(thanhToan.ketHop.qr) } : null,
+    // Khách đã trả hàng: Tổng cộng giữ số của hóa đơn gốc, phần hoàn và số thực thu tách thành nhóm riêng bên dưới
+    traHang
+      ? {
+        ma: "da-hoan",
+        nhan: t("Đã hoàn khách ({{so}} phiếu trả)", { count: traHang.phieu.length, so: soVN(traHang.phieu.length) }),
+        giaTri: `−${formatCurrency(traHang.daHoan)}`,
+        vach: true,
+      }
+      : null,
+    traHang
+      ? { ma: "thuc-thu", nhan: t("Thực thu sau trả"), giaTri: formatCurrency(Number(tien.tongCong) - traHang.daHoan), dam: true }
+      : null,
   ];
 
   const tieuDeHuy = t("Hủy đơn {{so}}?", { so });
@@ -475,6 +526,7 @@ function ChiTietDonBanHang({ id }) {
           <DauChungTu
             ma={so}
             trangThai={{ label: getDonBanHangStatus(don.trangThai).label, quyTrinh: "donBan" }}
+            nhanPhu={traHang ? <NhanTraHang traHang={traHang} /> : null}
             dongPhu={[
               nguon,
               bang.rong ? t("chưa có sản phẩm") : <b key="bt" className="font-semibold text-bo-foreground">{t("{{so}} biến thể", { count: bang.tong.soDong, so: soVN(bang.tong.soDong) })}</b>,
@@ -505,7 +557,7 @@ function ChiTietDonBanHang({ id }) {
             <TongTienBan
               trai={khoiThanhToan}
               muc={mucTien}
-              chuThich={tien.lechTong ? cauLechTong({ laSan, tenKenh }) : null}
+              chuThich={!laSan && tien.lechTong ? cauLechTong({ laSan, tenKenh }) : null}
             />
           </BangHangBan>
         }

@@ -5,7 +5,7 @@ import { productService } from "@/services/productService.js";
 import { thuongHieuService } from "@/services/thuongHieuService.js";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { toast } from "@/lib/thongBaoNhanh";
-import { Eye, Edit, Package, Plus, ChevronDown, Check, CircleCheck, Info, SearchX, Ban, RotateCcw, X } from "lucide-react";
+import { Eye, Edit, Package, Plus, ChevronDown, Check, CircleCheck, SearchX, Ban, RotateCcw, X } from "lucide-react";
 import { useToggle } from "@/hooks/useToggle";
 import { useIsMobile } from "@/hooks/use-mobile";
 import AddProductModal from "@/pages/product/components/product/AddProductModal";
@@ -27,6 +27,7 @@ import LoadingState from "@/components/shared/LoadingState";
 import SearchInput from "@/components/shared/SearchInput";
 import StatusBadge from "@/components/shared/StatusBadge";
 import StatusTabs from "@/components/shared/StatusTabs";
+import NutGiaiThich from "@/components/shared/NutGiaiThich";
 import TableShell from "@/components/shared/TableShell";
 import TablePagination from "@/components/shared/TablePagination";
 import { RowActionButton, RowActions } from "@/components/shared/RowActions";
@@ -50,11 +51,17 @@ import { VAI_TRO_SUA_SAN_PHAM } from "@/constants/vaiTroTheoNghiepVu";
 
 // Tab trạng thái (bố cục A+G): mã tab nằm trên URL ?trangThai=, `trangThai` là giá trị gửi API.
 // "Hết hàng" ở đây = hết trên mọi kho (backend tự tính lại 1/0 theo tồn kho các biến thể),
-// khác "Hết hàng" theo từng kho ở Báo cáo tồn kho → có chú thích khi rê chuột.
+// khác "Hết hàng" theo từng kho ở Báo cáo tồn kho → có nút "i" giải thích cạnh tab.
 const STATUS_TABS = [
     { value: "tat-ca", label: t("Tất cả"), trangThai: "ALL" },
     { value: "con-hang", label: t("Còn hàng"), trangThai: "1" },
-    { value: "het-hang", label: t("Hết hàng"), trangThai: "0", hint: t("Hết hàng ở mọi kho") },
+    {
+        value: "het-hang",
+        label: t("Hết hàng"),
+        trangThai: "0",
+        hint: t("Hết hàng ở mọi kho"),
+        hintChiTiet: t("Sản phẩm còn hàng ở ít nhất một kho vẫn nằm ở tab Còn hàng. Xem số tồn theo từng kho ở Báo cáo tồn kho."),
+    },
     { value: "ngung-hoat-dong", label: t("Ngừng hoạt động"), trangThai: "2" },
 ];
 const STATUS_TAB_VALUES = STATUS_TABS.map((tab) => tab.value);
@@ -187,15 +194,18 @@ function TonKhiNgung({ product, className = "" }) {
 const O_GIA_DIEN_THOAI =
     "flex h-9 w-full items-center gap-2 rounded-md border border-bo-border bg-bo-surface pl-3 pr-3 text-sm focus-within:border-bo-primary focus-within:ring-2 focus-within:ring-bo-primary/15";
 
-// Nhãn tab kèm chú thích khi rê chuột (StatusTabs hiện `label` nguyên trạng nên truyền được phần tử).
-function TabLabel({ label, hint }) {
-    if (!hint) return label;
+// Nút "i" cạnh tab có chú thích: bấm (cả trên điện thoại) mới mở hộp giải thích, không đổi tab.
+function GiaiThichTab({ tab }) {
+    if (!tab.hint) return null;
     return (
-        <span title={hint} className="inline-flex items-center gap-1">
-            {label}
-            <Info className="size-3.5 shrink-0 text-slate-400" aria-hidden="true" />
-            <span className="sr-only">({hint.toLowerCase()})</span>
-        </span>
+        <NutGiaiThich
+            label={t("Giải thích tab {{tab}}", { tab: tab.label })}
+            tieuDe={tab.hint}
+            className="size-6 [&>svg]:size-3.5"
+            classNameHop="w-72"
+        >
+            {tab.hintChiTiet}
+        </NutGiaiThich>
     );
 }
 
@@ -491,7 +501,8 @@ export default function ProductList() {
     // Số chỉ hiện khi đã đếm xong và danh sách không lỗi (R9); số 0 tự ẩn trong StatusTabs.
     const statusTabs = STATUS_TABS.map((tab0) => ({
         value: tab0.value,
-        label: <TabLabel label={tab0.label} hint={tab0.hint} />,
+        label: tab0.label,
+        giaiThich: <GiaiThichTab tab={tab0} />,
         count: loadError ? null : soTheoTab[tab0.value],
     }));
     const emptyTabLabel = STATUS_TABS.find((tab0) => tab0.value === tab)?.label;

@@ -231,7 +231,8 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         return switch (ma) {
             case MA_KENH_SHOPIFY -> "Shopify";
             case "LAZADA" -> "Lazada";
-            case "TIKTOK" -> "TikTok Shop";
+            case "TIKTOK", "TIKTOK_SHOP" -> "TikTok Shop";
+            case MA_KENH_SHOPEE, MA_KENH_SHOPEE_OFFICIAL -> "Shopee";
             default -> maKenh == null || maKenh.isBlank() ? "sàn này" : maKenh.trim();
         };
     }
@@ -266,6 +267,10 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         this(kenhBanHangRepository, paymentSecretCipher, lichSuThayDoiService, nguoiDungRepository, null);
     }
 
+    /**
+     * Đọc cấu hình kết nối hiện tại của kênh Shopify (domain, trạng thái token, chế độ khóa/OAuth)
+     * và trả về mã mask an toàn cho Frontend — tuyệt đối không trả raw token/secret ra API.
+     */
     @Override
     @Transactional(readOnly = true)
     public ShopifyConfigResponse getShopifyConfig() {
