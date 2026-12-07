@@ -9,8 +9,10 @@ import com.dev.backend.constant.variables.IRoleType;
 import com.dev.backend.customizeanotation.RequireAuth;
 import com.dev.backend.dto.request.CapNhatLienKetRequest;
 import com.dev.backend.dto.request.CapNhatTrangThaiLienKetHangLoatRequest;
+import com.dev.backend.dto.request.CapNhatTuSanRequest;
 import com.dev.backend.dto.request.DayChonLienKetRequest;
 import com.dev.backend.dto.request.DayTonKenhRequest;
+import com.dev.backend.dto.request.NhapSanPhamTuSanRequest;
 import com.dev.backend.dto.request.XoaLienKetHangLoatRequest;
 import com.dev.backend.dto.request.KenhBanHangCaiDatRequest;
 import com.dev.backend.dto.request.KenhCauHinhDongBoRequest;
@@ -32,6 +34,7 @@ import com.dev.backend.dto.response.entities.ShopifyConfigResponse;
 import com.dev.backend.services.KenhBanHangDongBoService;
 import com.dev.backend.services.KenhBanHangService;
 import com.dev.backend.services.impl.entities.DongBoNgayService;
+import com.dev.backend.services.impl.entities.KenhBanHangNhapSanPhamService;
 import com.dev.backend.services.impl.entities.KenhCauHinhDongBoService;
 import com.dev.backend.services.impl.entities.KenhThongKeDonService;
 import com.dev.backend.services.impl.entities.NgatKetNoiKenhService;
@@ -72,6 +75,7 @@ public class KenhBanHangController {
 
     KenhBanHangService kenhBanHangService;
     KenhBanHangDongBoService kenhBanHangDongBoService;
+    KenhBanHangNhapSanPhamService kenhBanHangNhapSanPhamService;
     KenhCauHinhDongBoService kenhCauHinhDongBoService;
     KenhThongKeDonService kenhThongKeDonService;
     DongBoNgayService dongBoNgayService;
@@ -696,6 +700,36 @@ public class KenhBanHangController {
                         .status(HttpStatus.OK.value())
                         .data(kenhBanHangDongBoService.taiSanPhamTuKenh(maKenh))
                         .message(ThongDiep.dich("kenhBan.taiSanPhamTuKenhThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/nhap-tu-san")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Nhập và liên kết sản phẩm mới từ sàn thương mại điện tử về FCentric")
+    public ResponseEntity<ResponseData<NhapSanPhamTuSanResultDto>> nhapSanPhamTuSan(
+            @PathVariable String maKenh,
+            @Valid @RequestBody NhapSanPhamTuSanRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<NhapSanPhamTuSanResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangNhapSanPhamService.nhapSanPhamTuSan(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.nhapSanPhamTuSanThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/cap-nhat-tu-san")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Cập nhật chọn lọc tên hoặc giá bán từ sàn về dữ liệu gốc FCentric")
+    public ResponseEntity<ResponseData<CapNhatTuSanResultDto>> capNhatTuSan(
+            @PathVariable String maKenh,
+            @Valid @RequestBody CapNhatTuSanRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<CapNhatTuSanResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangNhapSanPhamService.capNhatTuSan(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.capNhatTuSanThanhCong"))
                         .build()
         );
     }
