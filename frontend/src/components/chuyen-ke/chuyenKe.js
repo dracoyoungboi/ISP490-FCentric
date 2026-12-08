@@ -39,40 +39,101 @@ export function dongDaChon(dsDong, chon) {
 
 export const tongSoLuong = (ds) => (ds ?? []).reduce((s, d) => s + (d.soLuong ?? 0), 0);
 
-/**
- * Phân bổ tổng cần cất vào các kệ đích theo thứ tự quét (luồng chính + A3.1 tách cất): mỗi kệ nhận tối đa phần còn
- * trống. Kệ có `vuot` (quản lý kho cho cất vượt) nhận tối đa `toiDa` — số đã duyệt lúc bấm cất vượt, không quá sức chứa
- * + 10%; tăng số sau đó thì phần thêm lại cần kệ khác (hỏi lại A3). Trả `{ phan: [{ ...dich, nhan }], conLai }`.
- */
-export function phanBoKeDich(tong, dsDich) {
-  let conLai = Math.max(0, tong);
-  const phan = (dsDich ?? []).map((d) => {
-    const gioiHan = d.vuot ? Math.max(conTrongCua(d.ke), Math.min(d.toiDa ?? Infinity, toiDaVuotCua(d.ke))) : conTrongCua(d.ke);
-    const nhan = Math.min(conLai, gioiHan);
-    conLai -= nhan;
-    return { ...d, nhan };
+// ── Kệ đích chốt số theo lô ──
+// Mỗi kệ đích `{ ke, vuot?, lo: { [loHangId]: soLuong } }` giữ đúng số của từng lô đã chốt lúc thêm kệ. Đổi số lượng ở
+// bảng lô không chia lại các kệ đã chọn: phần tăng thêm nằm ở "chưa có kệ", phần đã xếp kệ không bớt được.
+
+/** Số kệ `d` nhận (tổng các lô đã chốt). */
+export const nhanCua = (d) => Object.values(d?.lo ?? {}).reduce((s, x) => s + (x > 0 ? x : 0), 0);
+
+/** Số đã xếp kệ của từng lô: `{ [loHangId]: so }`. */
+export function daXepTheoLo(dsDich) {
+  const kq = {};
+  for (const d of dsDich ?? []) for (const [id, x] of Object.entries(d.lo ?? {})) if (x > 0) kq[id] = (kq[id] ?? 0) + x;
+  return kq;
+}
+
+/** Kệ đích kèm số nhận (`nhan`), theo thứ tự cất. */
+export const phanTheoKe = (dsDich) => (dsDich ?? []).map((d) => ({ ...d, nhan: nhanCua(d) }));
+
+/** Phần chưa có kệ của từng lô đã chọn (theo thứ tự trên kệ nguồn, lô nhập trước trước): `[{ ...dong, con }]`, bỏ lô đủ kệ. */
+export function chuaCoKe(dsChon, dsDich) {
+  const xep = daXepTheoLo(dsDich);
+  return (dsChon ?? []).map((d) => ({ ...d, con: Math.max(0, d.soLuong - (xep[d.loHangId] ?? 0)) })).filter((d) => d.con > 0);
+}
+
+/** Lấy `n` sản phẩm từ phần chưa có kệ, lô nhập trước lấy trước: `{ [loHangId]: so }`. */
+export function layChuaCoKe(dsChon, dsDich, n) {
+  let can = Math.max(0, n);
+  const lo = {};
+  for (const d of chuaCoKe(dsChon, dsDich)) {
+    if (can <= 0) break;
+    const x = Math.min(can, d.con);
+    lo[d.loHangId] = x;
+    can -= x;
+  }
+  return lo;
+}
+
+/** Thêm `n` sản phẩm chưa có kệ vào kệ `ke` (kệ đã có trong danh sách thì cộng thêm vào kệ đó). Trả danh sách mới. */
+export function themVaoKe(dsChon, dsDich, ke, n, vuot = false) {
+  const lo = layChuaCoKe(dsChon, dsDich, n);
+  if (!nhanCua({ lo })) return dsDich ?? [];
+  const cu = (dsDich ?? []).find((d) => d.ke.id === ke.id);
+  if (!cu) return [...(dsDich ?? []), { ke, ...(vuot ? { vuot: true } : {}), lo }];
+  return dsDich.map((d) => {
+    if (d !== cu) return d;
+    const gop = { ...d.lo };
+    for (const [id, x] of Object.entries(lo)) gop[id] = (gop[id] ?? 0) + x;
+    return { ...d, ke, lo: gop };
   });
-  return { phan, conLai };
+}
+
+/** Kệ `d` còn nhận thêm được bao nhiêu mà không vượt sức chứa (kệ đã cất vượt: 0, muốn thêm phải hỏi lại). */
+export const conNhanThemCua = (d) => Math.max(0, conTrongCua(d.ke) - nhanCua(d));
+
+/** Bớt `bot` sản phẩm khỏi các lô của một kệ, lô xếp sau bớt trước. */
+function botLo(lo, bot) {
+  const kq = { ...lo };
+  let con = bot;
+  for (const id of Object.keys(kq).reverse()) {
+    if (con <= 0) break;
+    const x = Math.min(con, kq[id]);
+    kq[id] -= x;
+    con -= x;
+    if (kq[id] <= 0) delete kq[id];
+  }
+  return kq;
 }
 
 /**
- * Dòng gửi máy chủ: rót các lô đã chọn (theo thứ tự) lần lượt vào các kệ đích theo phần mỗi kệ nhận. Một lô có thể tách
- * sang nhiều kệ, một kệ nhận nhiều lô. Trả `[{ loHangId, keDichId, soLuong }]`.
+ * Cắt các kệ đích cho khớp số đang chọn (số chọn bị kẹp lại sau khi tải lại kệ nguồn, mở lại lượt dở): lô nào đã xếp kệ
+ * nhiều hơn số đang chọn thì bớt ở kệ thêm sau cùng trước; kệ hết hàng thì bỏ.
  */
-export function taoDongGui(dsChon, phan) {
-  const kq = [];
-  const hang = (dsChon ?? []).map((d) => ({ loHangId: d.loHangId, con: d.soLuong }));
-  let i = 0;
-  for (const p of phan ?? []) {
-    let canKe = p.nhan;
-    while (canKe > 0 && i < hang.length) {
-      const lay = Math.min(canKe, hang[i].con);
-      if (lay > 0) kq.push({ loHangId: hang[i].loHangId, keDichId: p.ke.id, soLuong: lay });
-      hang[i].con -= lay;
-      canKe -= lay;
-      if (hang[i].con === 0) i += 1;
+export function catTheoChon(dsDich, dsChon) {
+  const chon = Object.fromEntries((dsChon ?? []).map((d) => [d.loHangId, d.soLuong]));
+  const du = {};
+  for (const [id, x] of Object.entries(daXepTheoLo(dsDich))) if (x > (chon[id] ?? 0)) du[id] = x - (chon[id] ?? 0);
+  if (!Object.keys(du).length) return dsDich ?? [];
+  const kq = [...(dsDich ?? [])];
+  for (let i = kq.length - 1; i >= 0; i -= 1) {
+    const lo = { ...kq[i].lo };
+    for (const id of Object.keys(lo)) {
+      if (!du[id]) continue;
+      const x = Math.min(du[id], lo[id]);
+      lo[id] -= x;
+      du[id] -= x;
+      if (lo[id] <= 0) delete lo[id];
     }
+    kq[i] = { ...kq[i], lo };
   }
+  return kq.filter((d) => nhanCua(d) > 0);
+}
+
+/** Dòng gửi máy chủ từ các kệ đích: `[{ loHangId, keDichId, soLuong }]` theo thứ tự cất. */
+export function dongGuiTuKe(dsDich) {
+  const kq = [];
+  for (const d of dsDich ?? []) for (const [id, x] of Object.entries(d.lo ?? {})) if (x > 0) kq.push({ loHangId: Number(id), keDichId: d.ke.id, soLuong: x });
   return kq;
 }
 
@@ -246,8 +307,8 @@ export function loaiKeDich(ke, { keNguonId, can = 0 } = {}) {
 /**
  * Sau khi máy chủ từ chối vì số trên kệ đã đổi: cập nhật các kệ đích đã chọn theo danh sách kệ vừa tải (`dsKeMoi`,
  * dạng ds-ke). Bỏ kệ đã bị khóa, kệ không còn chỗ (kệ quản lý kho cho cất vượt: không còn chỗ kể cả phần 10% được
- * vượt); kệ còn lại giữ nguyên thứ tự, đánh dấu `vuaDoi` nếu ít chỗ hơn lúc chọn. Kệ không có trong danh sách mới giữ
- * nguyên. Trả `{ dsDich, bo: [mã kệ] }`.
+ * vượt); kệ còn lại giữ nguyên thứ tự. Kệ giờ chứa ít hơn số đã chốt thì bớt phần dư (về lại "chưa có kệ") và đánh dấu
+ * `vuaDoi`. Kệ không có trong danh sách mới giữ nguyên. Trả `{ dsDich, bo: [mã kệ] }`.
  */
 export function capNhatKeDich(dsDich, dsKeMoi) {
   const moi = new Map((dsKeMoi ?? []).map((k) => [k.id, k]));
@@ -266,7 +327,9 @@ export function capNhatKeDich(dsDich, dsKeMoi) {
       bo.push(ke.maViTri);
       continue;
     }
-    giu.push({ ...d, ke, vuaDoi: conTrongCua(ke) < conTrongCua(d.ke) });
+    const sucNhan = d.vuot ? Math.max(conTrongCua(ke), toiDaVuotCua(ke)) : conTrongCua(ke);
+    const du = nhanCua(d) - sucNhan;
+    giu.push({ ...d, ke, lo: du > 0 ? botLo(d.lo, du) : d.lo, vuaDoi: du > 0 });
   }
   return { dsDich: giu, bo };
 }
