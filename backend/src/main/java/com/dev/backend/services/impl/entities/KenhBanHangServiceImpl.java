@@ -810,14 +810,13 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     }
 
     @Override
-    @Transactional(readOnly = true)
     public ShopifyConfigResponse getKetNoi(String maKenh) {
         String ma = chuanHoaMaKenh(maKenh);
         if (MA_KENH_SHOPIFY.equals(ma)) {
             return getShopifyConfig();
         }
         if (MA_KENH_LAZADA.equals(ma)) {
-            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+            KenhBanHang kenh = docKenhMoiNhatAnToan(ma);
             String defaultTenKenh = "Gian hàng Lazada";
             if (kenh == null) {
                 return ShopifyConfigResponse.builder()
@@ -829,18 +828,29 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                         .trangThai(1)
                         .build();
             }
-            boolean hasSecret = kenh.getApiSecret() != null && !kenh.getApiSecret().isBlank();
-            boolean hasToken = kenh.getApiKey() != null && !kenh.getApiKey().isBlank();
+            boolean hasSecret = coGiaTri(kenh.getApiSecret());
+            boolean hasToken = coGiaTri(kenh.getApiKey());
+            boolean hasRefresh = coGiaTri(kenh.getRefreshToken());
             boolean isExpired = hasToken && kenh.getTokenExpiresAt() != null && Instant.now().isAfter(kenh.getTokenExpiresAt());
+            if (hasToken && isExpired && hasRefresh && !SUC_KHOE_LOI_UY_QUYEN.equals(kenh.getTrangThaiSucKhoe())) {
+                if (refreshLazadaAccessTokenNoiBo(ma, 172_800L)) {
+                    KenhBanHang refreshed = docKenhMoiNhatAnToan(ma);
+                    if (refreshed != null) {
+                        kenh = refreshed;
+                    }
+                    hasToken = coGiaTri(kenh.getApiKey());
+                    hasRefresh = coGiaTri(kenh.getRefreshToken());
+                    isExpired = hasToken && kenh.getTokenExpiresAt() != null && Instant.now().isAfter(kenh.getTokenExpiresAt());
+                }
+            }
             String trangThaiKetNoi = CHUA_KET_NOI;
             if (hasToken) {
                 trangThaiKetNoi = isExpired ? HET_HAN : (Integer.valueOf(1).equals(kenh.getTrangThai()) ? DANG_HOAT_DONG : "tam_dung");
             }
-            Long soNgayCon = null;
-            if (kenh.getTokenExpiresAt() != null) {
-                long seconds = Duration.between(Instant.now(), kenh.getTokenExpiresAt()).getSeconds();
-                soNgayCon = Math.max(0L, seconds / 86400L);
-            }
+            Instant hanDaLuu = (hasToken && hasRefresh) ? docHanUyQuyenDaLuu(ma) : null;
+            Instant hanUyQuyen = hanDaLuu != null ? hanDaLuu : kenh.getTokenExpiresAt();
+            Long soNgayCon = tinhSoNgayCon(hanUyQuyen, Instant.now());
+            Instant ngayUyQuyenGoc = docNgayUyQuyenGocDaLuu(ma);
             String maskedToken = hasToken ? cheKhoa(kenh.getApiKey(), this::maskToken) : null;
             String maKhoSan = null;
             String tenKhoSan = null;
@@ -861,9 +871,9 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .hasAccessToken(hasToken)
                     .accessTokenMasked(maskedToken)
                     .tokenExpiresAt(kenh.getTokenExpiresAt())
-                    .hanUyQuyen(kenh.getTokenExpiresAt())
+                    .hanUyQuyen(hanUyQuyen)
                     .soNgayConUyQuyen(soNgayCon)
-                    .ngayUyQuyen(kenh.getNgayCapNhat())
+                    .ngayUyQuyen(ngayUyQuyenGoc != null ? ngayUyQuyenGoc : kenh.getNgayCapNhat())
                     .tenGianHang(kenh.getTenKenh())
                     .shopIdSan(kenh.getApiUrl())
                     .maKhoSan(maKhoSan)
@@ -879,7 +889,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .build();
         }
         if (MA_KENH_SHOPEE.equals(ma) || MA_KENH_SHOPEE_OFFICIAL.equals(ma)) {
-            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+            KenhBanHang kenh = docKenhMoiNhatAnToan(ma);
             boolean isOfficial = MA_KENH_SHOPEE_OFFICIAL.equals(ma);
             String defaultTenKenh = isOfficial ? "Shopee" : "Gian hàng Shopee";
             if (kenh == null) {
@@ -892,10 +902,22 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                         .trangThai(1)
                         .build();
             }
-            boolean hasSecret = kenh.getApiSecret() != null && !kenh.getApiSecret().isBlank();
-            boolean hasToken = kenh.getApiKey() != null && !kenh.getApiKey().isBlank();
-            boolean hasShopId = kenh.getClientId() != null && !kenh.getClientId().isBlank();
+            boolean hasSecret = coGiaTri(kenh.getApiSecret());
+            boolean hasToken = coGiaTri(kenh.getApiKey());
+            boolean hasRefresh = coGiaTri(kenh.getRefreshToken());
+            boolean hasShopId = coGiaTri(kenh.getClientId());
             boolean isExpired = hasToken && kenh.getTokenExpiresAt() != null && Instant.now().isAfter(kenh.getTokenExpiresAt());
+            if (isOfficial && hasToken && isExpired && hasRefresh && !SUC_KHOE_LOI_UY_QUYEN.equals(kenh.getTrangThaiSucKhoe())) {
+                if (refreshShopeeAccessTokenNoiBo(ma, GIAY_LAZY_REFRESH_SHOPEE)) {
+                    KenhBanHang refreshed = docKenhMoiNhatAnToan(ma);
+                    if (refreshed != null) {
+                        kenh = refreshed;
+                    }
+                    hasToken = coGiaTri(kenh.getApiKey());
+                    hasRefresh = coGiaTri(kenh.getRefreshToken());
+                    isExpired = hasToken && kenh.getTokenExpiresAt() != null && Instant.now().isAfter(kenh.getTokenExpiresAt());
+                }
+            }
 
             String trangThaiKetNoi = CHUA_KET_NOI;
             if (!isOfficial && hasShopId) {
@@ -905,20 +927,38 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 trangThaiKetNoi = isExpired ? HET_HAN : (Integer.valueOf(1).equals(kenh.getTrangThai()) ? DANG_HOAT_DONG : "tam_dung");
             }
 
-            Long soNgayCon = null;
+            Instant now = Instant.now();
             Instant hanUyQuyen = kenh.getTokenExpiresAt();
-            if (isOfficial && kenh.getRefreshToken() != null && !kenh.getRefreshToken().isBlank()) {
-                // Shopee OAuth cấp refresh token dài hạn (365 ngày), hệ thống tự động làm mới access token định kỳ
-                Instant batDau = kenh.getNgayCapNhat() != null ? kenh.getNgayCapNhat() : Instant.now();
-                hanUyQuyen = batDau.plus(Duration.ofDays(365));
-                long seconds = Duration.between(Instant.now(), hanUyQuyen).getSeconds();
-                soNgayCon = Math.max(0L, seconds / 86400L);
+            Long soNgayCon;
+            if (isOfficial && hasRefresh) {
+                Instant daLuu = docHanUyQuyenDaLuu(ma);
+                if (daLuu == null && hasToken && !isExpired) {
+                    Long partnerId = getShopeePartnerId(ma);
+                    String partnerKey = getDecryptedShopeePartnerKey(ma);
+                    Long shopId = getShopeeShopId(ma);
+                    String plainAccess = cheKhoa(kenh.getApiKey(), s -> s);
+                    dongBoHanUyQuyenTuShopeeShopInfoAnToan(ma, partnerId, partnerKey, shopId, plainAccess);
+                    daLuu = docHanUyQuyenDaLuu(ma);
+                }
+                if (daLuu != null) {
+                    hanUyQuyen = daLuu;
+                } else {
+                    Instant goc = docNgayUyQuyenGocDaLuu(ma);
+                    if (goc == null) {
+                        goc = kenh.getNgayCapNhat() != null ? kenh.getNgayCapNhat() : now;
+                        luuNgayUyQuyenGocKenh(ma, goc);
+                    }
+                    hanUyQuyen = goc.plus(Duration.ofDays(SO_NGAY_UY_QUYEN_SHOPEE_MAC_DINH));
+                }
+                soNgayCon = tinhSoNgayCon(hanUyQuyen, now);
             } else if (kenh.getTokenExpiresAt() != null) {
-                long seconds = Duration.between(Instant.now(), kenh.getTokenExpiresAt()).getSeconds();
-                soNgayCon = Math.max(0L, seconds / 86400L);
+                soNgayCon = tinhSoNgayCon(hanUyQuyen, now);
             } else if (!isOfficial && hasShopId) {
-                soNgayCon = 365L;
+                soNgayCon = SO_NGAY_UY_QUYEN_SHOPEE_MAC_DINH;
+            } else {
+                soNgayCon = null;
             }
+            Instant ngayUyQuyenGoc = docNgayUyQuyenGocDaLuu(ma);
             String maskedToken = hasToken ? cheKhoa(kenh.getApiKey(), this::maskToken) : null;
             String numericShopId = null;
             if (kenh.getShopCipher() != null && kenh.getShopCipher().matches("^\\d+$")) {
@@ -948,7 +988,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .tokenExpiresAt(kenh.getTokenExpiresAt())
                     .hanUyQuyen(hanUyQuyen)
                     .soNgayConUyQuyen(soNgayCon)
-                    .ngayUyQuyen(kenh.getNgayCapNhat())
+                    .ngayUyQuyen(ngayUyQuyenGoc != null ? ngayUyQuyenGoc : kenh.getNgayCapNhat())
                     .tenGianHang(kenh.getTenKenh())
                     .shopIdSan(numericShopId)
                     .shopDomain(numericShopId)
@@ -965,7 +1005,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .build();
         }
         if ("TIKTOK".equals(ma)) {
-            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(MA_KENH_TIKTOK).orElse(null);
+            KenhBanHang kenh = docKenhMoiNhatAnToan(MA_KENH_TIKTOK);
             if (kenh == null) {
                 return ShopifyConfigResponse.builder()
                         .maKenh(ma)
@@ -976,24 +1016,62 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                         .trangThai(1)
                         .build();
             }
-            boolean hasSecret = kenh.getApiSecret() != null && !kenh.getApiSecret().isBlank();
-            boolean hasToken = kenh.getApiKey() != null && !kenh.getApiKey().isBlank();
-            // Tự động chuẩn hóa hạn token nếu còn tàn dư lỗi năm 2083
+            boolean hasSecret = coGiaTri(kenh.getApiSecret());
+            boolean hasToken = coGiaTri(kenh.getApiKey());
+            boolean hasRefresh = coGiaTri(kenh.getRefreshToken());
+            // Tự động chuẩn hóa hạn access token nếu còn tàn dư lỗi năm 2083
             if (kenh.getTokenExpiresAt() != null && kenh.getTokenExpiresAt().isAfter(Instant.now().plus(Duration.ofDays(60)))) {
-                kenh.setTokenExpiresAt(Instant.now().plus(Duration.ofDays(7)));
-                kenhBanHangRepository.save(kenh);
+                Instant hanChuan = Instant.now().plus(Duration.ofDays(7));
+                KenhBanHang kenhLoi = kenh;
+                trongGiaoDichRieng(() -> {
+                    KenhBanHang fresh = kenhBanHangRepository.findByMaKenh(MA_KENH_TIKTOK).orElse(kenhLoi);
+                    fresh.setTokenExpiresAt(hanChuan);
+                    kenhBanHangRepository.save(fresh);
+                    return null;
+                });
+                KenhBanHang refreshed = docKenhMoiNhatAnToan(MA_KENH_TIKTOK);
+                if (refreshed != null) {
+                    kenh = refreshed;
+                }
             }
 
             boolean isExpired = hasToken && kenh.getTokenExpiresAt() != null && Instant.now().isAfter(kenh.getTokenExpiresAt());
+            if (hasToken && isExpired && hasRefresh && !SUC_KHOE_LOI_UY_QUYEN.equals(kenh.getTrangThaiSucKhoe())) {
+                if (refreshTikTokAccessTokenNoiBo(GIAY_LAZY_REFRESH_TIKTOK)) {
+                    KenhBanHang refreshed = docKenhMoiNhatAnToan(MA_KENH_TIKTOK);
+                    if (refreshed != null) {
+                        kenh = refreshed;
+                    }
+                    hasToken = coGiaTri(kenh.getApiKey());
+                    hasRefresh = coGiaTri(kenh.getRefreshToken());
+                    isExpired = hasToken && kenh.getTokenExpiresAt() != null && Instant.now().isAfter(kenh.getTokenExpiresAt());
+                }
+            }
             String trangThaiKetNoi = CHUA_KET_NOI;
             if (hasToken) {
                 trangThaiKetNoi = isExpired ? HET_HAN : (Integer.valueOf(1).equals(kenh.getTrangThai()) ? DANG_HOAT_DONG : "tam_dung");
             }
-            Long soNgayCon = null;
-            if (kenh.getTokenExpiresAt() != null) {
-                long seconds = Duration.between(Instant.now(), kenh.getTokenExpiresAt()).getSeconds();
-                soNgayCon = Math.max(0L, seconds / 86400L);
+            Instant now = Instant.now();
+            Instant ngayUyQuyenGoc = docNgayUyQuyenGocDaLuu(MA_KENH_TIKTOK);
+            Instant hanUyQuyen;
+            if (hasToken && hasRefresh) {
+                if (laUyQuyenKhongGioiHan(MA_KENH_TIKTOK)) {
+                    hanUyQuyen = null;
+                } else {
+                    Instant daLuu = docHanUyQuyenDaLuu(MA_KENH_TIKTOK);
+                    if (daLuu != null) {
+                        hanUyQuyen = daLuu;
+                    } else {
+                        Instant goc = ngayUyQuyenGoc != null
+                                ? ngayUyQuyenGoc
+                                : (kenh.getNgayCapNhat() != null ? kenh.getNgayCapNhat() : now);
+                        hanUyQuyen = goc.plus(Duration.ofDays(SO_NGAY_REFRESH_TIKTOK_MAC_DINH));
+                    }
+                }
+            } else {
+                hanUyQuyen = kenh.getTokenExpiresAt();
             }
+            Long soNgayCon = tinhSoNgayCon(hanUyQuyen, now);
             String maskedToken = hasToken ? cheKhoa(kenh.getApiKey(), this::maskToken) : null;
             String maKhoSan = null;
             String tenKhoSan = null;
@@ -1023,9 +1101,9 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .hasAccessToken(hasToken)
                     .accessTokenMasked(maskedToken)
                     .tokenExpiresAt(kenh.getTokenExpiresAt())
-                    .hanUyQuyen(kenh.getTokenExpiresAt())
+                    .hanUyQuyen(hanUyQuyen)
                     .soNgayConUyQuyen(soNgayCon)
-                    .ngayUyQuyen(kenh.getNgayCapNhat())
+                    .ngayUyQuyen(ngayUyQuyenGoc != null ? ngayUyQuyenGoc : kenh.getNgayCapNhat())
                     .tenGianHang(tenGianHang)
                     .shopIdSan(cipherThucTe)
                     .trangThai(kenh.getTrangThai() != null ? kenh.getTrangThai() : 1)
@@ -1480,6 +1558,107 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         return Math.max(0L, seconds / 86400L);
     }
 
+    private KenhBanHang docKenhMoiNhatAnToan(String ma) {
+        return trongGiaoDichRieng(() -> kenhBanHangRepository.findByMaKenh(ma).orElse(null));
+    }
+
+    private static boolean sapHetHanTrongVong(KenhBanHang kenh, long nguongGiay) {
+        if (kenh == null || kenh.getTokenExpiresAt() == null) {
+            return false;
+        }
+        return Duration.between(Instant.now(), kenh.getTokenExpiresAt()).getSeconds() < nguongGiay;
+    }
+
+    private static Long parseLongAnToan(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private void capNhatHanUyQuyenTikTok(long rawRefreshExpire, boolean laUyQuyenMoi) {
+        Instant now = Instant.now();
+        if (laUyQuyenMoi) {
+            luuNgayUyQuyenGocKenh(MA_KENH_TIKTOK, now);
+        }
+        Instant parsed = phanTichMocThoiGianRaw(rawRefreshExpire, now);
+        if (parsed != null && parsed.isAfter(now.plus(Duration.ofDays(SO_NGAY_TOI_DA_CO_HAN_UY_QUYEN)))) {
+            luuHanUyQuyenKenh(MA_KENH_TIKTOK, null, true);
+        } else if (parsed != null && parsed.isAfter(now)) {
+            luuHanUyQuyenKenh(MA_KENH_TIKTOK, parsed, false);
+        } else if (laUyQuyenMoi) {
+            luuHanUyQuyenKenh(MA_KENH_TIKTOK, now.plus(Duration.ofDays(SO_NGAY_REFRESH_TIKTOK_MAC_DINH)), false);
+        }
+    }
+
+    private void capNhatHanUyQuyenLazada(String ma, long refreshExpiresIn, long expiresIn, boolean laUyQuyenMoi) {
+        Instant now = Instant.now();
+        if (laUyQuyenMoi) {
+            luuNgayUyQuyenGocKenh(ma, now);
+        }
+        if (refreshExpiresIn > 0) {
+            luuHanUyQuyenKenh(ma, now.plusSeconds(refreshExpiresIn), false);
+            return;
+        }
+        long macDinhNgay = (expiresIn > 0 && expiresIn <= NGUONG_GIAY_LAZADA_TEST_TOKEN)
+                ? SO_NGAY_REFRESH_LAZADA_TEST
+                : SO_NGAY_REFRESH_LAZADA_ONLINE;
+        if (laUyQuyenMoi) {
+            luuHanUyQuyenKenh(ma, now.plus(Duration.ofDays(macDinhNgay)), false);
+        } else if (docHanUyQuyenDaLuu(ma) == null) {
+            Instant ngayGoc = docNgayUyQuyenGocDaLuu(ma);
+            if (ngayGoc != null) {
+                luuHanUyQuyenKenh(ma, ngayGoc.plus(Duration.ofDays(macDinhNgay)), false);
+            }
+        }
+    }
+
+    static Instant trichXuatThoiGianShopeeShopInfo(JsonNode shopInfo, String truong) {
+        if (shopInfo == null || truong == null || truong.isBlank()) {
+            return null;
+        }
+        long raw = shopInfo.path(truong).asLong(0L);
+        if (raw <= 0) {
+            raw = shopInfo.path("response").path(truong).asLong(0L);
+        }
+        return raw > 0 ? phanTichMocThoiGianRaw(raw, Instant.now()) : null;
+    }
+
+    private void luuHanUyQuyenTuShopeeShopInfo(String ma, JsonNode shopInfo) {
+        Instant now = Instant.now();
+        Instant authTime = trichXuatThoiGianShopeeShopInfo(shopInfo, "auth_time");
+        Instant expireTime = trichXuatThoiGianShopeeShopInfo(shopInfo, "expire_time");
+        Instant ngayGoc = authTime != null ? authTime
+                : (docNgayUyQuyenGocDaLuu(ma) != null ? docNgayUyQuyenGocDaLuu(ma) : now);
+        luuNgayUyQuyenGocKenh(ma, ngayGoc);
+        if (expireTime != null && expireTime.isAfter(Instant.parse("2020-01-01T00:00:00Z"))) {
+            luuHanUyQuyenKenh(ma, expireTime, false);
+        } else {
+            luuHanUyQuyenKenh(ma, ngayGoc.plus(Duration.ofDays(SO_NGAY_UY_QUYEN_SHOPEE_MAC_DINH)), false);
+        }
+    }
+
+    private void dongBoHanUyQuyenTuShopeeShopInfoAnToan(String ma, Long partnerId, String partnerKey,
+                                                         Long shopId, String accessToken) {
+        if (shopId == null || shopId <= 0 || accessToken == null || accessToken.isBlank()) {
+            return;
+        }
+        try {
+            com.dev.backend.services.shopee.ShopeeClient authedClient =
+                    taoShopeeClient(partnerId, partnerKey, shopId, accessToken);
+            JsonNode shopInfo = authedClient.getShopInfo();
+            if (shopInfo != null && shopInfo.path("error").asText("").isEmpty()) {
+                luuHanUyQuyenTuShopeeShopInfo(ma, shopInfo);
+            }
+        } catch (Exception e) {
+            log.warn("[AUTH-EXPIRY] Không thể đồng bộ hạn ủy quyền từ getShopInfo Shopee ({}): {}", ma, e.getMessage());
+        }
+    }
+
     // ═══════════════════════════════════════════════════════════════════
     // LAZADA OPEN PLATFORM INTEGRATION (Hỗ trợ song song Production & Sandbox)
     // ═══════════════════════════════════════════════════════════════════
@@ -1703,6 +1882,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             String accessToken = res.path("access_token").asText(null);
             String refreshToken = res.path("refresh_token").asText(null);
             long expiresIn = res.path("expires_in").asLong(2592000L); // 30 ngày mặc định
+            long refreshExpiresIn = res.path("refresh_expires_in").asLong(0L);
 
             if (accessToken == null || accessToken.isBlank()) {
                 String errorMsg = res.path("message").asText(res.path("sub_message").asText(null));
@@ -1732,6 +1912,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             kenh.setTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
             kenh.setTrangThai(1);
             KenhBanHang saved = kenhBanHangRepository.save(kenh);
+            capNhatHanUyQuyenLazada(ma, refreshExpiresIn, expiresIn, true);
 
             // Khi kết nối sang gian hàng khác: làm sạch mã SKU sàn cũ để ghép lại, bảo toàn đơn hàng
             if (doiCuaHang && saved.getId() != null) {
@@ -1780,6 +1961,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             }
 
             ghiLichSuThayDoi(kenh, "Ngắt kết nối gian hàng Lazada (xóa Access Token, làm sạch mã SKU sàn cũ, bảo toàn đơn hàng)");
+            xoaThongTinHanUyQuyenKenh(ma);
             if (thongBaoHeThongService != null) thongBaoHeThongService.kenhDaNgat(ma);
         }
     }
@@ -1791,13 +1973,20 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
     @Override
     public boolean refreshLazadaAccessToken(String maKenh) {
+        return refreshLazadaAccessTokenNoiBo(maKenh, null);
+    }
+
+    private boolean refreshLazadaAccessTokenNoiBo(String maKenh, Long nguongGiayLazy) {
         String ma = (maKenh != null && !maKenh.isBlank()) ? maKenh.trim().toUpperCase() : MA_KENH_LAZADA;
         lazadaTokenRefreshLock.lock();
         try {
-            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+            KenhBanHang kenh = docKenhMoiNhatAnToan(ma);
             if (kenh == null || kenh.getRefreshToken() == null || kenh.getRefreshToken().isBlank()) {
                 log.warn("Không thể refresh token {}: thiếu Refresh Token", ma);
                 return false;
+            }
+            if (nguongGiayLazy != null && !sapHetHanTrongVong(kenh, nguongGiayLazy)) {
+                return true;
             }
 
             String appKey = kenh.getClientId();
@@ -1816,14 +2005,22 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             String newAccessToken = res.path("access_token").asText(null);
             String newRefreshToken = res.path("refresh_token").asText(null);
             long expiresIn = res.path("expires_in").asLong(2592000L);
+            long refreshExpiresIn = res.path("refresh_expires_in").asLong(0L);
 
             if (newAccessToken != null && !newAccessToken.isBlank()) {
-                kenh.setApiKey(paymentSecretCipher.encrypt(newAccessToken));
-                if (newRefreshToken != null && !newRefreshToken.isBlank()) {
-                    kenh.setRefreshToken(paymentSecretCipher.encrypt(newRefreshToken));
-                }
-                kenh.setTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
-                kenhBanHangRepository.save(kenh);
+                Instant hanAccessMoi = Instant.now().plusSeconds(expiresIn > 0 ? expiresIn : 2592000L);
+                KenhBanHang fallbackEntity = kenh;
+                trongGiaoDichRieng(() -> {
+                    KenhBanHang fresh = kenhBanHangRepository.findByMaKenh(ma).orElse(fallbackEntity);
+                    fresh.setApiKey(paymentSecretCipher.encrypt(newAccessToken));
+                    if (newRefreshToken != null && !newRefreshToken.isBlank()) {
+                        fresh.setRefreshToken(paymentSecretCipher.encrypt(newRefreshToken));
+                    }
+                    fresh.setTokenExpiresAt(hanAccessMoi);
+                    kenhBanHangRepository.save(fresh);
+                    return null;
+                });
+                capNhatHanUyQuyenLazada(ma, refreshExpiresIn, expiresIn, false);
                 xoaSuCoKenh(ma);
                 log.info("Làm mới thành công Access Token {} qua LazOP API", ma);
                 return true;
@@ -1847,12 +2044,12 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     @Override
     public String getDecryptedLazadaAccessToken(String maKenh) {
         String ma = (maKenh != null && !maKenh.isBlank()) ? maKenh.trim().toUpperCase() : MA_KENH_LAZADA;
-        KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
-        if (kenh != null && kenh.getTokenExpiresAt() != null) {
-            long secondsLeft = Duration.between(Instant.now(), kenh.getTokenExpiresAt()).getSeconds();
-            if (secondsLeft < 172_800) { // < 48 giờ
-                refreshLazadaAccessToken(ma);
-                kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+        KenhBanHang kenh = docKenhMoiNhatAnToan(ma);
+        if (kenh != null && coGiaTri(kenh.getRefreshToken())
+                && !SUC_KHOE_LOI_UY_QUYEN.equals(kenh.getTrangThaiSucKhoe())
+                && sapHetHanTrongVong(kenh, 172_800L)) {
+            if (refreshLazadaAccessTokenNoiBo(ma, 172_800L)) {
+                kenh = docKenhMoiNhatAnToan(ma);
             }
         }
 
@@ -2205,6 +2402,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             String accessToken = dataNode.path("access_token").asText(null);
             String refreshToken = dataNode.path("refresh_token").asText(null);
             long rawExpire = dataNode.path("access_token_expire_in").asLong(0L);
+            long rawRefreshExpire = dataNode.path("refresh_token_expire_in").asLong(0L);
             String sellerName = dataNode.path("seller_name").asText(null);
 
             if (accessToken == null || accessToken.isBlank()) {
@@ -2241,6 +2439,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
             kenh.setTrangThai(1);
             kenhBanHangRepository.save(kenh);
+            capNhatHanUyQuyenTikTok(rawRefreshExpire, true);
 
             ghiLichSuThayDoi(kenh, "Ủy quyền OAuth2 TikTok Shop thành công (Shop Cipher: " + maskToken(kenh.getShopCipher()) + ")");
             uyQuyenDaOn(MA_KENH_TIKTOK);
@@ -2274,17 +2473,25 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             }
 
             ghiLichSuThayDoi(kenh, "Ngắt kết nối gian hàng TikTok Shop (xóa Access Token, làm sạch mã SKU sàn cũ, bảo toàn đơn hàng)");
+            xoaThongTinHanUyQuyenKenh(MA_KENH_TIKTOK);
             if (thongBaoHeThongService != null) thongBaoHeThongService.kenhDaNgat(MA_KENH_TIKTOK);
         }
     }
 
     @Override
     public boolean refreshTikTokAccessToken() {
+        return refreshTikTokAccessTokenNoiBo(null);
+    }
+
+    private boolean refreshTikTokAccessTokenNoiBo(Long nguongGiayLazy) {
         tikTokTokenRefreshLock.lock();
         try {
-            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(MA_KENH_TIKTOK).orElse(null);
+            KenhBanHang kenh = docKenhMoiNhatAnToan(MA_KENH_TIKTOK);
             if (kenh == null || kenh.getRefreshToken() == null || kenh.getRefreshToken().isBlank()) {
                 return false;
+            }
+            if (nguongGiayLazy != null && !sapHetHanTrongVong(kenh, nguongGiayLazy)) {
+                return true;
             }
             String appKey = kenh.getClientId();
             String appSecret = getDecryptedTikTokAppSecret();
@@ -2300,14 +2507,22 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             String newAccessToken = dataNode.path("access_token").asText(null);
             String newRefreshToken = dataNode.path("refresh_token").asText(null);
             long rawExpire = dataNode.path("access_token_expire_in").asLong(0L);
+            long rawRefreshExpire = dataNode.path("refresh_token_expire_in").asLong(0L);
 
             if (newAccessToken != null && !newAccessToken.isBlank()) {
-                kenh.setApiKey(paymentSecretCipher.encrypt(newAccessToken));
-                if (newRefreshToken != null && !newRefreshToken.isBlank()) {
-                    kenh.setRefreshToken(paymentSecretCipher.encrypt(newRefreshToken));
-                }
-                kenh.setTokenExpiresAt(tinhHanTokenTikTok(rawExpire, 7));
-                kenhBanHangRepository.save(kenh);
+                Instant hanAccessMoi = tinhHanTokenTikTok(rawExpire, 7);
+                KenhBanHang fallbackEntity = kenh;
+                trongGiaoDichRieng(() -> {
+                    KenhBanHang fresh = kenhBanHangRepository.findByMaKenh(MA_KENH_TIKTOK).orElse(fallbackEntity);
+                    fresh.setApiKey(paymentSecretCipher.encrypt(newAccessToken));
+                    if (newRefreshToken != null && !newRefreshToken.isBlank()) {
+                        fresh.setRefreshToken(paymentSecretCipher.encrypt(newRefreshToken));
+                    }
+                    fresh.setTokenExpiresAt(hanAccessMoi);
+                    kenhBanHangRepository.save(fresh);
+                    return null;
+                });
+                capNhatHanUyQuyenTikTok(rawRefreshExpire, false);
                 ghiLichSuThayDoi(kenh, "Làm mới Access Token TikTok Shop tự động thành công");
                 uyQuyenDaOn(MA_KENH_TIKTOK);
                 xoaSuCoKenh(MA_KENH_TIKTOK);
@@ -2332,24 +2547,8 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         Instant now = Instant.now();
         Instant fallback = now.plus(Duration.ofDays(macDinhNgay > 0 ? macDinhNgay : 7));
 
-        if (rawExpire <= 0) {
-            return fallback;
-        }
-
-        Instant calculated;
-        try {
-            if (rawExpire > 100_000_000_000L) {
-                // Định dạng Unix Timestamp tính bằng mili-giây (>= 11 chữ số)
-                calculated = Instant.ofEpochMilli(rawExpire);
-            } else if (rawExpire > 1_000_000_000L) {
-                // Định dạng Unix Timestamp tính bằng giây (>= 10 chữ số, từ năm 2001 trở đi)
-                calculated = Instant.ofEpochSecond(rawExpire);
-            } else {
-                // Định dạng Delta seconds (số giây còn lại, ví dụ 604800s = 7 ngày)
-                calculated = now.plusSeconds(rawExpire);
-            }
-        } catch (Exception e) {
-            log.warn("Lỗi khi chuyển đổi access_token_expire_in TikTok ({}): {}", rawExpire, e.getMessage());
+        Instant calculated = phanTichMocThoiGianRaw(rawExpire, now);
+        if (calculated == null) {
             return fallback;
         }
 
@@ -2365,7 +2564,14 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
     @Override
     public String getDecryptedTikTokAccessToken() {
-        KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(MA_KENH_TIKTOK).orElse(null);
+        KenhBanHang kenh = docKenhMoiNhatAnToan(MA_KENH_TIKTOK);
+        if (kenh != null && coGiaTri(kenh.getRefreshToken())
+                && !SUC_KHOE_LOI_UY_QUYEN.equals(kenh.getTrangThaiSucKhoe())
+                && sapHetHanTrongVong(kenh, GIAY_LAZY_REFRESH_TIKTOK)) {
+            if (refreshTikTokAccessTokenNoiBo(GIAY_LAZY_REFRESH_TIKTOK)) {
+                kenh = docKenhMoiNhatAnToan(MA_KENH_TIKTOK);
+            }
+        }
         if (kenh == null || kenh.getApiKey() == null || kenh.getApiKey().isBlank()) {
             return null;
         }
@@ -2648,13 +2854,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         Long partnerId = getShopeePartnerId(ma);
         String partnerKey = getDecryptedShopeePartnerKey(ma);
 
-        com.dev.backend.services.shopee.ShopeeClient client = new com.dev.backend.services.shopee.ShopeeClient(
-                partnerId != null ? partnerId : 0L,
-                partnerKey != null ? partnerKey : "",
-                0L,
-                "",
-                false
-        );
+        com.dev.backend.services.shopee.ShopeeClient client = taoShopeeClient(partnerId, partnerKey, 0L, "");
         return client.generateAuthUrl(redirectUri);
     }
 
@@ -2671,13 +2871,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             }
         } catch (Exception ignored) {}
 
-        com.dev.backend.services.shopee.ShopeeClient client = new com.dev.backend.services.shopee.ShopeeClient(
-                partnerId != null ? partnerId : 0L,
-                partnerKey != null ? partnerKey : "",
-                shopId != null ? shopId : 0L,
-                "",
-                false
-        );
+        com.dev.backend.services.shopee.ShopeeClient client = taoShopeeClient(partnerId, partnerKey, shopId, "");
 
         com.fasterxml.jackson.databind.JsonNode tokenRes = client.getAccessToken(code, shopId != null ? shopId : 0L);
         if (tokenRes == null || !tokenRes.path("error").asText("").isEmpty()) {
@@ -2716,26 +2910,30 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
         kenh.setApiKey(paymentSecretCipher.encrypt(accessToken));
         kenh.setRefreshToken(paymentSecretCipher.encrypt(refreshToken));
-        kenh.setTokenExpiresAt(Instant.now().plusSeconds(expireIn));
+        kenh.setTokenExpiresAt(Instant.now().plusSeconds(expireIn > 0 ? expireIn : 14400L));
+        boolean daLuuHanTuShopInfo = false;
         if (shopId != null && shopId > 0) {
             kenh.setShopCipher(String.valueOf(shopId));
             kenh.setShopDomain(String.valueOf(shopId));
             try {
-                com.dev.backend.services.shopee.ShopeeClient authedClient = new com.dev.backend.services.shopee.ShopeeClient(
-                        partnerId != null ? partnerId : 0L,
-                        partnerKey != null ? partnerKey : "",
-                        shopId,
-                        accessToken,
-                        false
-                );
+                com.dev.backend.services.shopee.ShopeeClient authedClient =
+                        taoShopeeClient(partnerId, partnerKey, shopId, accessToken);
                 com.fasterxml.jackson.databind.JsonNode shopInfo = authedClient.getShopInfo();
-                if (shopInfo != null && shopInfo.hasNonNull("shop_name")) {
-                    String realShopName = shopInfo.path("shop_name").asText("").trim();
+                if (shopInfo != null && shopInfo.path("error").asText("").isEmpty()) {
+                    String realShopName = shopInfo.path("shop_name")
+                            .asText(shopInfo.path("response").path("shop_name").asText("")).trim();
                     if (!realShopName.isBlank()) {
                         kenh.setTenKenh(realShopName);
                     }
+                    luuHanUyQuyenTuShopeeShopInfo(ma, shopInfo);
+                    daLuuHanTuShopInfo = true;
                 }
             } catch (Exception ignored) {}
+        }
+        if (!daLuuHanTuShopInfo) {
+            Instant now = Instant.now();
+            luuNgayUyQuyenGocKenh(ma, now);
+            luuHanUyQuyenKenh(ma, now.plus(Duration.ofDays(SO_NGAY_UY_QUYEN_SHOPEE_MAC_DINH)), false);
         }
         kenh.setTrangThai(1);
         kenhBanHangRepository.save(kenh);
@@ -2745,41 +2943,65 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     }
 
     @Override
-    @Transactional
     public boolean refreshShopeeAccessToken(String maKenh) {
+        return refreshShopeeAccessTokenNoiBo(maKenh, null);
+    }
+
+    private boolean refreshShopeeAccessTokenNoiBo(String maKenh, Long nguongGiayLazy) {
         String ma = (maKenh != null && !maKenh.isBlank()) ? maKenh.trim().toUpperCase() : MA_KENH_SHOPEE;
-        Long partnerId = getShopeePartnerId(ma);
-        String partnerKey = getDecryptedShopeePartnerKey(ma);
-        Long shopId = getShopeeShopId(ma);
+        shopeeTokenRefreshLock.lock();
+        try {
+            KenhBanHang kenh = docKenhMoiNhatAnToan(ma);
+            if (kenh == null || kenh.getRefreshToken() == null || kenh.getRefreshToken().isBlank()) {
+                return false;
+            }
+            if (nguongGiayLazy != null && !sapHetHanTrongVong(kenh, nguongGiayLazy)) {
+                return true;
+            }
+            Long partnerId = kenh.getClientId() != null && !kenh.getClientId().isBlank()
+                    ? parseLongAnToan(kenh.getClientId())
+                    : getShopeePartnerId(ma);
+            String partnerKey = coGiaTri(kenh.getApiSecret())
+                    ? paymentSecretCipher.decrypt(kenh.getApiSecret())
+                    : getDecryptedShopeePartnerKey(ma);
+            Long shopId = getShopeeShopId(ma);
 
-        KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
-        if (kenh == null || kenh.getRefreshToken() == null || kenh.getRefreshToken().isBlank()) {
+            String refreshToken = paymentSecretCipher.decrypt(kenh.getRefreshToken());
+            com.dev.backend.services.shopee.ShopeeClient client = taoShopeeClient(partnerId, partnerKey, shopId, "");
+
+            com.fasterxml.jackson.databind.JsonNode res = client.refreshAccessToken(refreshToken, shopId != null ? shopId : 0L);
+            if (res != null && res.path("error").asText("").isEmpty()) {
+                String newAccess = res.path("access_token").asText();
+                String newRefresh = res.path("refresh_token").asText();
+                long expireIn = res.path("expire_in").asLong(14400);
+                if (newAccess == null || newAccess.isBlank()) {
+                    return false;
+                }
+                Instant hanAccessMoi = Instant.now().plusSeconds(expireIn > 0 ? expireIn : 14400L);
+                KenhBanHang fallbackEntity = kenh;
+                trongGiaoDichRieng(() -> {
+                    KenhBanHang fresh = kenhBanHangRepository.findByMaKenh(ma).orElse(fallbackEntity);
+                    fresh.setApiKey(paymentSecretCipher.encrypt(newAccess));
+                    if (newRefresh != null && !newRefresh.isBlank()) {
+                        fresh.setRefreshToken(paymentSecretCipher.encrypt(newRefresh));
+                    }
+                    fresh.setTokenExpiresAt(hanAccessMoi);
+                    kenhBanHangRepository.save(fresh);
+                    return null;
+                });
+                xoaSuCoKenh(ma);
+                if (docHanUyQuyenDaLuu(ma) == null) {
+                    dongBoHanUyQuyenTuShopeeShopInfoAnToan(ma, partnerId, partnerKey, shopId, newAccess);
+                }
+                return true;
+            }
             return false;
+        } catch (Exception e) {
+            log.error("Lỗi khi làm mới Access Token Shopee ({}): {}", ma, e.getMessage());
+            return false;
+        } finally {
+            shopeeTokenRefreshLock.unlock();
         }
-
-        String refreshToken = paymentSecretCipher.decrypt(kenh.getRefreshToken());
-        com.dev.backend.services.shopee.ShopeeClient client = new com.dev.backend.services.shopee.ShopeeClient(
-                partnerId != null ? partnerId : 0L,
-                partnerKey != null ? partnerKey : "",
-                shopId != null ? shopId : 0L,
-                "",
-                false
-        );
-
-        com.fasterxml.jackson.databind.JsonNode res = client.refreshAccessToken(refreshToken, shopId != null ? shopId : 0L);
-        if (res != null && res.path("error").asText("").isEmpty()) {
-            String newAccess = res.path("access_token").asText();
-            String newRefresh = res.path("refresh_token").asText();
-            long expireIn = res.path("expire_in").asLong(14400);
-
-            kenh.setApiKey(paymentSecretCipher.encrypt(newAccess));
-            kenh.setRefreshToken(paymentSecretCipher.encrypt(newRefresh));
-            kenh.setTokenExpiresAt(Instant.now().plusSeconds(expireIn));
-            kenhBanHangRepository.save(kenh);
-            xoaSuCoKenh(ma);
-            return true;
-        }
-        return false;
     }
 
     @Override
@@ -2803,6 +3025,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
             log.info("Đã xóa khóa, làm sạch mã SKU sàn cũ và ngắt kết nối kênh Shopee: {}", ma);
             ghiLichSuThayDoi(kenh, "Ngắt kết nối gian hàng Shopee (xóa Access Token, làm sạch mã SKU sàn cũ, bảo toàn đơn hàng)");
+            xoaThongTinHanUyQuyenKenh(ma);
             if (thongBaoHeThongService != null) thongBaoHeThongService.kenhDaNgat(ma);
         }
     }
@@ -2837,7 +3060,14 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     @Override
     public String getDecryptedShopeeAccessToken(String maKenh) {
         String ma = (maKenh != null && !maKenh.isBlank()) ? maKenh.trim().toUpperCase() : MA_KENH_SHOPEE;
-        KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+        KenhBanHang kenh = docKenhMoiNhatAnToan(ma);
+        if (kenh != null && coGiaTri(kenh.getRefreshToken())
+                && !SUC_KHOE_LOI_UY_QUYEN.equals(kenh.getTrangThaiSucKhoe())
+                && sapHetHanTrongVong(kenh, GIAY_LAZY_REFRESH_SHOPEE)) {
+            if (refreshShopeeAccessTokenNoiBo(ma, GIAY_LAZY_REFRESH_SHOPEE)) {
+                kenh = docKenhMoiNhatAnToan(ma);
+            }
+        }
         if (kenh == null || kenh.getApiKey() == null || kenh.getApiKey().isBlank()) {
             return null;
         }
@@ -2873,10 +3103,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         String partnerKey = getDecryptedShopeePartnerKey(ma);
         if (partnerId != null && partnerId > 0 && partnerKey != null && !partnerKey.isBlank()) {
             try {
-                boolean isSandbox = false;
-                com.dev.backend.services.shopee.ShopeeClient client = new com.dev.backend.services.shopee.ShopeeClient(
-                        partnerId, partnerKey, 0L, "", isSandbox
-                );
+                com.dev.backend.services.shopee.ShopeeClient client = taoShopeeClient(partnerId, partnerKey, 0L, "");
                 com.fasterxml.jackson.databind.JsonNode res = client.getShopsByPartner(1, 50);
                 if (res != null && res.path("error").asText("").isEmpty()) {
                     com.fasterxml.jackson.databind.JsonNode shopList = res.path("authed_shop_list");
@@ -2884,9 +3111,13 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                         long authedShopId = shopList.get(0).path("shop_id").asLong(0);
                         if (authedShopId > 0) {
                             log.info("[SHOPEE] Tự động phát hiện Shop ID {} từ đối tác Shopee cho kênh {}", authedShopId, ma);
-                            kenh.setShopCipher(String.valueOf(authedShopId));
-                            kenh.setShopDomain(String.valueOf(authedShopId));
-                            kenhBanHangRepository.save(kenh);
+                            trongGiaoDichRieng(() -> {
+                                KenhBanHang fresh = kenhBanHangRepository.findByMaKenh(ma).orElse(kenh);
+                                fresh.setShopCipher(String.valueOf(authedShopId));
+                                fresh.setShopDomain(String.valueOf(authedShopId));
+                                kenhBanHangRepository.save(fresh);
+                                return null;
+                            });
                             return authedShopId;
                         }
                     }
