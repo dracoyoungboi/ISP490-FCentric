@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { ChevronDown, Warehouse } from "lucide-react";
+import { AlertTriangle, ChevronDown, Warehouse } from "lucide-react";
 import { cn } from "@/lib/utils";
 import CotThuocTinh, { BangThuocTinh, NhomThuocTinh } from "@/components/chung-tu/CotThuocTinh";
 import { soVN } from "@/components/chung-tu/bangChungTu";
@@ -34,6 +34,11 @@ export default function CotThongTinYeuCau({
   khoDeXuatTen,
   ngayGiao,
   onDoiNgay,
+  mocLeadTime = null,
+  dieuChinhNgay = null,
+  buDaApDung = null,
+  onApDungBuNgayGiao,
+  onBoBuNgayGiao,
   ghiChu,
   onDoiGhiChu,
   khoa = false,
@@ -47,6 +52,15 @@ export default function CotThongTinYeuCau({
   const khongQuyen = !kho && trangThaiKho === "khongQuyen";
   const chuKhoTrong = (!kho && CHU_KHO_TRONG[trangThaiKho]) || t("Chưa có Kho tổng");
   const lonNhat = Math.max(1, ...(tomTat?.theoNhom ?? []).map((x) => x.soLuong));
+  const dsMocNgay = mocLeadTime?.nutChonNhanh?.length
+    ? mocLeadTime.nutChonNhanh
+    : MOC_NGAY_GIAO.map((n) => ({ loai: "coDinh", soNgay: n, iso: sauNgay(n, homNay) }));
+  const daApDungDuBu = Boolean(
+    dieuChinhNgay?.tongThem > 0
+    && dieuChinhNgay.chiTiet?.every(
+      (m) => m.soLuongThem <= 0 || Number(buDaApDung?.theoId?.[String(m.id)] || 0) === m.soLuongThem,
+    ),
+  );
 
   return (
     <CotThuocTinh
@@ -115,16 +129,20 @@ export default function CotThongTinYeuCau({
               className={cn(O_NHAP, moTa.loi && "border-bo-danger")}
             />
             <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Chọn nhanh ngày giao")}>
-              {MOC_NGAY_GIAO.map((n) => {
-                const iso = sauNgay(n, homNay);
-                const dangChon = ngayGiao === iso;
+              {dsMocNgay.map((m) => {
+                const dangChon = ngayGiao === m.iso;
+                const nhan = m.loai === "leadTime"
+                  ? t("Theo thời gian giao ({{count}} ngày)", { count: m.soNgay })
+                  : m.loai === "duPhong"
+                    ? t("Dự phòng giao trễ ({{count}} ngày)", { count: m.soNgay })
+                    : t("Sau {{count}} ngày", { count: m.soNgay });
                 return (
                   <button
-                    key={n}
+                    key={`${m.loai}-${m.soNgay}`}
                     type="button"
                     disabled={khoa}
                     aria-pressed={dangChon}
-                    onClick={() => onDoiNgay?.(iso)}
+                    onClick={() => onDoiNgay?.(m.iso)}
                     className={cn(
                       "h-7 rounded-md border px-2.5 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                       dangChon
@@ -132,7 +150,7 @@ export default function CotThongTinYeuCau({
                         : "border-bo-border bg-bo-surface text-slate-600 hover:border-slate-300 hover:text-bo-foreground",
                     )}
                   >
-                    {t("Sau {{count}} ngày", { count: n })}
+                    {nhan}
                   </button>
                 );
               })}
@@ -141,6 +159,69 @@ export default function CotThongTinYeuCau({
               <span className={moTa.loi ? "font-medium text-bo-danger" : ngayGiao ? "font-medium text-bo-foreground" : ""}>{moTa.trai}</span>
               <span>{moTa.phai}</span>
             </p>
+            {!moTa.loi && ngayGiao && tomTat?.soDong && dieuChinhNgay ? (
+              <div className="grid gap-1.5 pt-0.5">
+                {dieuChinhNgay.tongThem > 0 ? (
+                  daApDungDuBu ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50/80 px-2.5 py-2 text-xs text-emerald-900">
+                      <span>
+                        {t("Đã cộng +{{tong}} sản phẩm cho ngày giao đã chọn", { tong: soVN(dieuChinhNgay.tongThem) })}
+                      </span>
+                      {!khoa && onBoBuNgayGiao ? (
+                        <button
+                          type="button"
+                          onClick={onBoBuNgayGiao}
+                          className="font-medium text-emerald-800 underline underline-offset-2 hover:text-emerald-950"
+                        >
+                          {t("Bỏ phần bù")}
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="grid gap-1.5 rounded-md border border-blue-200 bg-blue-50/80 px-2.5 py-2 text-xs leading-[18px] text-blue-950">
+                      <p>
+                        {t("Ngày giao xa hơn thời gian giao hàng dự kiến — gợi ý nhập thêm {{tong}} sản phẩm cho {{soMa}} mã để đủ bán trong lúc chờ hàng.", {
+                          tong: soVN(dieuChinhNgay.tongThem),
+                          soMa: soVN(dieuChinhNgay.soMaCanBu),
+                        })}
+                      </p>
+                      {!khoa && onApDungBuNgayGiao ? (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={onApDungBuNgayGiao}
+                            className="inline-flex h-7 items-center rounded-md border border-blue-300 bg-white px-2.5 text-xs font-medium text-blue-900 transition-colors hover:bg-blue-100/70"
+                          >
+                            {t("Cộng thêm theo ngày giao (+{{tong}})", { tong: soVN(dieuChinhNgay.tongThem) })}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                  )
+                ) : null}
+                {dieuChinhNgay.soMaGiaoSom > 0 ? (
+                  <div className="flex items-start gap-1.5 rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs leading-[18px] text-amber-950">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+                    <span>
+                      {t("Ngày giao sớm hơn thời gian giao hàng bình quân của {{soMa}} mã. Cần xác nhận lại với nhà cung cấp.", {
+                        soMa: soVN(dieuChinhNgay.soMaGiaoSom),
+                      })}
+                    </span>
+                  </div>
+                ) : null}
+                {dieuChinhNgay.soMaNguyCoDutHang > 0 ? (
+                  <div className="flex items-start gap-1.5 rounded-md border border-red-200 bg-red-50 px-2.5 py-2 text-xs leading-[18px] text-red-900">
+                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-600" aria-hidden="true" />
+                    <span>
+                      {t("{{soMa}} mã có nguy cơ hết hàng trước ngày giao dự kiến (thiếu tối đa {{ngay}} ngày bán).", {
+                        soMa: soVN(dieuChinhNgay.soMaNguyCoDutHang),
+                        ngay: soVN(dieuChinhNgay.soNgayThieuLonNhat),
+                      })}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         </NhomThuocTinh>
 

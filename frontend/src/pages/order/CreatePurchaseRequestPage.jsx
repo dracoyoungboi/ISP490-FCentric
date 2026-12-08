@@ -21,6 +21,7 @@ import LuoiNhapSoLuong from "@/components/order/tao-yeu-cau/LuoiNhapSoLuong";
 import OTimThemHang from "@/components/order/tao-yeu-cau/OTimThemHang";
 import {
   BO_LOC_BANG,
+  apDungBuNgayGiao,
   boDong,
   canhBao,
   cauCanhBao,
@@ -33,6 +34,7 @@ import {
   dongBang as taoDongBang,
   homNayVN,
   idYeuCauMoi,
+  isoNgay,
   khoaSanPham,
   laGoiY,
   lyDoKhoaGui,
@@ -46,6 +48,7 @@ import {
   theoNhomHang,
   theoSoDeXuat,
 } from "@/components/order/tao-yeu-cau/tinhTaoYeuCau";
+import { tinhDieuChinhTheoNgayGiao, tinhMocLeadTimeNhom } from "@/components/order/dss/goiYNgayGiao";
 import { CO_TRANG_NHOM, NGUONG_CONG_CU } from "@/config/bangChungTu";
 import useHoiKhiRoiTrang from "@/hooks/useHoiKhiRoiTrang";
 import useQuayLai from "@/hooks/useQuayLai";
@@ -115,6 +118,7 @@ export default function CreatePurchaseRequestPage() {
   const [coTrangLuoi, setCoTrangLuoi] = useState(CO_TRANG_NHOM[0]);
   const [chon, setChon] = useState(() => new Set());
   const [ngayGiao, setNgayGiao] = useState("");
+  const [buDaApDung, setBuDaApDung] = useState({ ngayGiao: "", theoId: {} });
   const [ghiChu, setGhiChu] = useState("");
   const [hop, setHop] = useState(""); // "" | "goiY" | "gui"
   const [hoiRoi, setHoiRoi] = useState(null);
@@ -237,9 +241,21 @@ export default function CreatePurchaseRequestPage() {
     if (viTri >= 0 && sauKhiThem.length > NGUONG_CONG_CU) setTrangLuoi(Math.floor(viTri / coTrangLuoi));
   };
 
+  const xoaBuChoIds = (ids) => {
+    const tap = new Set((ids ?? []).map(String));
+    setBuDaApDung((cu) => {
+      const co = Object.keys(cu.theoId).some((k) => tap.has(k));
+      if (!co) return cu;
+      const tiep = { ...cu.theoId };
+      tap.forEach((k) => delete tiep[k]);
+      return { ...cu, theoId: tiep };
+    });
+  };
+
   // ── Thêm, sửa, bỏ ──
   const themMot = (bt) => {
     setDong((cu) => themDong(cu, bt.bienTheId, 1));
+    xoaBuChoIds([bt.bienTheId]);
     toSang(bt.bienTheId);
     if (cheDo === "luoi") denTrangLuoi(bt.bienTheId);
   };
@@ -267,6 +283,10 @@ export default function CreatePurchaseRequestPage() {
     const ds = ids.map((id) => chiMuc.theoId.get(String(id))).filter(Boolean);
     const kq = themNhieu(dong, ds.map((bt) => ({ bienTheId: bt.bienTheId, soLuong: bt.soLuongDeXuat })), "giu");
     setDong(kq.dong);
+    if (!ngayGiao && ds.length > 0) {
+      const moc = tinhMocLeadTimeNhom(ds, duLieu?.cauHinhDss, isoNgay(homNayVN()));
+      if (moc.ngayMacDinh) setNgayGiao(moc.ngayMacDinh);
+    }
     setHop("");
     if (cheDo !== "danhSach") doiCheDo("danhSach");
     if (ds[0]) toSang(ds[0].bienTheId);
@@ -290,6 +310,7 @@ export default function CreatePurchaseRequestPage() {
     // Còn ít dòng thì ô tìm trong bảng ẩn đi: bỏ từ khóa để không giấu dòng mà không có cách bỏ lọc
     if (conLai.length <= NGUONG_CONG_CU) { bang.xoaTuKhoa(); bang.xoaLoc(); }
     setDong(conLai);
+    xoaBuChoIds(ids);
     setChon((s) => { const moi = new Set(s); xoa.forEach((id) => moi.delete(id)); return moi; });
     // Nút vừa bấm (thùng rác, Bỏ khỏi yêu cầu…) biến mất cùng dòng: đưa tiêu điểm về ô tìm, không cuộn trang
     setTimeout(() => {
@@ -324,12 +345,14 @@ export default function CreatePurchaseRequestPage() {
 
   const datSoLuongChon = (ids, sl) => {
     setDong((cu) => datSoLuong(cu, ids, sl));
+    xoaBuChoIds(ids);
     toast.success(t("Đã đặt số lượng {{sl}} cho {{soDong}} dòng", { sl: soVN(sl), count: ids.length, soDong: soVN(ids.length) }));
   };
 
   const theoDeXuatChon = (ids) => {
     const kq = theoSoDeXuat(dong, ids, chiMuc.theoId);
     setDong(kq.dong);
+    xoaBuChoIds(ids);
     toast.success(t("Đã đưa {{dat}} dòng về số đề xuất", { count: kq.dat, dat: soVN(kq.dat) }), {
       description: kq.khong ? t("Giữ nguyên {{khong}} dòng chưa có số đề xuất.", { count: kq.khong, khong: soVN(kq.khong) }) : undefined,
     });
@@ -342,6 +365,7 @@ export default function CreatePurchaseRequestPage() {
     const bt = chiMuc.theoId.get(String(bienTheId));
     if (bt) setGhimLuoi((cu) => (cu.includes(khoaSanPham(bt)) ? cu : [...cu, khoaSanPham(bt)]));
     setDong(moi);
+    xoaBuChoIds([bienTheId]);
   };
 
   const boSanPhamLuoi = (khoa) => {
@@ -361,10 +385,55 @@ export default function CreatePurchaseRequestPage() {
   const doiKho = (id) => {
     setKhoId(id ? Number(id) : null);
     setChon(new Set());
+    setBuDaApDung({ ngayGiao: "", theoId: {} });
   };
 
   // ── Tính toán hiển thị ──
   const homNay = homNayVN();
+  const homNayIso = isoNgay(homNay);
+  const dsBienTheTrongDon = useMemo(
+    () => dong.map((d) => chiMuc.theoId.get(String(d.bienTheId))).filter(Boolean),
+    [dong, chiMuc],
+  );
+  const mocLeadTime = useMemo(
+    () => tinhMocLeadTimeNhom(dsBienTheTrongDon, duLieu?.cauHinhDss, homNayIso),
+    [dsBienTheTrongDon, duLieu?.cauHinhDss, homNayIso],
+  );
+  const dieuChinhNgay = useMemo(
+    () => tinhDieuChinhTheoNgayGiao(dsBienTheTrongDon, ngayGiao, duLieu?.cauHinhDss, homNayIso),
+    [dsBienTheTrongDon, ngayGiao, duLieu?.cauHinhDss, homNayIso],
+  );
+
+  const apDungBuNgayGiaoChon = () => {
+    const truocDong = dong;
+    const truocBu = buDaApDung;
+    const kq = apDungBuNgayGiao(dong, dieuChinhNgay.chiTietTheoId, buDaApDung.theoId);
+    setDong(kq.dong);
+    setBuDaApDung({ ngayGiao, theoId: kq.buMoiTheoId });
+    if (kq.daCapNhat > 0) {
+      toast.success(
+        t("Đã điều chỉnh số lượng cho {{soMa}} mã theo ngày giao dự kiến", {
+          count: kq.daCapNhat,
+          soMa: soVN(kq.daCapNhat),
+        }),
+        {
+          action: {
+            label: t("Hoàn tác"),
+            onClick: () => {
+              setDong(truocDong);
+              setBuDaApDung(truocBu);
+            },
+          },
+        },
+      );
+    }
+  };
+
+  const boBuNgayGiao = () => {
+    const kq = apDungBuNgayGiao(dong, new Map(), buDaApDung.theoId);
+    setDong(kq.dong);
+    setBuDaApDung({ ngayGiao: "", theoId: {} });
+  };
   const cb = useMemo(() => canhBao(dong, chiMuc), [dong, chiMuc]);
   const lyDo = daGui
     ? ""
@@ -555,7 +624,7 @@ export default function CreatePurchaseRequestPage() {
           dongTatCa={dongB}
           chon={chon}
           onDoiChon={doiChon}
-          onDoiSoLuong={(id, chu) => setDong((cu) => doiSoLuongDong(cu, id, chu))}
+          onDoiSoLuong={(id, chu) => { setDong((cu) => doiSoLuongDong(cu, id, chu)); xoaBuChoIds([id]); }}
           onRoiSoLuong={(id) => setDong((cu) => roiOSoLuong(cu, id))}
           onBo={(id) => boNhieu([id], { hoanTac: false })}
           onDatSoLuong={datSoLuongChon}
@@ -651,6 +720,11 @@ export default function CreatePurchaseRequestPage() {
             khoDeXuatTen={dienSan?.khoDeXuat ? (dienSan.khoDeXuatTen || t("kho bán hàng đã chọn")) : null}
             ngayGiao={ngayGiao}
             onDoiNgay={setNgayGiao}
+            mocLeadTime={mocLeadTime}
+            dieuChinhNgay={dieuChinhNgay}
+            buDaApDung={buDaApDung}
+            onApDungBuNgayGiao={apDungBuNgayGiaoChon}
+            onBoBuNgayGiao={boBuNgayGiao}
             ghiChu={ghiChu}
             onDoiGhiChu={setGhiChu}
             khoa={khoa}
