@@ -7,6 +7,7 @@ import com.dev.backend.entities.*;
 import com.dev.backend.event.InventoryRestockedEvent;
 import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.repository.CanhBaoRepository;
+import com.dev.backend.repository.ChiTietPhieuNhapKhoRepository;
 import com.dev.backend.repository.LoHangRepository;
 import com.dev.backend.repository.TonKhoTheoLoRepository;
 import com.dev.backend.repository.TonKhoViTriRepository;
@@ -66,6 +67,10 @@ public class SoTonKeService {
     /** Đẩy lại tồn lên sàn khi hàng chờ hoàn kệ được xếp lên kệ (bán lại được); null khi unit test dựng tay. */
     @Autowired(required = false)
     private ApplicationEventPublisher eventPublisher;
+
+    /** Hàng chờ nhập đã giữ chỗ trên kệ (kiểm sức chứa khi xếp kệ); null khi unit test dựng tay. */
+    @Autowired(required = false)
+    private ChiTietPhieuNhapKhoRepository chiTietPhieuNhapKhoRepository;
 
     public SoTonKeService(TonKhoViTriRepository tonKhoViTriRepository, TonKhoTheoLoRepository tonKhoTheoLoRepository,
                           ViTriKhoRepository viTriKhoRepository, LoHangRepository loHangRepository,
@@ -458,11 +463,16 @@ public class SoTonKeService {
         return viTri;
     }
 
+    /**
+     * Kệ còn chỗ cho {@code them} sản phẩm: sức chứa − đang chứa − hàng chờ nhập (số đạt của lô đã khóa vào kệ ở phiếu
+     * nhập chưa nhập kho, đã giữ chỗ từ lúc khóa lô; cùng luật với nhập kho và chuyển kệ).
+     */
     private void kiemTraSucChua(ViTriKho viTri, int them) {
         Integer sucChua = viTri.getSucChuaToiDa();
         if (sucChua == null || sucChua <= 0) return;
         Integer dang = tonKhoViTriRepository.sumDangChuaByViTriId(viTri.getId());
-        int dangChua = dang == null ? 0 : dang;
+        Long cho = chiTietPhieuNhapKhoRepository == null ? null : chiTietPhieuNhapKhoRepository.sumChoNhapTheoViTri(viTri.getId(), null);
+        int dangChua = (dang == null ? 0 : dang) + (cho == null ? 0 : cho.intValue());
         if (dangChua + them > sucChua) {
             throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("khoVanHanh.keConChoCho", viTri.getMaViTri(), Math.max(0, sucChua - dangChua)));
         }
