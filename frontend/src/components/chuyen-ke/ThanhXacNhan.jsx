@@ -155,9 +155,10 @@ export default function ThanhXacNhan({ tong, coCho, san, dangGui, coVuot, canLyD
                 <span className={du && !coVuot ? "text-bo-success" : "text-bo-muted"}>{t("sản phẩm đã có kệ đích", { count: tong })}</span>
                 {du ? (
                   coVuot ? (
-                    <span className={cn("inline-flex items-center gap-1", canLyDo ? "text-bo-danger" : "text-bo-warning")}>
+                    // Nút Lý do đỏ "Cần lý do cất vượt" đã nói việc phải làm: ở đây chỉ đánh dấu, đọc được bằng trình đọc màn hình
+                    <span className={cn("inline-flex", canLyDo ? "text-bo-danger" : "text-bo-warning")} title={t("có kệ cất vượt sức chứa")}>
                       <TriangleAlert className="size-4" aria-hidden="true" />
-                      {canLyDo ? t("có kệ cất vượt sức chứa, chọn lý do") : t("có kệ cất vượt sức chứa")}
+                      <span className="sr-only">{t("có kệ cất vượt sức chứa")}</span>
                     </span>
                   ) : (
                     <CircleCheck className="size-4 text-bo-success" aria-hidden="true" />
