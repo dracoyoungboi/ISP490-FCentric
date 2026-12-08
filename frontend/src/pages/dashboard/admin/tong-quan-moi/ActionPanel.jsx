@@ -55,8 +55,8 @@ const BIEU_TUONG = {
  * Cần xử lý (đặc tả bản 2, mục 7; quyết định 28/11/2026 bỏ tab): một khối lăn bên trong, chia nhóm Bán hàng / Kho / Mua hàng
  * có tiêu đề nhỏ trên vạch kẻ mảnh, dính đầu khối khi lăn, kèm tổng số việc của nhóm (đỏ khi nhóm có việc gấp); đầu thẻ
  * ghi tổng số việc, các dòng liền nhau không kẻ (kiểu A, chốt 28/11/2026). Nhóm không có việc thì ẩn,
- * nhóm có việc gấp xếp lên trước. Mỗi dòng một LOẠI việc với số kèm đơn vị (đơn, phiếu, mã, đợt, lệnh, lô, biên bản), gấp
- * lên đầu. Màn rộng: khối cao bằng biểu đồ bên trái, đáy mờ khi còn việc ở dưới; màn hẹp: cao tối đa 420px. Không đổi theo
+ * nhóm có việc gấp xếp lên trước. Mỗi dòng một LOẠI việc, gấp lên đầu; số không kèm đơn vị (tên việc đã nói đơn vị, việc
+ * nào số khác số cái thì dòng phụ ghi đơn vị) và nằm trong cột rộng cố định căn phải để các số dóng thẳng (chốt 08/12/2026). Màn rộng: khối cao bằng biểu đồ bên trái, đáy mờ khi còn việc ở dưới; màn hẹp: cao tối đa 420px. Không đổi theo
  * kỳ; lọc theo kho đang xem. Dòng mở trang chỉ xem kho làm việc thì đổi kho làm việc sang kho của việc trước khi mở.
  */
 export default function ActionPanel({ data, khoId, dsKho, loading, error, onRetry, className }) {
@@ -128,11 +128,10 @@ export default function ActionPanel({ data, khoId, dsKho, loading, error, onRetr
                             <span className="block truncate text-xs text-bo-muted">{d.phu}</span>
                           </span>
                           {d.lam ? (
-                            <span className="shrink-0 whitespace-nowrap text-[13px] font-medium text-bo-primary group-hover:text-bo-primary-hover">{d.lam}</span>
+                            <span className="shrink-0 whitespace-nowrap text-right text-[13px] font-medium text-bo-primary group-hover:text-bo-primary-hover">{d.lam}</span>
                           ) : (
-                            <span className={cn("shrink-0 whitespace-nowrap text-sm font-semibold tabular-nums", d.gap ? "text-[#b42318]" : "text-bo-foreground")}>
+                            <span className={cn("min-w-10 shrink-0 whitespace-nowrap text-right text-sm font-semibold tabular-nums", d.gap ? "text-[#b42318]" : "text-bo-foreground")}>
                               {formatSo(d.so)}
-                              {d.donVi ? <small className="ml-1 text-xs font-normal text-bo-muted">{d.donVi}</small> : null}
                             </span>
                           )}
                         </Link>
