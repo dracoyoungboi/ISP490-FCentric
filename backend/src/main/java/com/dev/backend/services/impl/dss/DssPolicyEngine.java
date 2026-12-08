@@ -173,59 +173,62 @@ public final class DssPolicyEngine {
             String appliedPreset = resolvePreset(config, abcClass);
             boolean isPhaseOut = PRESET_PHASE_OUT.equals(appliedPreset);
 
-            long ftu = in.ftu();
+            long onHand = in.onHand();
+            long outgoing = Math.max(0L, in.outgoing());
             long incoming = Math.max(0L, in.incoming());
+            long availableOnHand = Math.max(0L, onHand - outgoing);
+            long ftu = in.ftu();
             long safetyStock;
             long reorderPoint;
             long suggestedOrderQty;
             long excessStock = 0L;
 
             if (isPhaseOut) {
-                // Xả hàng / ngừng nhập: SS=0, ROP=0, Q=0 (khóa tạo PR), tính hàng dư cần xả
+                // Xả hàng / ngừng nhập: SS=0, ROP=0, Q=0 (khóa tạo PR), tính hàng dư tại kho cần xả
                 safetyStock = 0L;
                 reorderPoint = 0L;
                 suggestedOrderQty = 0L;
                 long minNeededRemaining = ceilLong(dAvg * Math.max(1, config.getPhaseOutRemainingDays()));
-                excessStock = Math.max(0L, ftu - minNeededRemaining);
+                excessStock = Math.max(0L, availableOnHand - minNeededRemaining);
             } else if (PRESET_PEAK.equals(appliedPreset)) {
-                // Cao điểm (Hạng A): nâng tốc độ bán mục tiêu thêm g%, tính SS theo biến động đỉnh (D_max * L_max - D_avg * L_avg)
+                // Cao điểm (Hạng A): nâng tốc độ bán mục tiêu thêm g%, SS đỉnh (D_max * L_max - D_avg * L_avg), Q bù trừ theo FTU đã gồm incoming
                 double growthFactor = Math.max(0.0, 1.0 + config.getPeakGrowthPercentG() / 100.0);
                 double dTarget = dAvg * growthFactor;
                 safetyStock = Math.max(0L, ceilLong(dMax * lMax - dAvg * lAvg));
                 reorderPoint = ceilLong(dTarget * lMax + safetyStock);
-                long targetQty = ceilLong(dTarget * Math.max(1, config.getPeakCampaignDays()) + safetyStock - (ftu + incoming));
+                long targetQty = ceilLong(dTarget * (Math.max(1, config.getPeakCampaignDays()) + lMax) + safetyStock - ftu);
                 suggestedOrderQty = Math.max(0L, targetQty);
             } else if (PRESET_LEAN.equals(appliedPreset)) {
-                // Tinh gọn (Hạng C): tồn an toàn chỉ đệm vừa đủ B ngày bán (giảm đọng vốn)
+                // Tinh gọn (Hạng C): tồn an toàn đệm B ngày bán, Q theo mô hình Order-Up-To (T + L) trừ FTU
                 safetyStock = Math.max(0L, ceilLong(dAvg * Math.max(1, config.getLeanBufferDaysB())));
                 reorderPoint = ceilLong(dAvg * lAvg + safetyStock);
-                long targetQty = ceilLong(dAvg * Math.max(1, config.getCycleDaysT()) + safetyStock - (ftu + incoming));
+                long targetQty = ceilLong(dAvg * (Math.max(1, config.getCycleDaysT()) + lAvg) + safetyStock - ftu);
                 suggestedOrderQty = Math.max(0L, targetQty);
             } else {
-                // Chuẩn (Hạng B / PRESET_01_STANDARD): SS = ceil(Z * sigma_D * sqrt(L_avg))
+                // Chuẩn (Hạng B / PRESET_01_STANDARD): SS = ceil(Z * sigma_D * sqrt(L_avg)), Q theo mô hình Order-Up-To (T + L) trừ FTU
                 safetyStock = Math.max(0L, ceilLong(Math.max(0.0, config.getServiceLevelZ()) * sigmaD * Math.sqrt(lAvg)));
                 reorderPoint = ceilLong(dAvg * lAvg + safetyStock);
-                long targetQty = ceilLong(dAvg * Math.max(1, config.getCycleDaysT()) + safetyStock - (ftu + incoming));
+                long targetQty = ceilLong(dAvg * (Math.max(1, config.getCycleDaysT()) + lAvg) + safetyStock - ftu);
                 suggestedOrderQty = Math.max(0L, targetQty);
             }
 
-            // Bước 6: Tính DOI (số ngày còn đủ bán), ngày dự kiến hết hàng, ngày đặt trễ nhất & mức khẩn cấp
+            // Bước 6: Tính DOI (số ngày còn đủ bán tại kho), ngày dự kiến hết hàng, ngày đặt trễ nhất & mức khẩn cấp
             Double doi = null;
             String stockoutDate = null;
             String latestOrderDate = null;
             if (dAvg > 0.0001d) {
-                double effectiveFtu = Math.max(0.0d, ftu);
-                doi = round1(effectiveFtu / dAvg);
-                long daysToZero = (long) Math.floor(effectiveFtu / dAvg);
+                double effectiveOnHand = availableOnHand;
+                doi = round1(effectiveOnHand / dAvg);
+                long daysToZero = (long) Math.floor(effectiveOnHand / dAvg);
                 stockoutDate = refDate.plusDays(daysToZero).toString();
                 if (!isPhaseOut) {
-                    long daysToOrder = (long) Math.floor((effectiveFtu / dAvg) - lAvg);
+                    long daysToOrder = (long) Math.floor((effectiveOnHand / dAvg) - lAvg);
                     latestOrderDate = refDate.plusDays(daysToOrder).toString();
                 }
             }
 
-            // Hàng ế (deadStock): còn tồn nhưng 30 ngày không bán được hoặc DOI > 60 ngày
-            boolean deadStock = ftu > 0L && (in.totalSold30Days() <= 0L || (doi != null && doi > 60.0d));
+            // Hàng ế (deadStock): còn tồn bán được tại kho nhưng 30 ngày không bán được hoặc DOI > 60 ngày
+            boolean deadStock = availableOnHand > 0L && (in.totalSold30Days() <= 0L || (doi != null && doi > 60.0d));
             boolean needsReorder = !isPhaseOut && ftu <= reorderPoint && suggestedOrderQty > 0;
             boolean flashSale = (isPhaseOut && (excessStock > 0 || (doi != null && doi > 60.0))) || deadStock;
 
@@ -234,7 +237,7 @@ public final class DssPolicyEngine {
             if (isPhaseOut) {
                 urgencyLevel = URGENCY_EXCESS;
                 phaseOutOrExcessCount++;
-            } else if (dAvg > 0.0001d && ((doi != null && doi < lAvg) || ftu <= 0)) {
+            } else if (ftu <= reorderPoint && dAvg > 0.0001d && ((doi != null && doi < lAvg) || availableOnHand <= 0L)) {
                 urgencyLevel = URGENCY_CRITICAL;
                 criticalCount++;
             } else if (ftu <= reorderPoint && (suggestedOrderQty > 0 || dAvg > 0.0001d)) {
@@ -266,10 +269,11 @@ public final class DssPolicyEngine {
                     .tenChatLieu(in.tenChatLieu())
                     .tenDanhMuc(in.tenDanhMuc())
                     .anh(in.anh())
-                    .onHand(in.onHand())
-                    .outgoing(in.outgoing())
+                    .onHand(onHand)
+                    .outgoing(outgoing)
                     .incoming(incoming)
                     .ftu(ftu)
+                    .availableOnHand(availableOnHand)
                     .avgDailyDemand(round2(dAvg))
                     .maxDailyDemand(round2(dMax))
                     .demandStdDev(round2(sigmaD))

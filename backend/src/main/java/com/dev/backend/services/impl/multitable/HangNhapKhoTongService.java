@@ -112,7 +112,13 @@ public class HangNhapKhoTongService {
                             it.getUrgencyLevel(),
                             it.getAppliedPreset(),
                             it.getDaysOfInventory(),
-                            it.getAvgDailyDemand());
+                            it.getAvgDailyDemand(),
+                            it.getOnHand(),
+                            it.getOutgoing(),
+                            it.getAvailableOnHand(),
+                            it.getLeadTimeAvg(),
+                            it.getLeadTimeMax(),
+                            it.getEstimatedStockoutDate());
                 })
                 .sorted(Comparator
                         .comparing((BienThe b) -> b.tenSanPham() == null ? "" : b.tenSanPham(), viCollator)
@@ -144,6 +150,8 @@ public class HangNhapKhoTongService {
                 cfg.getPeakGrowthPercentG(),
                 cfg.getPeakCampaignDays(),
                 cfg.getLeanBufferDaysB(),
-                cfg.getPhaseOutRemainingDays());
+                cfg.getPhaseOutRemainingDays(),
+                cfg.getDefaultLeadTimeAvg(),
+                cfg.getDefaultLeadTimeMax());
     }
 }
