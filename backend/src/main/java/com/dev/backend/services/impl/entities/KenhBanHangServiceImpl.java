@@ -2,6 +2,7 @@ package com.dev.backend.services.impl.entities;
 
 import com.dev.backend.i18n.ThongDiep;
 import com.dev.backend.config.SecurityContextHolder;
+import com.dev.backend.constant.enums.KieuDuLieuCauHinh;
 import com.dev.backend.constant.variables.IHanhDong;
 import com.dev.backend.constant.variables.ITable;
 import com.dev.backend.dto.request.ShopifyConfigUpdating;
@@ -24,6 +25,7 @@ import com.dev.backend.dto.request.ShopifyTestConnectionRequest;
 import com.dev.backend.dto.response.customize.ShopifyTestConnectionResponse;
 import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.dto.response.entities.ShopifyConfigResponse;
+import com.dev.backend.entities.CauHinhHeThong;
 import com.dev.backend.entities.KenhBanHang;
 import com.dev.backend.entities.LichSuThayDoi;
 import com.dev.backend.entities.NguoiDung;
@@ -56,6 +58,8 @@ import org.springframework.web.client.RestTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeParseException;
 import java.util.Locale;
 
 @Service
@@ -96,6 +100,18 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     static final java.util.Set<Integer> MA_TU_CHOI_LAM_MOI = java.util.Set.of(400, 401, 403);
     /** Làm mới khi khóa truy cập còn dưới từng này giây. */
     static final long GIAY_LAM_MOI_TRUOC_HAN = 300;
+    /** Hậu tố lưu hạn ủy quyền dài hạn trong bảng cau_hinh_he_thong (không cần sửa schema kenh_ban_hang). */
+    static final String KHOA_HAN_UY_QUYEN = "_HAN_UY_QUYEN";
+    static final String KHOA_NGAY_UY_QUYEN_GOC = "_NGAY_UY_QUYEN_GOC";
+    static final String GIA_TRI_KHONG_GIOI_HAN = "UNLIMITED";
+    static final long SO_NGAY_UY_QUYEN_SHOPEE_MAC_DINH = 365L;
+    static final long SO_NGAY_REFRESH_TIKTOK_MAC_DINH = 365L;
+    static final long SO_NGAY_REFRESH_LAZADA_ONLINE = 180L;
+    static final long SO_NGAY_REFRESH_LAZADA_TEST = 14L;
+    static final long NGUONG_GIAY_LAZADA_TEST_TOKEN = 7L * 86400L + 3600L;
+    static final long SO_NGAY_TOI_DA_CO_HAN_UY_QUYEN = 365L * 5L;
+    static final long GIAY_LAZY_REFRESH_TIKTOK = 12L * 3600L;
+    static final long GIAY_LAZY_REFRESH_SHOPEE = 1800L;
     /**
      * Tên miền cửa hàng MỚI phải là *.myshopify.com (khớp DOMAIN_PATTERN ở giao diện): máy chủ gửi khóa truy cập tới tên
      * miền này, tên miền tùy ý là gửi khóa cho người khác hoặc dò mạng nội bộ. Tên miền đang lưu thì giữ nguyên.
@@ -140,6 +156,9 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
     @lombok.experimental.NonFinal
     java.util.concurrent.locks.ReentrantLock lazadaTokenRefreshLock = new java.util.concurrent.locks.ReentrantLock();
+
+    @lombok.experimental.NonFinal
+    java.util.concurrent.locks.ReentrantLock shopeeTokenRefreshLock = new java.util.concurrent.locks.ReentrantLock();
     ObjectMapper objectMapper = new ObjectMapper();
     java.util.concurrent.locks.ReentrantLock tokenRefreshLock = new java.util.concurrent.locks.ReentrantLock();
     /**
@@ -1314,6 +1333,151 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         if (kenh != null) {
             ghiLichSuThayDoi(kenh.getId(), giaTriMoi, GHI_CHU_MA_HOA);
         }
+    }
+
+    private String khoaCauHinhKenh(String maKenh, String hauTo) {
+        return "KENH_" + chuanHoaMaKenh(maKenh) + hauTo;
+    }
+
+    private void luuCauHinhChuoiAnToan(String maCauHinh, String giaTri, String moTa) {
+        if (cauHinhHeThongRepository == null || maCauHinh == null || maCauHinh.isBlank()
+                || giaTri == null || giaTri.isBlank()) {
+            return;
+        }
+        try {
+            trongGiaoDichRieng(() -> {
+                CauHinhHeThong entity = cauHinhHeThongRepository.findById(maCauHinh)
+                        .orElseGet(() -> CauHinhHeThong.builder()
+                                .maCauHinh(maCauHinh)
+                                .kieuDuLieu(KieuDuLieuCauHinh.STRING)
+                                .moTa(moTa)
+                                .build());
+                entity.setGiaTri(giaTri.trim());
+                if (entity.getKieuDuLieu() == null) {
+                    entity.setKieuDuLieu(KieuDuLieuCauHinh.STRING);
+                }
+                if (moTa != null && !moTa.isBlank()) {
+                    entity.setMoTa(moTa);
+                }
+                entity.setNgayCapNhat(LocalDateTime.now());
+                cauHinhHeThongRepository.save(entity);
+                return null;
+            });
+        } catch (Exception e) {
+            log.warn("[AUTH-EXPIRY] Không thể lưu cấu hình {}: {}", maCauHinh, e.getMessage());
+        }
+    }
+
+    private void xoaCauHinhAnToan(String maCauHinh) {
+        if (cauHinhHeThongRepository == null || maCauHinh == null || maCauHinh.isBlank()) {
+            return;
+        }
+        try {
+            trongGiaoDichRieng(() -> {
+                cauHinhHeThongRepository.findById(maCauHinh).ifPresent(cauHinhHeThongRepository::delete);
+                return null;
+            });
+        } catch (Exception e) {
+            log.warn("[AUTH-EXPIRY] Không thể xóa cấu hình {}: {}", maCauHinh, e.getMessage());
+        }
+    }
+
+    private String docCauHinhChuoiAnToan(String maCauHinh) {
+        if (cauHinhHeThongRepository == null || maCauHinh == null || maCauHinh.isBlank()) {
+            return null;
+        }
+        try {
+            return cauHinhHeThongRepository.findById(maCauHinh)
+                    .map(CauHinhHeThong::getGiaTri)
+                    .map(String::trim)
+                    .filter(s -> !s.isBlank())
+                    .orElse(null);
+        } catch (Exception e) {
+            log.warn("[AUTH-EXPIRY] Không thể đọc cấu hình {}: {}", maCauHinh, e.getMessage());
+            return null;
+        }
+    }
+
+    void luuHanUyQuyenKenh(String maKenh, Instant hanUyQuyen, boolean khongGioiHan) {
+        String key = khoaCauHinhKenh(maKenh, KHOA_HAN_UY_QUYEN);
+        if (khongGioiHan) {
+            luuCauHinhChuoiAnToan(key, GIA_TRI_KHONG_GIOI_HAN, "Hạn ủy quyền kênh " + maKenh);
+        } else if (hanUyQuyen != null) {
+            luuCauHinhChuoiAnToan(key, hanUyQuyen.toString(), "Hạn ủy quyền kênh " + maKenh);
+        }
+    }
+
+    void luuNgayUyQuyenGocKenh(String maKenh, Instant thoiDiem) {
+        if (thoiDiem == null) {
+            return;
+        }
+        String key = khoaCauHinhKenh(maKenh, KHOA_NGAY_UY_QUYEN_GOC);
+        luuCauHinhChuoiAnToan(key, thoiDiem.toString(), "Ngày ủy quyền gốc kênh " + maKenh);
+    }
+
+    void xoaThongTinHanUyQuyenKenh(String maKenh) {
+        xoaCauHinhAnToan(khoaCauHinhKenh(maKenh, KHOA_HAN_UY_QUYEN));
+        xoaCauHinhAnToan(khoaCauHinhKenh(maKenh, KHOA_NGAY_UY_QUYEN_GOC));
+    }
+
+    boolean laUyQuyenKhongGioiHan(String maKenh) {
+        return GIA_TRI_KHONG_GIOI_HAN.equalsIgnoreCase(docCauHinhChuoiAnToan(khoaCauHinhKenh(maKenh, KHOA_HAN_UY_QUYEN)));
+    }
+
+    Instant docHanUyQuyenDaLuu(String maKenh) {
+        String val = docCauHinhChuoiAnToan(khoaCauHinhKenh(maKenh, KHOA_HAN_UY_QUYEN));
+        if (val == null || GIA_TRI_KHONG_GIOI_HAN.equalsIgnoreCase(val)) {
+            return null;
+        }
+        try {
+            return Instant.parse(val);
+        } catch (DateTimeParseException e) {
+            log.warn("[AUTH-EXPIRY] Giá trị hạn ủy quyền không hợp lệ ({}): {}", maKenh, val);
+            return null;
+        }
+    }
+
+    Instant docNgayUyQuyenGocDaLuu(String maKenh) {
+        String val = docCauHinhChuoiAnToan(khoaCauHinhKenh(maKenh, KHOA_NGAY_UY_QUYEN_GOC));
+        if (val == null) {
+            return null;
+        }
+        try {
+            return Instant.parse(val);
+        } catch (DateTimeParseException e) {
+            log.warn("[AUTH-EXPIRY] Giá trị ngày ủy quyền gốc không hợp lệ ({}): {}", maKenh, val);
+            return null;
+        }
+    }
+
+    static Instant phanTichMocThoiGianRaw(long rawValue, Instant bayGio) {
+        if (rawValue <= 0) {
+            return null;
+        }
+        Instant moc = bayGio != null ? bayGio : Instant.now();
+        try {
+            if (rawValue > 100_000_000_000L) {
+                return Instant.ofEpochMilli(rawValue);
+            }
+            if (rawValue > 1_000_000_000L) {
+                return Instant.ofEpochSecond(rawValue);
+            }
+            return moc.plusSeconds(rawValue);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private Long tinhSoNgayCon(Instant hanUyQuyen, Instant bayGio) {
+        if (hanUyQuyen == null) {
+            return null;
+        }
+        Instant moc = bayGio != null ? bayGio : Instant.now();
+        if (!hanUyQuyen.isAfter(moc)) {
+            return 0L;
+        }
+        long seconds = Duration.between(moc, hanUyQuyen).getSeconds();
+        return Math.max(0L, seconds / 86400L);
     }
 
     // ═══════════════════════════════════════════════════════════════════
