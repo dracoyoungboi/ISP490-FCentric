@@ -149,3 +149,15 @@ export function coKhoa(gop, khoa) {
   for (const k of gop.keys()) if (k.startsWith(`${khoa}_`)) return true;
   return false;
 }
+
+/**
+ * Khóa có bản dịch đúng như chỗ gọi t() sẽ tra: không context thì phải có chính khóa đó (hoặc _one/_other), context viết
+ * thẳng thì phải có `<khóa>_<context>` (hoặc kèm _one/_other). Chỉ context là biến mới được coi như coKhoa (mọi khóa
+ * bắt đầu bằng `<khóa>_`). Trước đây t("biên bản") qua kiểm chỉ vì có "biên bản_don_vi", trong khi tiếng Anh hiện lại
+ * tiếng Việt.
+ */
+export function coKhoaTaiChoGoi(gop, khoa, context) {
+  if (context === null) return coKhoa(gop, khoa);
+  const goc = context ? `${khoa}_${context}` : khoa;
+  return gop.has(goc) || gop.has(`${goc}_one`) || gop.has(`${goc}_other`);
+}

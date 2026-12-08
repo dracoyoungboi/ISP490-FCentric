@@ -14,7 +14,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  CO_DAU, GOC, THU_MUC_EN, chonTep, chuJsx, coKhoa, docCay, dongGiuNguyen, giuNguyenCaTep, laNgoaiLe, laTenHam, napBanDich, traverse,
+  CO_DAU, GOC, THU_MUC_EN, chonTep, chuJsx, coKhoa, coKhoaTaiChoGoi, docCay, dongGiuNguyen, giuNguyenCaTep, laNgoaiLe, laTenHam, napBanDich, traverse,
 } from "./phan-tich.mjs";
 
 const thamSo = process.argv.slice(2);
@@ -26,6 +26,16 @@ const dsDuongDan = thamSo
   .filter((x, i) => !x.startsWith("--") && !(viTriGhi >= 0 && i === viTriGhi + 1))
   .map((x) => path.resolve(process.cwd(), x));
 const CHI_T = new Set(["t"]);
+
+/** context ở tham số thứ hai của t(): undefined = không có, chuỗi = viết thẳng, null = biến (không biết trước). */
+function contextCuaChoGoi(tuyChon) {
+  if (!tuyChon) return undefined;
+  if (tuyChon.type !== "ObjectExpression") return null;
+  if (tuyChon.properties.some((x) => x.type === "SpreadElement")) return null;
+  const ctx = tuyChon.properties.find((x) => x.key?.name === "context" || x.key?.value === "context");
+  if (!ctx) return undefined;
+  return ctx.value?.type === "StringLiteral" ? ctx.value.value : null;
+}
 
 function kiemTep(tep, gop) {
   const ma = fs.readFileSync(tep, "utf8");
@@ -57,8 +67,9 @@ function kiemTep(tep, gop) {
     CallExpression(p) {
       if (!laTenHam(p.node.callee, CHI_T)) return;
       const a = p.node.arguments[0];
-      // Mọi khóa viết thẳng đều phải có bản dịch, kể cả câu không dấu ("In tem", "STT")
-      if (a?.type === "StringLiteral" && /\p{L}/u.test(a.value) && !coKhoa(gop, a.value)) {
+      // Mọi khóa viết thẳng đều phải có bản dịch, kể cả câu không dấu ("In tem", "STT"); có context thì tra đúng
+      // khóa kèm context (context là biến thì không biết trước, chấp nhận mọi khóa `<khóa>_…`)
+      if (a?.type === "StringLiteral" && /\p{L}/u.test(a.value) && !coKhoaTaiChoGoi(gop, a.value, contextCuaChoGoi(p.node.arguments[1]))) {
         thieu.push({ dong: a.loc?.start.line ?? 0, chu: a.value });
       } else if (a?.type === "StringLiteral" && !gop.has(a.value) && (gop.has(`${a.value}_one`) || gop.has(`${a.value}_other`))) {
         // Khóa chỉ có dạng số ít/nhiều: thiếu count thì tiếng Anh không tìm thấy câu, hiện lại tiếng Việt
