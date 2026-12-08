@@ -13,7 +13,7 @@ const NHOM = [
     tieuDe: t("Số liệu đầu vào"),
     dong: [
       [t("Bán/ngày"), t("Bình quân N ngày, trừ đơn nháp và đơn đã hủy.")],
-      [t("Khả dụng"), t("Tồn bán được ngay, trừ hàng giữ cho đơn.")],
+      [t("Khả dụng"), t("Tồn thực cộng hàng đang về, trừ hàng giữ cho đơn bán (khớp Báo cáo tồn kho).")],
       [t("Đang về"), t("Phần chưa nhận của đơn mua đang vận chuyển.")],
       [t("Lead time"), t("Từ đặt đến nhập kho, bình quân 10 lần gần nhất.")],
     ],
@@ -23,8 +23,8 @@ const NHOM = [
     dong: [
       ["SS", t("Tồn an toàn, phòng bán vượt hoặc giao trễ.")],
       ["ROP", t("Điểm đặt lại: khả dụng chạm mức này là cần đặt.")],
-      ["DOI", t("Số ngày tồn khả dụng còn đủ bán.")],
-      ["Q", t("Lượng nên đặt, đã trừ khả dụng và hàng đang về.")],
+      ["DOI", t("Số ngày tồn bán được ngay tại kho còn đủ bán.")],
+      ["Q", t("Lượng nên đặt cho chu kỳ dự trữ cộng thời gian giao hàng, đã trừ khả dụng.")],
     ],
   },
   {

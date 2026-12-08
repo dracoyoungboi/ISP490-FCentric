@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,17 +10,19 @@ import purchaseRequestService from "@/services/purchaseRequestService";
 import { toast } from "@/lib/thongBaoNhanh";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { formatNumber, formatCurrency } from "@/utils/formatters";
+import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
-
-function defaultDeliveryDateStr(items) {
-  const maxLead = items.reduce((acc, it) => Math.max(acc, Number(it.leadTimeAvg || 5)), 5);
-  const d = new Date(Date.now() + Math.ceil(maxLead) * 86400 * 1000);
-  return d.toISOString().slice(0, 10);
-}
+import {
+  homNayVnIso,
+  tinhDieuChinhTheoNgayGiao,
+  tinhMocLeadTimeNhom,
+} from "./goiYNgayGiao";
 
 /**
  * Modal xác nhận tạo Yêu cầu mua hàng (PR) từ các SKU đang tick chọn ở Màn 1 DSS.
- * Nhận 3 trường nhập (ngayGiao, selectedKhoId, ghiChu), gửi POST tạo PR về Kho tổng rồi chuyển sang trang chi tiết PR.
+ * Tự gợi ý ngày giao theo thời gian giao hàng của nhà cung cấp, hỗ trợ chọn nhanh mốc ngày,
+ * cảnh báo khi chọn ngày sớm hoặc nguy cơ hết hàng trước ngày giao, và cho phép bù số lượng 1 bấm
+ * khi người dùng chọn ngày giao xa hơn thời gian giao hàng.
  */
 export default function DssCreatePrModal({
   open,
@@ -28,39 +31,93 @@ export default function DssCreatePrModal({
   dsKhoTong = [],
   selectedItems,
   qtyMap,
+  config = null,
   onSuccess,
 }) {
   const navigate = useNavigate();
   const [ngayGiao, setNgayGiao] = useState("");
   const [ghiChu, setGhiChu] = useState("");
   const [selectedKhoId, setSelectedKhoId] = useState(null);
+  const [baseQtyMap, setBaseQtyMap] = useState({});
+  const [modalQtyMap, setModalQtyMap] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
   const khoList = dsKhoTong.length > 0 ? dsKhoTong : khoTong ? [khoTong] : [];
   const activeKho = khoList.find((k) => k.id === selectedKhoId) || khoTong || khoList[0] || null;
+  const homNayIso = homNayVnIso();
 
-  // Mỗi lần mở modal: tự tính ngày giao gợi ý theo Lead Time lớn nhất và chọn sẵn Kho tổng đầu tiên
+  const modalItems = useMemo(
+    () => (selectedItems || []).filter((it) => {
+      if (it.prCreationLocked) return false;
+      const base = baseQtyMap[it.bienTheSanPhamId] ?? qtyMap[it.bienTheSanPhamId] ?? it.suggestedOrderQty;
+      return Number(base) > 0;
+    }),
+    [selectedItems, baseQtyMap, qtyMap],
+  );
+
+  const mocLeadTime = useMemo(
+    () => tinhMocLeadTimeNhom(modalItems, config, homNayIso),
+    [modalItems, config, homNayIso],
+  );
+
+  // Mỗi lần mở modal: chốt ảnh chụp số gốc Q và gợi ý ngày giao theo thời gian giao hàng lớn nhất của nhóm
   useEffect(() => {
-    if (open) {
-      setNgayGiao(defaultDeliveryDateStr(selectedItems));
-      setGhiChu(t("Lập từ màn Gợi ý nhập hàng"));
-      setSelectedKhoId(khoTong?.id ?? dsKhoTong[0]?.id ?? null);
+    if (!open) return;
+    const homNay = homNayVnIso();
+    const hoatDong = (selectedItems || []).filter(
+      (it) => !it.prCreationLocked && Number(qtyMap[it.bienTheSanPhamId] ?? it.suggestedOrderQty) > 0,
+    );
+    const nextBase = {};
+    for (const it of hoatDong) {
+      nextBase[it.bienTheSanPhamId] = Math.max(
+        1,
+        Math.round(Number(qtyMap[it.bienTheSanPhamId] ?? it.suggestedOrderQty)),
+      );
     }
-  }, [open, selectedItems, khoTong?.id, dsKhoTong]);
+    const moc = tinhMocLeadTimeNhom(hoatDong, config, homNay);
+    setBaseQtyMap(nextBase);
+    setModalQtyMap(nextBase);
+    setNgayGiao(moc.ngayMacDinh);
+    setGhiChu(t("Lập từ màn Gợi ý nhập hàng"));
+    setSelectedKhoId(khoTong?.id ?? dsKhoTong[0]?.id ?? null);
+  }, [open, selectedItems, qtyMap, config, khoTong?.id, dsKhoTong]);
 
-  // Loại bỏ các mã đang bị khóa xả hàng (prCreationLocked) hoặc số lượng đặt <= 0
-  const validLines = selectedItems
-    .filter((it) => !it.prCreationLocked && Number(qtyMap[it.bienTheSanPhamId] ?? it.suggestedOrderQty) > 0)
-    .map((it) => ({
-      item: it,
-      qty: Number(qtyMap[it.bienTheSanPhamId] ?? it.suggestedOrderQty),
-    }));
+  const dieuChinh = useMemo(
+    () => tinhDieuChinhTheoNgayGiao(modalItems, ngayGiao, config, homNayIso),
+    [modalItems, ngayGiao, config, homNayIso],
+  );
 
+  const allLines = modalItems.map((it) => {
+    const id = it.bienTheSanPhamId;
+    const baseQty = Number(baseQtyMap[id] ?? 0);
+    const qty = Math.max(0, Number(modalQtyMap[id] ?? baseQty));
+    const chiTietNgay = dieuChinh.chiTietTheoId.get(String(id)) || null;
+    return { item: it, baseQty, qty, chiTietNgay };
+  });
+
+  const validLines = allLines.filter((l) => l.qty > 0);
   const totalUnits = validLines.reduce((acc, l) => acc + l.qty, 0);
   const estimatedValue = validLines.reduce(
     (acc, l) => acc + l.qty * Number(l.item.donGiaNhapGanNhat || 0),
     0,
   );
+
+  const daKhacSoGoc = allLines.some((l) => l.qty !== l.baseQty);
+  const daApDungDuTheoNgay = dieuChinh.tongThem > 0 && allLines.every(
+    (l) => l.qty === l.baseQty + Number(l.chiTietNgay?.soLuongThem || 0),
+  );
+
+  function handleApDungNgayGiao() {
+    const next = { ...modalQtyMap };
+    for (const l of allLines) {
+      next[l.item.bienTheSanPhamId] = l.baseQty + Number(l.chiTietNgay?.soLuongThem || 0);
+    }
+    setModalQtyMap(next);
+  }
+
+  function handleKhoiPhucGoc() {
+    setModalQtyMap({ ...baseQtyMap });
+  }
 
   // Submit form -> gọi purchaseRequestService.create ghi bảng `yeu_cau_mua_hang` & `chi_tiet_yeu_cau_mua_hang`
   async function handleSubmit(e) {
@@ -77,10 +134,14 @@ export default function DssCreatePrModal({
       toast.error(t("Vui lòng chọn ngày giao dự kiến."));
       return;
     }
+    if (ngayGiao < homNayIso) {
+      toast.error(t("Ngày giao không được trước hôm nay"));
+      return;
+    }
 
     setSubmitting(true);
     try {
-      const deliveryIso = new Date(`${ngayGiao}T17:00:00`).toISOString();
+      const deliveryIso = `${ngayGiao}T17:00:00+07:00`;
       const res = await purchaseRequestService.create({
         khoNhapId: activeKho.id,
         ngayGiaoDuKien: deliveryIso,
@@ -106,7 +167,7 @@ export default function DssCreatePrModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle>{t("Xác nhận tạo yêu cầu nhập hàng từ gợi ý")}</DialogTitle>
           <DialogDescription>
@@ -125,17 +186,51 @@ export default function DssCreatePrModal({
                 <tr>
                   <th className="px-3 py-2">{t("Mã SKU")}</th>
                   <th className="px-3 py-2">{t("Sản phẩm")}</th>
+                  <th className="px-2.5 py-2 text-right">{t("Q gốc")}</th>
+                  <th className="px-2.5 py-2 text-right">{t("Bù giao xa")}</th>
                   <th className="px-3 py-2 text-right">{t("Số lượng đặt")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-bo-border">
-                {validLines.map(({ item, qty }) => (
-                  <tr key={item.bienTheSanPhamId}>
-                    <td className="px-3 py-1.5 font-mono text-slate-700">{item.maSku}</td>
-                    <td className="px-3 py-1.5 text-bo-heading">{item.tenSanPham}</td>
-                    <td className="px-3 py-1.5 text-right font-semibold tabular-nums">{formatNumber(qty)}</td>
-                  </tr>
-                ))}
+                {allLines.map(({ item, baseQty, qty, chiTietNgay }) => {
+                  const bu = Number(chiTietNgay?.soLuongThem || 0);
+                  return (
+                    <tr key={item.bienTheSanPhamId}>
+                      <td className="px-3 py-1.5 align-top font-mono text-slate-700">{item.maSku}</td>
+                      <td className="px-3 py-1.5 align-top text-bo-heading">
+                        <div>{item.tenSanPham}</div>
+                        {chiTietNgay?.nguyCoDutHang ? (
+                          <p className="mt-0.5 text-[11px] font-medium text-red-600">
+                            {t("Có thể hết hàng trước ngày giao {{count}} ngày", { count: chiTietNgay.soNgayThieuHang })}
+                          </p>
+                        ) : null}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right align-top tabular-nums text-bo-muted">
+                        {formatNumber(baseQty)}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right align-top tabular-nums">
+                        {bu > 0 ? (
+                          <span className="font-medium text-bo-primary">+{formatNumber(bu)}</span>
+                        ) : (
+                          <span className="text-bo-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-1.5 text-right align-top">
+                        <Input
+                          type="number"
+                          min={0}
+                          value={qty}
+                          onChange={(e) => {
+                            const val = Math.max(0, parseInt(e.target.value || "0", 10) || 0);
+                            setModalQtyMap((prev) => ({ ...prev, [item.bienTheSanPhamId]: val }));
+                          }}
+                          className="ml-auto h-7 w-20 text-right tabular-nums"
+                          aria-label={t("Số lượng đặt {{sku}}", { sku: item.maSku })}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -148,17 +243,44 @@ export default function DssCreatePrModal({
           ) : null}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor="dss-pr-date">{t("Ngày giao dự kiến")}</Label>
               <Input
                 id="dss-pr-date"
                 type="date"
+                min={homNayIso}
                 value={ngayGiao}
                 onChange={(e) => setNgayGiao(e.target.value)}
                 required
               />
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Chọn nhanh ngày giao")}>
+                {mocLeadTime.nutChonNhanh.map((m) => {
+                  const active = ngayGiao === m.iso;
+                  const label = m.loai === "leadTime"
+                    ? t("Theo thời gian giao ({{count}} ngày)", { count: m.soNgay })
+                    : m.loai === "duPhong"
+                      ? t("Dự phòng giao trễ ({{count}} ngày)", { count: m.soNgay })
+                      : t("Sau {{count}} ngày", { count: m.soNgay });
+                  return (
+                    <button
+                      key={`${m.loai}-${m.soNgay}`}
+                      type="button"
+                      onClick={() => setNgayGiao(m.iso)}
+                      aria-pressed={active}
+                      className={cn(
+                        "h-7 rounded-md border px-2 text-[11px] font-medium transition-colors",
+                        active
+                          ? "border-bo-primary bg-bo-primary-soft text-bo-primary-strong"
+                          : "border-bo-border bg-bo-surface text-slate-600 hover:border-slate-300 hover:text-bo-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <Label htmlFor={khoList.length > 1 ? "dss-pr-kho" : undefined}>{t("Kho nhận hàng")}</Label>
               {khoList.length > 1 ? (
                 <select
@@ -179,6 +301,65 @@ export default function DssCreatePrModal({
               )}
             </div>
           </div>
+
+          {dieuChinh.tongThem > 0 ? (
+            <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/80 px-3 py-2.5 text-xs text-blue-950">
+              <p>
+                {t("Ngày giao xa hơn thời gian giao hàng dự kiến — gợi ý nhập thêm {{tong}} sản phẩm cho {{soMa}} mã để đủ bán trong lúc chờ hàng.", {
+                  tong: formatNumber(dieuChinh.tongThem),
+                  soMa: dieuChinh.soMaCanBu,
+                })}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {!daApDungDuTheoNgay ? (
+                  <Button type="button" size="sm" variant="outline" onClick={handleApDungNgayGiao} className="h-7 bg-white text-xs">
+                    {t("Áp dụng số lượng theo ngày giao (+{{tong}})", { tong: formatNumber(dieuChinh.tongThem) })}
+                  </Button>
+                ) : (
+                  <span className="font-medium text-emerald-700">
+                    {t("Đã áp dụng số lượng bù theo ngày giao")}
+                  </span>
+                )}
+                {daKhacSoGoc ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={handleKhoiPhucGoc} className="h-7 px-2 text-xs text-slate-600">
+                    <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                    {t("Khôi phục số gốc")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          ) : daKhacSoGoc ? (
+            <div className="flex items-center justify-between gap-2 rounded-md border border-bo-border bg-bo-surface-subtle px-3 py-2 text-xs text-bo-muted">
+              <span>{t("Số lượng đặt đã thay đổi so với gợi ý ban đầu.")}</span>
+              <Button type="button" size="sm" variant="ghost" onClick={handleKhoiPhucGoc} className="h-7 px-2 text-xs text-bo-foreground">
+                <RotateCcw className="mr-1 size-3" aria-hidden="true" />
+                {t("Khôi phục số gốc")}
+              </Button>
+            </div>
+          ) : null}
+
+          {dieuChinh.soMaGiaoSom > 0 ? (
+            <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden="true" />
+              <span>
+                {t("Ngày giao sớm hơn thời gian giao hàng bình quân của {{soMa}} mã. Cần xác nhận lại với nhà cung cấp.", {
+                  soMa: dieuChinh.soMaGiaoSom,
+                })}
+              </span>
+            </div>
+          ) : null}
+
+          {dieuChinh.soMaNguyCoDutHang > 0 ? (
+            <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-600" aria-hidden="true" />
+              <span>
+                {t("{{soMa}} mã có nguy cơ hết hàng trước ngày giao dự kiến (thiếu tối đa {{ngay}} ngày bán).", {
+                  soMa: dieuChinh.soMaNguyCoDutHang,
+                  ngay: dieuChinh.soNgayThieuLonNhat,
+                })}
+              </span>
+            </div>
+          ) : null}
 
           <div className="space-y-1">
             <Label htmlFor="dss-pr-note">{t("Ghi chú yêu cầu")}</Label>

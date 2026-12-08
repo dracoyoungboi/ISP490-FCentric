@@ -69,7 +69,7 @@ export default function DssRecommendationTable({
               </th>
               <th className="px-3 py-3">{t("Sản phẩm / SKU")}</th>
               <th className="px-2.5 py-3 text-center">{t("ABC")}</th>
-              <th className="px-2.5 py-3 text-right" title={t("Tổng tồn khả dụng trên toàn bộ kho đang hoạt động")}>{t("Khả dụng")}</th>
+              <th className="px-2.5 py-3 text-right" title={t("Khả dụng = Tồn thực + Đang về − Chờ xuất trên mọi kho hoạt động")}>{t("Khả dụng")}</th>
               <th className="px-2.5 py-3 text-right" title={t("Tổng hàng đang về từ đơn mua trên toàn hệ thống")}>{t("Đang về")}</th>
               <th className="px-2.5 py-3 text-right">{t("Bán/ngày")}</th>
               <th className="px-2.5 py-3 text-right">{t("Lead Time")}</th>
@@ -144,6 +144,7 @@ export default function DssRecommendationTable({
                     </span>
                     <p className="text-[11px] text-bo-muted">
                       {t("Thực")}: {formatNumber(it.onHand)}
+                      {it.outgoing > 0 ? ` · ${t("Đang chờ xuất")}: ${formatNumber(it.outgoing)}` : ""}
                     </p>
                   </td>
                   <td className="px-2.5 py-2.5 text-right align-top tabular-nums text-bo-foreground">

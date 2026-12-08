@@ -417,6 +417,7 @@ export default function DssReplenishmentPage() {
         dsKhoTong={centralWarehouses}
         selectedItems={selectedItems}
         qtyMap={customQtyMap}
+        config={draftConfig || data?.config || null}
         onSuccess={() => loadRecommendations()}
       />
     </PageContainer>
