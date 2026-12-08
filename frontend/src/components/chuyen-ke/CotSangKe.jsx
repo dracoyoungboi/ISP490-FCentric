@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { soVN } from "@/components/chung-tu/bangChungTu";
 import { cn } from "@/lib/utils";
 import { t, tDuLieu } from "@/i18n";
-import { conTrongCua } from "./chuyenKe";
+import { PHAN_TRAM_VUOT, conTrongCua, daChiemCua, toiDaVuotCua, tranVuot } from "./chuyenKe";
 import { ChamNhan, ThanhSucChua } from "./KeHienThi";
 import { viTriKe } from "./nhanKe";
 
@@ -62,7 +62,7 @@ function DongKeDich({ p, i, lo, onBo }) {
   const [moLo, setMoLo] = useState(false);
   const ke = p.ke;
   const vuot = p.vuot && p.nhan > conTrongCua(ke);
-  const day = ke.sucChua && ke.dangChua + p.nhan >= ke.sucChua;
+  const day = ke.sucChua && daChiemCua(ke) + p.nhan >= ke.sucChua;
   const viTri = viTriKe(ke);
   return (
     <div className={cn("flex gap-3 border-b border-bo-border px-4 py-2.5 last:border-b-0", lo?.length ? "items-start" : "items-center")}>
@@ -172,8 +172,103 @@ function GoiYKeDich({ ds, can, dangTai, ban, onChon, coVienTren, tenMa, soMa }) 
 }
 
 /**
+ * Khối kệ đích vừa quét mà thiếu chỗ (BA A3): tách cất phần còn trống rồi quét thêm kệ, hoặc đổi kệ. Quản lý kho / quản
+ * trị viên (`duocVuot`) được cất vượt tối đa 10% sức chứa: bấm "Cất vượt sức chứa" thì hỏi lại ngay trong khối, kèm số
+ * sau khi cất và số còn được vượt; đồng ý mới thêm kệ (`onVuot(soCat)`). Chỗ trống đã trừ hàng chờ nhập.
+ */
+function KhoiThieuCho({ thieuCho, duocVuot, onTach, onDoiKe, onVuot }) {
+  const [hoiVuot, setHoiVuot] = useState(false);
+  const { ke, can } = thieuCho;
+  const conTrong = conTrongCua(ke);
+  const choNhap = Math.max(0, ke.choNhap ?? 0);
+  const tran = tranVuot(ke.sucChua);
+  // Cất vượt được bao nhiêu (gồm cả phần còn trống), không quá số đang cần cất
+  const catVuot = Math.min(can, toiDaVuotCua(ke));
+  const vuotDuoc = catVuot > conTrong;
+  const sau = daChiemCua(ke) + catVuot;
+  return (
+    <div className="m-3 rounded-lg border border-amber-200 bg-bo-warning-soft p-3.5" role="alert">
+      <div className="flex items-center gap-2">
+        <span className="font-mono text-sm font-semibold text-bo-heading">{ke.maViTri}</span>
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{t("Thiếu chỗ")}</span>
+        <span className="ml-auto text-xs tabular-nums text-bo-muted">
+          {soVN(ke.dangChua)}/{soVN(ke.sucChua)}
+        </span>
+      </div>
+      <ThanhSucChua dangChua={ke.dangChua} them={conTrong} sucChua={ke.sucChua} maKe={ke.maViTri} className="mt-2" />
+      <p className="mt-2.5 text-[13px] text-amber-900">
+        {t("Không đủ sức chứa. Yêu cầu cất: {{can}} · còn trống: {{conTrong}} (thiếu {{thieu}} vị trí).", {
+          can: soVN(can),
+          conTrong: soVN(conTrong),
+          thieu: soVN(can - conTrong),
+        })}
+        {choNhap > 0 ? ` ${t("Đã giữ {{so}} chỗ cho hàng chờ nhập.", { so: soVN(choNhap), count: choNhap })}` : null}
+      </p>
+      {hoiVuot ? (
+        <div className="mt-3 rounded-md border border-amber-300 bg-white p-3">
+          <p className="text-[13px] font-medium text-bo-heading">
+            {t("Cất {{so}} vào {{ma}}: kệ thành {{sau}}/{{suc}}, vượt {{vuot}} (được vượt tối đa {{tran}}, tức {{pt}}% sức chứa).", {
+              so: soVN(catVuot),
+              ma: ke.maViTri,
+              sau: soVN(sau),
+              suc: soVN(ke.sucChua),
+              vuot: soVN(Math.max(0, sau - ke.sucChua)),
+              tran: soVN(tran),
+              pt: PHAN_TRAM_VUOT,
+            })}
+          </p>
+          <p className="mt-1 text-xs text-bo-muted">
+            {catVuot < can
+              ? `${t("Còn {{so}} sản phẩm cần quét thêm kệ khác.", { so: soVN(can - catVuot), count: can - catVuot })} `
+              : null}
+            {t("Phiếu cần ghi lý do trước khi xác nhận.")}
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            <Button size="sm" className={NUT_CHINH_NHO} onClick={() => onVuot(catVuot)}>
+              {t("Đồng ý cất vượt")}
+            </Button>
+            <Button size="sm" variant="outline" className={NUT_PHU_NHO} onClick={() => setHoiVuot(false)}>
+              {t("Hủy")}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {conTrong > 0 ? (
+              <Button size="sm" className={NUT_CHINH_NHO} onClick={onTach}>
+                <Split className="size-3.5" aria-hidden="true" />
+                {t("Cất {{so}}, quét thêm kệ", { so: soVN(conTrong) })}
+              </Button>
+            ) : null}
+            <Button size="sm" variant="outline" className={NUT_PHU_NHO} onClick={onDoiKe}>
+              <ArrowLeftRight className="size-3.5" aria-hidden="true" />
+              {t("Đổi sang kệ khác")}
+            </Button>
+          </div>
+          {duocVuot ? (
+            vuotDuoc ? (
+              <button type="button" onClick={() => setHoiVuot(true)} className="mt-2.5 text-xs font-medium text-bo-warning underline underline-offset-2 hover:text-amber-800">
+                {t("Cất vượt sức chứa (quản lý kho)")}
+              </button>
+            ) : (
+              <p className="mt-2.5 text-xs text-amber-900">
+                {t("Kệ đã vượt tối đa {{tran}} ({{pt}}% sức chứa), không cất vượt thêm được. Tăng sức chứa kệ ở Vị trí kho nếu kệ chứa được nhiều hơn.", {
+                  tran: soVN(tran),
+                  pt: PHAN_TRAM_VUOT,
+                })}
+              </p>
+            )
+          ) : null}
+        </>
+      )}
+    </div>
+  );
+}
+
+/**
  * Nửa "Kệ đích" của khối lượt chuyển: số kệ đã chọn, kệ đích theo thứ tự cất, khối kệ thiếu chỗ (BA A3: tách cất hoặc
- * đổi kệ, quản lý kho được cất vượt) và kệ gợi ý. Tiến độ "đã có kệ đích" nằm ở chân khối, không lặp ở đây.
+ * đổi kệ, quản lý kho được cất vượt tối đa 10%) và kệ gợi ý. Tiến độ "đã có kệ đích" nằm ở chân khối, không lặp ở đây.
  * `tong`: số đang chọn; `conLai`: số chưa có chỗ. `coNguon=false`: chỗ giữ chỗ ở màn mở đầu (chưa quét kệ nguồn).
  */
 export default function CotSangKe({
@@ -268,40 +363,7 @@ export default function CotSangKe({
       ) : null}
 
       {thieuCho ? (
-        <div className="m-3 rounded-lg border border-amber-200 bg-bo-warning-soft p-3.5" role="alert">
-          <div className="flex items-center gap-2">
-            <span className="font-mono text-sm font-semibold text-bo-heading">{thieuCho.ke.maViTri}</span>
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800">{t("Thiếu chỗ")}</span>
-            <span className="ml-auto text-xs tabular-nums text-bo-muted">
-              {soVN(thieuCho.ke.dangChua)}/{soVN(thieuCho.ke.sucChua)}
-            </span>
-          </div>
-          <ThanhSucChua dangChua={thieuCho.ke.dangChua} them={conTrongCua(thieuCho.ke)} sucChua={thieuCho.ke.sucChua} maKe={thieuCho.ke.maViTri} className="mt-2" />
-          <p className="mt-2.5 text-[13px] text-amber-900">
-            {t("Không đủ sức chứa. Yêu cầu cất: {{can}} · còn trống: {{conTrong}} (thiếu {{thieu}} vị trí).", {
-              can: soVN(thieuCho.can),
-              conTrong: soVN(conTrongCua(thieuCho.ke)),
-              thieu: soVN(thieuCho.can - conTrongCua(thieuCho.ke)),
-            })}
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {conTrongCua(thieuCho.ke) > 0 ? (
-              <Button size="sm" className={NUT_CHINH_NHO} onClick={onTach}>
-                <Split className="size-3.5" aria-hidden="true" />
-                {t("Cất {{so}}, quét thêm kệ", { so: soVN(conTrongCua(thieuCho.ke)) })}
-              </Button>
-            ) : null}
-            <Button size="sm" variant="outline" className={NUT_PHU_NHO} onClick={onDoiKe}>
-              <ArrowLeftRight className="size-3.5" aria-hidden="true" />
-              {t("Đổi sang kệ khác")}
-            </Button>
-          </div>
-          {duocVuot ? (
-            <button type="button" onClick={onVuot} className="mt-2.5 text-xs font-medium text-bo-warning underline underline-offset-2 hover:text-amber-800">
-              {t("Cất vượt sức chứa (quản lý kho)")}
-            </button>
-          ) : null}
-        </div>
+        <KhoiThieuCho key={`${thieuCho.ke.id}-${thieuCho.can}`} thieuCho={thieuCho} duocVuot={duocVuot} onTach={onTach} onDoiKe={onDoiKe} onVuot={onVuot} />
       ) : null}
 
       {coNguon && tong > 0 && conLai > 0 && cheDoXem !== "so-do" ? (

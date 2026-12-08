@@ -6,8 +6,23 @@ const chuanMa = (x) => String(x ?? "").trim().toLowerCase();
 /** Kệ có giới hạn sức chứa không (null / 0 = không giới hạn). */
 export const coGioiHan = (ke) => ke?.sucChua != null && ke.sucChua > 0;
 
-/** Số còn chỗ của kệ: Infinity khi kệ không giới hạn sức chứa (BR-BIN-05). */
-export const conTrongCua = (ke) => (coGioiHan(ke) ? Math.max(0, ke.conTrong ?? ke.sucChua - (ke.dangChua ?? 0)) : Infinity);
+/**
+ * Số đã chiếm kệ: đang chứa + hàng chờ nhập (`choNhap`: số đạt của lô đã khóa vào kệ ở phiếu nhập chưa nhập kho, đã giữ
+ * chỗ từ lúc khóa lô). Máy chủ bản cũ chưa trả `choNhap` thì coi là 0.
+ */
+export const daChiemCua = (ke) => Math.max(0, ke?.dangChua ?? 0) + Math.max(0, ke?.choNhap ?? 0);
+
+/** Số còn chỗ của kệ (đã trừ hàng chờ nhập): Infinity khi kệ không giới hạn sức chứa (BR-BIN-05). */
+export const conTrongCua = (ke) => (coGioiHan(ke) ? Math.max(0, ke.conTrong ?? ke.sucChua - daChiemCua(ke)) : Infinity);
+
+/** Phần trăm sức chứa quản lý kho được cất vượt ở một kệ (cùng số với máy chủ). */
+export const PHAN_TRAM_VUOT = 10;
+
+/** Số được vượt của kệ có sức chứa `sucChua`: 10%, làm tròn lên (kệ 40 → 4, kệ 1 → 1). */
+export const tranVuot = (sucChua) => (sucChua > 0 ? Math.ceil((sucChua * PHAN_TRAM_VUOT) / 100) : 0);
+
+/** Số cất được tối đa khi quản lý kho cho vượt: sức chứa + 10% − đã chiếm (Infinity khi không giới hạn). */
+export const toiDaVuotCua = (ke) => (coGioiHan(ke) ? Math.max(0, ke.sucChua + tranVuot(ke.sucChua) - daChiemCua(ke)) : Infinity);
 
 /** Số nguyên không âm từ ô nhập; rỗng / sai thì 0. */
 export function soNguyen(giaTri) {
@@ -26,13 +41,13 @@ export const tongSoLuong = (ds) => (ds ?? []).reduce((s, d) => s + (d.soLuong ??
 
 /**
  * Phân bổ tổng cần cất vào các kệ đích theo thứ tự quét (luồng chính + A3.1 tách cất): mỗi kệ nhận tối đa phần còn
- * trống. Kệ có `vuot` (quản lý kho cho cất vượt) nhận tối đa `toiDa` — phần đang thiếu lúc duyệt; tăng số sau đó thì phần
- * thêm lại cần kệ khác (hỏi lại A3). Trả `{ phan: [{ ...dich, nhan }], conLai }`.
+ * trống. Kệ có `vuot` (quản lý kho cho cất vượt) nhận tối đa `toiDa` — số đã duyệt lúc bấm cất vượt, không quá sức chứa
+ * + 10%; tăng số sau đó thì phần thêm lại cần kệ khác (hỏi lại A3). Trả `{ phan: [{ ...dich, nhan }], conLai }`.
  */
 export function phanBoKeDich(tong, dsDich) {
   let conLai = Math.max(0, tong);
   const phan = (dsDich ?? []).map((d) => {
-    const gioiHan = d.vuot ? Math.max(conTrongCua(d.ke), d.toiDa ?? Infinity) : conTrongCua(d.ke);
+    const gioiHan = d.vuot ? Math.max(conTrongCua(d.ke), Math.min(d.toiDa ?? Infinity, toiDaVuotCua(d.ke))) : conTrongCua(d.ke);
     const nhan = Math.min(conLai, gioiHan);
     conLai -= nhan;
     return { ...d, nhan };
@@ -95,7 +110,7 @@ export const TOI_DA_GHI_CHU = 255;
  * vào ghi chú của phiếu nên giữ tiếng Việt; màn dịch lúc hiện ra.
  */
 // i18n-giu-nguyen: giá trị lưu vào ghi chú phiếu
-export const LY_DO_CHUYEN_KE = ["Dồn kệ", "Đón hàng mới", "Bảo trì kệ", "Đảo vị trí bán chạy"];
+export const LY_DO_CHUYEN_KE = ["Dồn kệ", "Đón hàng mới", "Bảo trì kệ", "Đảo vị trí bán chạy", "Cất vượt sức chứa"];
 
 /** Ghi chú gửi máy chủ: "Lý do · ghi chú thêm", cắt về {@link TOI_DA_GHI_CHU}; rỗng thì null. */
 export function ghepGhiChu(lyDo, ghiChu) {
@@ -215,7 +230,8 @@ export function keCanXuLy(ds) {
 
 /**
  * Loại kệ ở bước Kệ đích khi còn `can` sản phẩm chưa có chỗ: "nguon" · "khoa" (đang kiểm kê) · "khong-nhan" (bảo trì,
- * trạng thái khác) · "day" (hết chỗ: quản lý kho vẫn cất vượt được) · "du" · "thieu" (ít chỗ hơn, hỏi tách cất).
+ * trạng thái khác) · "day" (hết chỗ: quản lý kho cất vượt được tới 10% sức chứa) · "du" · "thieu" (ít chỗ hơn, hỏi tách
+ * cất). Chỗ trống đã trừ hàng chờ nhập.
  */
 export function loaiKeDich(ke, { keNguonId, can = 0 } = {}) {
   if (ke?.id === keNguonId) return "nguon";
@@ -229,8 +245,9 @@ export function loaiKeDich(ke, { keNguonId, can = 0 } = {}) {
 
 /**
  * Sau khi máy chủ từ chối vì số trên kệ đã đổi: cập nhật các kệ đích đã chọn theo danh sách kệ vừa tải (`dsKeMoi`,
- * dạng ds-ke). Bỏ kệ đã bị khóa, kệ không còn chỗ (trừ kệ quản lý kho cho cất vượt); kệ còn lại giữ nguyên thứ tự,
- * đánh dấu `vuaDoi` nếu ít chỗ hơn lúc chọn. Kệ không có trong danh sách mới giữ nguyên. Trả `{ dsDich, bo: [mã kệ] }`.
+ * dạng ds-ke). Bỏ kệ đã bị khóa, kệ không còn chỗ (kệ quản lý kho cho cất vượt: không còn chỗ kể cả phần 10% được
+ * vượt); kệ còn lại giữ nguyên thứ tự, đánh dấu `vuaDoi` nếu ít chỗ hơn lúc chọn. Kệ không có trong danh sách mới giữ
+ * nguyên. Trả `{ dsDich, bo: [mã kệ] }`.
  */
 export function capNhatKeDich(dsDich, dsKeMoi) {
   const moi = new Map((dsKeMoi ?? []).map((k) => [k.id, k]));
@@ -242,9 +259,10 @@ export function capNhatKeDich(dsDich, dsKeMoi) {
       giu.push(d);
       continue;
     }
-    const ke = { ...d.ke, trangThai: k.trangThai, khoa: k.khoa ?? null, sucChua: k.sucChua, dangChua: k.dangChua, conTrong: k.sucChua ? Math.max(0, k.sucChua - k.dangChua) : null };
+    const ke = { ...d.ke, trangThai: k.trangThai, khoa: k.khoa ?? null, sucChua: k.sucChua, dangChua: k.dangChua, choNhap: k.choNhap ?? 0, conTrong: null };
+    ke.conTrong = k.sucChua ? conTrongCua(ke) : null;
     const khoa = lyDoKhoaGoiY({ ...ke, sucChua: null }, "dich");
-    if (khoa || (!d.vuot && conTrongCua(ke) <= 0)) {
+    if (khoa || (d.vuot ? toiDaVuotCua(ke) <= 0 : conTrongCua(ke) <= 0)) {
       bo.push(ke.maViTri);
       continue;
     }
@@ -300,7 +318,7 @@ export function lyDoKhoaGoiY(ke, vaiTro) {
     if (ke?.khoa === "BAO_TRI" || ke?.khoa === "KHAC") return ke.khoa;
     if (tt === "BAO_TRI") return "BAO_TRI";
     if (tt && tt !== "HOAT_DONG" && tt !== "DAY_HANG") return "KHAC";
-    if (ke.sucChua && ke.dangChua >= ke.sucChua) return "DAY";
+    if (ke.sucChua && daChiemCua(ke) >= ke.sucChua) return "DAY";
     return null;
   }
   return (ke?.dangChua ?? 0) <= 0 ? "TRONG" : null;
@@ -323,7 +341,7 @@ export function locGoiYKe(ds, { q = "", vaiTro = "nguon", keNguonId = null, can 
   const moRong = (ds ?? [])
     .filter((k) => k && k.id !== keNguonId)
     .map((k) => {
-      const conTrong = k.sucChua ? Math.max(0, k.sucChua - (k.dangChua ?? 0)) : null;
+      const conTrong = k.sucChua ? Math.max(0, k.sucChua - daChiemCua(k)) : null;
       const khoa = lyDoKhoaGoiY(k, vaiTro);
       return {
         ...k,
