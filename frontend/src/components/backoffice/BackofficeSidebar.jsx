@@ -27,6 +27,7 @@ import {
 } from "./sidebar.config";
 import SidebarKhoLamViec from "./SidebarKhoLamViec";
 import { useKenhDaKetNoi, useSucKhoeKenh } from "@/components/channel/kenhDaKetNoi";
+import { NutDongBoMenu } from "@/components/channel/KhoiDongBoTatCa";
 import { useSoChuyenKhoanCanXuLy } from "@/components/pos/payosCanXuLy";
 import { useSoHangChuaCoKe } from "@/components/kiem-ke/soHangChuaCoKe";
 import { useTaiTruocLienKet } from "@/lib/taiTrang";
@@ -1092,33 +1093,38 @@ export default function BackofficeSidebar() {
                         {section.label}
                       </span>
                       {section.nutThem ? (
-                        // "Tất cả kênh": nút "+" mở trang kết nối kênh; sáng lên khi đang ở trang đó (như mục đang chọn)
-                        <Link
-                          data-nut-them=""
-                          to={section.nutThem.to}
-                          onClick={handleNavigate}
-                          aria-label={section.nutThem.nhanNut ?? section.nutThem.label}
-                          title={section.nutThem.nhanNut ?? section.nutThem.label}
-                          aria-current={laHienTai(section.nutThem) ? "page" : undefined}
-                          {...(isExpanded
-                            ? {}
-                            : {
-                                onPointerOver: (event) =>
-                                  showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
-                                onPointerOut: hideRailTooltip,
-                                onFocus: (event) =>
-                                  showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
-                                onBlur: hideRailTooltip,
-                              })}
-                          className={cn(
-                            "grid size-[22px] shrink-0 place-items-center rounded-md outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-blue-300 group-data-[collapsible=icon]:size-9",
-                            laHienTai(section.nutThem)
-                              ? "bg-bo-sidebar-active text-white"
-                              : "text-bo-sidebar-muted hover:bg-bo-sidebar-hover hover:text-white",
-                          )}
-                        >
-                          <Plus className="size-3.5 group-data-[collapsible=icon]:size-[18px]" strokeWidth={2.4} aria-hidden="true" />
-                        </Link>
+                        // Nút ⟳ Đồng bộ tất cả (quản trị viên) đứng trước nút "+"; menu thu gọn thì hai nút xếp dọc
+                        <span className="flex shrink-0 items-center gap-1 group-data-[collapsible=icon]:flex-col">
+                          {/* Điện thoại: đóng menu trượt để thấy khối đếm ngược (bấm Hủy được) */}
+                          <NutDongBoMenu thuGon={!isExpanded} onBam={handleNavigate} onTooltip={showRailTooltip} onAnTooltip={hideRailTooltip} />
+                          {/* "Tất cả kênh": nút "+" mở trang kết nối kênh; sáng lên khi đang ở trang đó (như mục đang chọn) */}
+                          <Link
+                            data-nut-them=""
+                            to={section.nutThem.to}
+                            onClick={handleNavigate}
+                            aria-label={section.nutThem.nhanNut ?? section.nutThem.label}
+                            title={section.nutThem.nhanNut ?? section.nutThem.label}
+                            aria-current={laHienTai(section.nutThem) ? "page" : undefined}
+                            {...(isExpanded
+                              ? {}
+                              : {
+                                  onPointerOver: (event) =>
+                                    showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
+                                  onPointerOut: hideRailTooltip,
+                                  onFocus: (event) =>
+                                    showRailTooltip(event, section.nutThem.nhanNut ?? section.nutThem.label),
+                                  onBlur: hideRailTooltip,
+                                })}
+                            className={cn(
+                              "grid size-[22px] shrink-0 place-items-center rounded-md outline-hidden transition-colors focus-visible:ring-2 focus-visible:ring-blue-300 group-data-[collapsible=icon]:size-9",
+                              laHienTai(section.nutThem)
+                                ? "bg-bo-sidebar-active text-white"
+                                : "text-bo-sidebar-muted hover:bg-bo-sidebar-hover hover:text-white",
+                            )}
+                          >
+                            <Plus className="size-3.5 group-data-[collapsible=icon]:size-[18px]" strokeWidth={2.4} aria-hidden="true" />
+                          </Link>
+                        </span>
                       ) : null}
                     </div>
                   </div>

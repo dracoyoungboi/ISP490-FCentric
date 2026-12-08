@@ -10,6 +10,7 @@ import { taiDanLucRanh } from "@/lib/taiTrang";
 import { SETTINGS_PAGES } from "@/components/settings/settings.config";
 import { ghiTrangTruocCauHinh } from "@/components/settings/trangTruocCauHinh";
 import { taiLaiKenhDaKetNoi } from "@/components/channel/kenhDaKetNoi";
+import { DongBoTatCaToanCuc } from "@/components/channel/KhoiDongBoTatCa";
 import { taiLaiSoChuyenKhoanCanXuLy } from "@/components/pos/payosCanXuLy";
 import { VAI_TRO_XEP_KE, taiLaiSoHangChuaCoKe } from "@/components/kiem-ke/soHangChuaCoKe";
 import { KHO_LAM_VIEC_EVENT } from "@/utils/khoLamViec";
@@ -592,6 +593,8 @@ export default function BackofficeLayout({ metaCoDinh = null }) {
                 </a>
                 {/* SIDEBAR */}
                 <BackofficeSidebar />
+                {/* Khối tiến độ Đồng bộ tất cả ở góc thông báo, còn khi chuyển trang */}
+                <DongBoTatCaToanCuc />
 
                 {/* MAIN CONTENT */}
                 <SidebarInset className="flex min-w-0 flex-col bg-bo-canvas">

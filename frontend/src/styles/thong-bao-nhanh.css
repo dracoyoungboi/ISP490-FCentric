@@ -223,3 +223,19 @@
 		display: none !important;
 	}
 }
+
+/* Thanh đếm ngược của khối Đồng bộ tất cả (KhoiDongBoTatCa.jsx): đếm 3 giây trước khi chạy, 5 giây trước khi tự tắt */
+@keyframes fc-dem-nguoc {
+	from {
+		transform: scaleX(1);
+	}
+	to {
+		transform: scaleX(0);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.fc-thong-bao [style*="fc-dem-nguoc"] {
+		animation: none !important;
+	}
+}
