@@ -222,6 +222,34 @@ export function theoSoDeXuat(dong, ids, theoId) {
   return { dong: kq, dat, khong };
 }
 
+/**
+ * Áp dụng hoặc cập nhật phần bù do chọn ngày giao xa hơn thời gian giao hàng dự kiến.
+ * Luôn trừ `buTruocTheoId` (lần bù trước nếu có) trước khi cộng phần bù mới để bấm lặp lại không bị cộng dồn sai.
+ */
+export function apDungBuNgayGiao(dong, chiTietTheoId, buTruocTheoId = {}) {
+  const buMoiTheoId = {};
+  let daCapNhat = 0;
+  let tongThayDoi = 0;
+  const kq = (dong ?? []).map((d) => {
+    const key = String(d.bienTheId);
+    const buCu = Math.max(0, Math.floor(docSo(buTruocTheoId?.[key])));
+    const buMoi = Math.max(0, Math.floor(docSo(chiTietTheoId?.get(key)?.soLuongThem)));
+    if (buMoi > 0) {
+      buMoiTheoId[key] = buMoi;
+    }
+    if (buCu === buMoi) return d;
+    const slHienTai = Math.max(1, Math.floor(docSo(d.soLuong)) || 1);
+    const slMoi = Math.min(SO_LUONG_TOI_DA, Math.max(1, slHienTai - buCu + buMoi));
+    if (slMoi !== slHienTai) {
+      daCapNhat += 1;
+      tongThayDoi += slMoi - slHienTai;
+      return { ...d, soLuong: slMoi };
+    }
+    return d;
+  });
+  return { dong: kq, daCapNhat, tongThayDoi, buMoiTheoId };
+}
+
 /** Bỏ các mã `ids` khỏi yêu cầu. */
 export function boDong(dong, ids) {
   const bo = new Set((ids ?? []).map(String));
@@ -324,6 +352,12 @@ export function dongBang(dong, chiMuc, thuTuSp = []) {
         kichBanApDung: bt?.kichBanApDung || "",
         soNgayTonKho: bt?.soNgayTonKho ?? null,
         banTrungBinhNgay: Number(bt?.banTrungBinhNgay || 0),
+        tonThuc: docSo(bt?.tonThuc),
+        dangXuat: docSo(bt?.dangXuat),
+        khaDungTaiKho: docSo(bt?.khaDungTaiKho),
+        leadTimeAvg: Number(bt?.leadTimeAvg || 0),
+        leadTimeMax: Number(bt?.leadTimeMax || 0),
+        ngayDuKienHetHang: bt?.ngayDuKienHetHang || null,
         yeuCauMo: bt?.yeuCauMo ?? null,
         khongConBan: !bt,
         _thuTuSp: thuTuSpMap.get(khoa),

@@ -38,8 +38,12 @@ export function simulateDssItem(item, config) {
   const sigmaD = Number(item.demandStdDev || 0);
   const lAvg = Math.max(1, Number(item.leadTimeAvg || config?.defaultLeadTimeAvg || 5));
   const lMax = Math.max(lAvg, Number(item.leadTimeMax || config?.defaultLeadTimeMax || 7));
+  const onHand = Number(item.onHand ?? item.ftu ?? 0);
+  const outgoing = Math.max(0, Number(item.outgoing || 0));
+  const availableOnHand = item.availableOnHand != null
+    ? Math.max(0, Number(item.availableOnHand))
+    : Math.max(0, onHand - outgoing);
   const ftu = Number(item.ftu || 0);
-  const incoming = Math.max(0, Number(item.incoming || 0));
 
   const appliedPreset = resolvePresetForItem(config, item.abcClass);
   const isPhaseOut = appliedPreset === DSS_PRESETS.PRESET_04_PHASE_OUT;
@@ -50,40 +54,40 @@ export function simulateDssItem(item, config) {
   let excessStock = 0;
 
   if (isPhaseOut) {
-    // Kịch bản 4 (Xả hàng/Ngừng nhập): khóa tạo yêu cầu nhập, tính hàng dư = FTU - nhu cầu còn lại
+    // Kịch bản 4 (Xả hàng/Ngừng nhập): khóa tạo yêu cầu nhập, tính hàng dư tại kho = availableOnHand - nhu cầu còn lại
     const tRemain = Math.max(1, Number(config?.phaseOutRemainingDays ?? 15));
     const minNeeded = ceilNonNegative(dAvg * tRemain);
-    excessStock = Math.max(0, ftu - minNeeded);
+    excessStock = Math.max(0, availableOnHand - minNeeded);
   } else if (appliedPreset === DSS_PRESETS.PRESET_02_PEAK) {
-    // Kịch bản 2 (Cao điểm / Hạng A): nhân tốc độ bán với tăng trưởng g%, SS theo mức biến động đỉnh
+    // Kịch bản 2 (Cao điểm / Hạng A): Q theo chuẩn Order-Up-To (T_campaign + L_max) trừ FTU đã gồm hàng đang về
     const g = Number(config?.peakGrowthPercentG ?? 30);
     const tCampaign = Math.max(1, Number(config?.peakCampaignDays ?? 14));
     const dTarget = dAvg * Math.max(0, 1 + g / 100);
     safetyStock = ceilNonNegative(dMax * lMax - dAvg * lAvg);
     reorderPoint = ceilNonNegative(dTarget * lMax + safetyStock);
-    suggestedOrderQty = ceilNonNegative(dTarget * tCampaign + safetyStock - (ftu + incoming));
+    suggestedOrderQty = ceilNonNegative(dTarget * (tCampaign + lMax) + safetyStock - ftu);
   } else if (appliedPreset === DSS_PRESETS.PRESET_03_LEAN) {
-    // Kịch bản 3 (Tinh gọn / Hạng C): đệm SS bằng đúng B ngày bán để giảm tồn đọng vốn
+    // Kịch bản 3 (Tinh gọn / Hạng C): đệm SS bằng B ngày bán, Q theo chuẩn Order-Up-To (T + L_avg) trừ FTU
     const bDays = Math.max(1, Number(config?.leanBufferDaysB ?? 3));
     const tCycle = Math.max(1, Number(config?.cycleDaysT ?? 14));
     safetyStock = ceilNonNegative(dAvg * bDays);
     reorderPoint = ceilNonNegative(dAvg * lAvg + safetyStock);
-    suggestedOrderQty = ceilNonNegative(dAvg * tCycle + safetyStock - (ftu + incoming));
+    suggestedOrderQty = ceilNonNegative(dAvg * (tCycle + lAvg) + safetyStock - ftu);
   } else {
-    // Kịch bản 1 (Chuẩn / Hạng B): SS = Z * sigma_D * sqrt(L_avg), Q bù thiếu so với (FTU + hàng đang về)
+    // Kịch bản 1 (Chuẩn / Hạng B): SS = Z * sigma_D * sqrt(L_avg), Q theo chuẩn Order-Up-To (T + L_avg) trừ FTU
     const z = Math.max(0, Number(config?.serviceLevelZ ?? 1.65));
     const tCycle = Math.max(1, Number(config?.cycleDaysT ?? 14));
     safetyStock = ceilNonNegative(z * sigmaD * Math.sqrt(lAvg));
     reorderPoint = ceilNonNegative(dAvg * lAvg + safetyStock);
-    suggestedOrderQty = ceilNonNegative(dAvg * tCycle + safetyStock - (ftu + incoming));
+    suggestedOrderQty = ceilNonNegative(dAvg * (tCycle + lAvg) + safetyStock - ftu);
   }
 
-  const doi = dAvg > 0.0001 ? Math.round((Math.max(0, ftu) / dAvg) * 10) / 10 : null;
-  const deadStock = ftu > 0 && (Boolean(item.deadStock) || (doi !== null && doi > 60));
+  const doi = dAvg > 0.0001 ? Math.round((availableOnHand / dAvg) * 10) / 10 : null;
+  const deadStock = availableOnHand > 0 && (Boolean(item.deadStock) || (doi !== null && doi > 60));
   let urgencyLevel = "NORMAL";
   if (isPhaseOut) {
     urgencyLevel = "EXCESS_OR_PHASE_OUT";
-  } else if (dAvg > 0.0001 && ((doi !== null && doi < lAvg) || ftu <= 0)) {
+  } else if (ftu <= reorderPoint && dAvg > 0.0001 && ((doi !== null && doi < lAvg) || availableOnHand <= 0)) {
     urgencyLevel = "CRITICAL";
   } else if (ftu <= reorderPoint && (suggestedOrderQty > 0 || dAvg > 0.0001)) {
     urgencyLevel = "HIGH";
@@ -93,6 +97,7 @@ export function simulateDssItem(item, config) {
 
   return {
     ...item,
+    availableOnHand,
     appliedPreset,
     safetyStock,
     reorderPoint,
