@@ -4,33 +4,44 @@ import { t } from "../../i18n/t.js";
 
 export const N = (v) => Number(v) || 0;
 
-/** Tab nhóm sản phẩm (tham số "nhom" trên URL). */
+/**
+ * Tab nhóm sản phẩm (tham số "nhom" trên URL). Có bán / Không bán lọc theo số bán trong kỳ; Hết hàng / Sắp hết hàng lọc
+ * theo tình trạng tồn, cùng luật với Báo cáo tồn kho (máy chủ tính: mức tệ nhất của các mã ở các kho đang xem).
+ */
 export const NHOM = [
   { value: "tat-ca", label: t("Tất cả") },
-  { value: "co-ban", label: t("Có bán") },
-  // Sắp hết hàng gồm cả mã đang bán mà đã hết sạch (cần nhập gấp nhất). "Đang bán" xét số bán mọi kênh như máy chủ
-  // (duBanNgay có số khi mọi kênh có bán, kể cả khả dụng 0), không xét cột số bán đang lọc theo kênh
-  { value: "sap-het", label: t("Sắp hết hàng"), tone: "danger", loc: (p) => p.tinhTrang === "BAN_CHAY_SAP_HET" || (p.tinhTrang === "HET_HANG" && p.duBanNgay != null) },
-  { value: "du-hang", label: t("Dư hàng"), tone: "warning", tinhTrang: "DU_HANG" },
-  { value: "khong-ban", label: t("Không bán"), tinhTrang: "KHONG_BAN" },
+  { value: "co-ban", label: t("Có bán"), loc: (p) => N(p.soLuong) > 0 },
+  // Còn hàng mà không bán ở kênh nào trong kỳ (máy chủ đã bỏ hàng mới về giữa kỳ)
+  { value: "khong-ban", label: t("Không bán"), loc: (p) => Boolean(p.khongBan) },
+  { value: "het-hang", label: t("Hết hàng"), tone: "danger", tinhTrang: "HET_HANG" },
+  { value: "sap-het", label: t("Sắp hết hàng"), tone: "warning", tinhTrang: "SAP_HET" },
 ];
 
-/** Nhãn tình trạng (StatusBadge) theo mã máy chủ. */
+/** Nhãn tình trạng (StatusBadge) theo mã máy chủ; cùng ba nhãn với Báo cáo tồn kho. */
 // i18n-giu-nguyen: nhãn đưa vào StatusBadge (badge tự dịch lúc vẽ, tra màu theo tên Việt)
 export const TINH_TRANG = {
-  BAN_CHAY_SAP_HET: { label: "Sắp hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
-  DU_HANG: { label: "Dư hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
-  KHONG_BAN: { label: "Không bán", nhom: "canChuY" }, // i18n-giu-nguyen: nhãn StatusBadge
   HET_HANG: { label: "Hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
-  BINH_THUONG: { label: "Bình thường" }, // i18n-giu-nguyen: nhãn StatusBadge
+  SAP_HET: { label: "Sắp hết hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
+  CON_HANG: { label: "Còn hàng" }, // i18n-giu-nguyen: nhãn StatusBadge
 };
 
 export function locNhom(ds, nhom) {
-  if (nhom === "co-ban") return ds.filter((p) => N(p.soLuong) > 0);
   const n = NHOM.find((x) => x.value === nhom);
   if (n?.loc) return ds.filter(n.loc);
   if (n?.tinhTrang) return ds.filter((p) => p.tinhTrang === n.tinhTrang);
   return ds;
+}
+
+/**
+ * Gộp tình trạng của nhiều mã (một ô ma trận gộp các mã khác chất liệu): như máy chủ gộp cho sản phẩm — mọi mã hết là
+ * HET_HANG, có mã hết hoặc sắp hết là SAP_HET, mọi mã còn hàng là CON_HANG; không mã nào được xét thì null.
+ */
+export function gopTinhTrang(ds = []) {
+  const co = ds.filter(Boolean);
+  if (!co.length) return null;
+  if (co.every((x) => x === "HET_HANG")) return "HET_HANG";
+  if (co.some((x) => x === "HET_HANG" || x === "SAP_HET")) return "SAP_HET";
+  return "CON_HANG";
 }
 
 export function demNhom(ds) {
@@ -70,7 +81,7 @@ export const khongPhanLoai = (bienThe = []) => bienThe.length > 0 && bienThe.eve
 /**
  * Ma trận màu × size: hàng = màu, cột = size (theo thứ tự size), ô = các biến thể cùng màu, size hoặc null.
  * Một ô có thể gộp nhiều mã (cùng màu, size, khác chất liệu — khóa biến thể gồm cả chất liệu): cộng số bán, khả dụng;
- * đủ bán lấy mã thấp nhất để viền "còn dưới 7 ngày bán" không bị mã kia che.
+ * đủ bán lấy mã thấp nhất; tình trạng gộp như sản phẩm (gopTinhTrang) để viền cảnh báo không bị mã kia che.
  */
 export function maTran(bienThe = []) {
   const mau = [];
@@ -82,8 +93,9 @@ export function maTran(bienThe = []) {
     // Size chưa có thứ tự xếp cuối
     if (!size.has(tenSize)) size.set(tenSize, b.thuTuSize ?? Number.MAX_SAFE_INTEGER);
     const khoa = `${tenMau}\u0000${tenSize}`;
-    const o = oTheoKhoa.get(khoa) ?? { dong: [], soLuong: 0, khaDung: 0, duBanNgay: null };
+    const o = oTheoKhoa.get(khoa) ?? { dong: [], soLuong: 0, khaDung: 0, duBanNgay: null, tinhTrang: null };
     o.dong.push(b);
+    o.tinhTrang = gopTinhTrang(o.dong.map((x) => x.tinhTrang));
     o.soLuong += N(b.soLuong);
     o.khaDung += N(b.khaDung);
     if (b.duBanNgay != null && (o.duBanNgay == null || N(b.duBanNgay) < o.duBanNgay)) o.duBanNgay = N(b.duBanNgay);
@@ -94,8 +106,8 @@ export function maTran(bienThe = []) {
   return { mau, size: dsSize, o, max: Math.max(1, ...[...oTheoKhoa.values()].map((x) => x.soLuong)) };
 }
 
-/** Ô ma trận cần cảnh báo "còn dưới 7 ngày bán" (đủ bán của máy chủ: số bán mọi kênh, số ngày bán). */
-export const oSapHet = (o) => o != null && o.duBanNgay != null && o.duBanNgay < 7;
+/** Ô ma trận cần cảnh báo: "het" (hết hàng) | "sap" (sắp hết hàng) | null — theo tình trạng tồn của mã, như Báo cáo tồn kho. */
+export const canhBaoO = (o) => (o?.tinhTrang === "HET_HANG" ? "het" : o?.tinhTrang === "SAP_HET" ? "sap" : null);
 
 /** Lỗi khoảng ngày tùy chọn (chuỗi rỗng = hợp lệ): đủ hai ngày, từ năm 2000, không sau hôm nay, tối đa 1 năm. */
 export function loiKhoang(tuNgay, denNgay, homNay = new Date()) {

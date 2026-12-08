@@ -177,15 +177,13 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
     }
 
     /**
-     * Số cặp (kho, mã hàng) đang Hết hàng hoặc Thiếu hàng theo tồn khả dụng
-     * (cách cũ đếm từng dòng lô, kể cả lô đã xuất hết).
+     * Số cặp (kho, mã hàng) đang Hết hàng hoặc Sắp hết hàng theo luật chung PhanLoaiTonKho
+     * (cách cũ đếm từng dòng lô, kể cả lô đã xuất hết, chỉ dùng khi truy vấn mới lỗi).
      */
     private Integer demMaHetHoacThieuHang() {
         try {
-            Integer nguong = tongQuanAdminRepository.cauHinhSo("DEFAULT_MIN_STOCK_ALERT");
-            int nguongDung = nguong != null && nguong > 0 ? nguong : TongQuanAdminServiceImpl.NGUONG_TON_MAC_DINH;
-            TongQuanAdminRepository.TonKhoTongHopDong t = tongQuanAdminRepository.tonKhoTongHop(
-                    null, nguongDung, TongQuanAdminServiceImpl.HE_SO_DU_MAC_DINH);
+            int nguong = PhanLoaiTonKho.nguongMacDinh(tongQuanAdminRepository.cauHinhSo(PhanLoaiTonKho.MA_CAU_HINH_NGUONG));
+            TongQuanAdminRepository.TonKhoTongHopDong t = tongQuanAdminRepository.tonKhoTongHop(null, nguong);
             return (int) (t.hetHang() + t.thieuHang());
         } catch (RuntimeException e) {
             log.warn("Không đếm được mã hết/thiếu hàng theo cách mới, dùng cách cũ", e);

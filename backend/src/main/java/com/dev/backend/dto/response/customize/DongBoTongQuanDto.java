@@ -16,6 +16,8 @@ public class DongBoTongQuanDto {
     long daLienKet;
     long chuaLienKet;
     long loiDongBo;
+    /** Số SKU đang bật đồng bộ có thay đổi thông tin/giá/ảnh hoặc đang lệch giá sàn */
+    long coThayDoi;
     Instant lanDongBoCuoi;
     /** Chu kỳ đẩy tồn định kỳ (phút), theo OMNI_SYNC_INTERVAL_MINS */
     Integer chuKyDongBoTonPhut;

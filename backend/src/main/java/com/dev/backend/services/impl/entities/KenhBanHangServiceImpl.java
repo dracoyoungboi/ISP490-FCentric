@@ -77,6 +77,11 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     public static final String CHUA_KET_NOI = "chua_ket_noi";
     public static final String HET_HAN = "het_han";
     public static final String DANG_HOAT_DONG = "dang_hoat_dong";
+    public static final String TRANG_THAI_LOI = "loi";
+    public static final String SUC_KHOE_BINH_THUONG = "binh_thuong";
+    public static final String SUC_KHOE_CANH_BAO = "canh_bao";
+    public static final String SUC_KHOE_LOI_UY_QUYEN = "loi_uy_quyen";
+    public static final String SUC_KHOE_BI_KHOA = "bi_khoa";
     /** Lý do ghi vào dòng liên kết khi kênh vừa kết nối sang cửa hàng khác. */
     static final String LY_DO_CHUA_GHEP = "Chưa ghép với cửa hàng mới. Bấm Tải sản phẩm từ Shopify để ghép lại theo mã SKU.";
     /**
@@ -331,7 +336,12 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 .trangThai(kenh.getTrangThai())
                 .ngayCapNhat(kenh.getNgayCapNhat())
                 .kieuKetNoi(KIEU_KHOA)
-                .trangThaiKetNoi(trangThaiKetNoi(hasToken, domain, kenh.getTokenExpiresAt(), hasRefresh, biTuChoi(kenh), now))
+                .trangThaiKetNoi(giaiQuyetTrangThaiKetNoiTheoSucKhoe(
+                        trangThaiKetNoi(hasToken, domain, kenh.getTokenExpiresAt(), hasRefresh, biTuChoi(kenh), now), kenh))
+                .trangThaiSucKhoe(kenh.getTrangThaiSucKhoe() != null ? kenh.getTrangThaiSucKhoe() : SUC_KHOE_BINH_THUONG)
+                .lyDoLoiKenh(kenh.getLyDoLoiKenh())
+                .tamNgungTuDong(Boolean.TRUE.equals(kenh.getTamNgungTuDong()))
+                .thoiDiemLoiKenh(kenh.getThoiDiemLoiKenh())
                 .build();
     }
 
@@ -438,7 +448,10 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
         KenhBanHang saved = kenhBanHangRepository.save(kenh);
         // Đã dán khóa truy cập mới (việc thông báo H1 nhắc làm): thông báo cũ coi như xong
-        if (coKhoaMoi) uyQuyenDaOn(MA_KENH_SHOPIFY);
+        if (coKhoaMoi) {
+            uyQuyenDaOn(MA_KENH_SHOPIFY);
+            xoaSuCoKenh(MA_KENH_SHOPIFY);
+        }
 
         // Kết nối lại sau khi ngắt, sang cửa hàng khác: dòng liên kết giữ lại (đẩy tồn ghép theo mã SKU),
         // xóa dữ liệu của cửa hàng cũ và đánh dấu chờ ghép lại; dòng đang ngừng đồng bộ giữ nguyên
@@ -521,6 +534,9 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 String email = shopNode.path("email").asText("");
                 String myshopifyDomain = shopNode.path("myshopify_domain").asText(domain);
                 Boolean orderProgressReady = kiemTraQuyenTienTrinhShopify(restTemplate, domain, headers);
+                if (!mienMoi) {
+                    xoaSuCoKenh(MA_KENH_SHOPIFY);
+                }
 
                 return ShopifyTestConnectionResponse.builder()
                         .connected(true)
@@ -539,11 +555,28 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                         .message(ThongDiep.dich("kenhBan.shopifyTraMaTrangThai", response.getStatusCode()))
                         .build();
             }
-        } catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden e) {
-            log.warn("Shopify test connection failed (auth error): {}", e.getMessage());
+        } catch (HttpClientErrorException e) {
+            int statusCode = e.getStatusCode().value();
+            log.warn("Shopify test connection failed (HTTP {}): {}", statusCode, e.getMessage());
+            if (statusCode == 402 || statusCode == 423) {
+                String msg = ThongDiep.dich("kenhBan.shopifyGianHangBiKhoa402");
+                if (!mienMoi) ghiNhanSuCoKenh(MA_KENH_SHOPIFY, SUC_KHOE_BI_KHOA, msg, true);
+                return ShopifyTestConnectionResponse.builder()
+                        .connected(false)
+                        .message(msg)
+                        .build();
+            }
+            if (statusCode == 401 || statusCode == 403) {
+                String msg = ThongDiep.dich("kenhBan.accessTokenShopifyKhongHopLe");
+                if (!mienMoi) ghiNhanSuCoKenh(MA_KENH_SHOPIFY, SUC_KHOE_LOI_UY_QUYEN, msg, true);
+                return ShopifyTestConnectionResponse.builder()
+                        .connected(false)
+                        .message(msg)
+                        .build();
+            }
             return ShopifyTestConnectionResponse.builder()
                     .connected(false)
-                    .message(ThongDiep.dich("kenhBan.accessTokenShopifyKhongHopLe"))
+                    .message(ThongDiep.dich("kenhBan.shopifyTraMaTrangThai", e.getStatusCode()))
                     .build();
         } catch (Exception e) {
             log.error("Shopify test connection failed: {}", e.getMessage());
@@ -697,6 +730,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     // Bộ khóa đã đổi nên dấu cũ (nếu có) hết hiệu lực; bỏ luôn cho gọn
                     tuChoiLamMoi.set(null);
                     uyQuyenDaOn(MA_KENH_SHOPIFY);
+                    xoaSuCoKenh(MA_KENH_SHOPIFY);
                     return true;
                 }
             }
@@ -817,7 +851,11 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .tenKhoSan(tenKhoSan)
                     .trangThai(kenh.getTrangThai() != null ? kenh.getTrangThai() : 1)
                     .kieuKetNoi(KIEU_UY_QUYEN)
-                    .trangThaiKetNoi(trangThaiKetNoi)
+                    .trangThaiKetNoi(giaiQuyetTrangThaiKetNoiTheoSucKhoe(trangThaiKetNoi, kenh))
+                    .trangThaiSucKhoe(kenh.getTrangThaiSucKhoe() != null ? kenh.getTrangThaiSucKhoe() : SUC_KHOE_BINH_THUONG)
+                    .lyDoLoiKenh(kenh.getLyDoLoiKenh())
+                    .tamNgungTuDong(Boolean.TRUE.equals(kenh.getTamNgungTuDong()))
+                    .thoiDiemLoiKenh(kenh.getThoiDiemLoiKenh())
                     .ngayCapNhat(kenh.getNgayCapNhat())
                     .build();
         }
@@ -899,7 +937,11 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .tenKhoSan(tenKhoSan)
                     .trangThai(kenh.getTrangThai() != null ? kenh.getTrangThai() : 1)
                     .kieuKetNoi(isOfficial ? KIEU_UY_QUYEN : "ben_thu_ba")
-                    .trangThaiKetNoi(trangThaiKetNoi)
+                    .trangThaiKetNoi(giaiQuyetTrangThaiKetNoiTheoSucKhoe(trangThaiKetNoi, kenh))
+                    .trangThaiSucKhoe(kenh.getTrangThaiSucKhoe() != null ? kenh.getTrangThaiSucKhoe() : SUC_KHOE_BINH_THUONG)
+                    .lyDoLoiKenh(kenh.getLyDoLoiKenh())
+                    .tamNgungTuDong(Boolean.TRUE.equals(kenh.getTamNgungTuDong()))
+                    .thoiDiemLoiKenh(kenh.getThoiDiemLoiKenh())
                     .ngayCapNhat(kenh.getNgayCapNhat())
                     .build();
         }
@@ -945,9 +987,11 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
             // Tự động phục hồi Shop Cipher nếu bị thiếu hoặc bị ghi đè
             String cipherThucTe = ensureValidTikTokShopCipher(kenh);
-            String tenGianHang = (kenh.getApiUrl() != null && !kenh.getApiUrl().isBlank() && !kenh.getApiUrl().contains("::"))
-                    ? kenh.getApiUrl().trim()
-                    : (kenh.getTenKenh() != null ? kenh.getTenKenh() : "Gian hàng TikTok Shop");
+            String tenGianHang = (kenh.getTenKenh() != null && !kenh.getTenKenh().isBlank() && !"TikTok Shop".equalsIgnoreCase(kenh.getTenKenh().trim()))
+                    ? kenh.getTenKenh().trim()
+                    : ((kenh.getApiUrl() != null && !kenh.getApiUrl().isBlank() && !kenh.getApiUrl().startsWith("http") && !kenh.getApiUrl().contains("::"))
+                            ? kenh.getApiUrl().trim()
+                            : (kenh.getTenKenh() != null ? kenh.getTenKenh() : "Gian hàng TikTok Shop"));
 
             return ShopifyConfigResponse.builder()
                     .id(kenh.getId())
@@ -967,7 +1011,11 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     .shopIdSan(cipherThucTe)
                     .trangThai(kenh.getTrangThai() != null ? kenh.getTrangThai() : 1)
                     .kieuKetNoi(KIEU_UY_QUYEN)
-                    .trangThaiKetNoi(trangThaiKetNoi)
+                    .trangThaiKetNoi(giaiQuyetTrangThaiKetNoiTheoSucKhoe(trangThaiKetNoi, kenh))
+                    .trangThaiSucKhoe(kenh.getTrangThaiSucKhoe() != null ? kenh.getTrangThaiSucKhoe() : SUC_KHOE_BINH_THUONG)
+                    .lyDoLoiKenh(kenh.getLyDoLoiKenh())
+                    .tamNgungTuDong(Boolean.TRUE.equals(kenh.getTamNgungTuDong()))
+                    .thoiDiemLoiKenh(kenh.getThoiDiemLoiKenh())
                     .maKhoSan(maKhoSan)
                     .tenKhoSan(tenKhoSan)
                     .ngayCapNhat(kenh.getNgayCapNhat())
@@ -1049,6 +1097,114 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             log.info("Đã ngắt kết nối Shopify domain: {}", domain);
             if (thongBaoHeThongService != null) thongBaoHeThongService.kenhDaNgat(MA_KENH_SHOPIFY);
         }
+    }
+
+    static String giaiQuyetTrangThaiKetNoiTheoSucKhoe(String trangThaiKetNoi, KenhBanHang kenh) {
+        if (kenh == null || CHUA_KET_NOI.equals(trangThaiKetNoi) || HET_HAN.equals(trangThaiKetNoi)) {
+            return trangThaiKetNoi;
+        }
+        String sk = kenh.getTrangThaiSucKhoe() != null ? kenh.getTrangThaiSucKhoe() : SUC_KHOE_BINH_THUONG;
+        if (SUC_KHOE_BI_KHOA.equals(sk) || SUC_KHOE_LOI_UY_QUYEN.equals(sk)) {
+            return TRANG_THAI_LOI;
+        }
+        return trangThaiKetNoi;
+    }
+
+    static String phanLoaiSucKhoeTuLoiSan(String sellerStatus, String message) {
+        String s = ((sellerStatus != null ? sellerStatus : "") + " " + (message != null ? message : ""))
+                .toLowerCase(Locale.ROOT);
+        if (s.contains("suspended") || s.contains("frozen") || s.contains("banned") || s.contains("inactive")
+                || s.contains("deleted") || s.contains("vacation") || s.contains("tạm khóa") || s.contains("hạn chế")
+                || s.contains("đóng băng") || s.contains("chưa thanh toán") || s.contains("402") || s.contains("423")) {
+            return SUC_KHOE_BI_KHOA;
+        }
+        if (s.contains("token") || s.contains("unauthorized") || s.contains("forbidden") || s.contains("uy quyen")
+                || s.contains("ủy quyền") || s.contains("hết hạn") || s.contains("401") || s.contains("403")
+                || s.contains("shop_cipher") || s.contains("105001") || s.contains("105002")) {
+            return SUC_KHOE_LOI_UY_QUYEN;
+        }
+        return SUC_KHOE_CANH_BAO;
+    }
+
+    @Override
+    public void ghiNhanSuCoKenh(String maKenh, String trangThaiSucKhoe, String lyDo, boolean tamNgungTuDong) {
+        if (maKenh == null || maKenh.isBlank()) return;
+        String ma = chuanHoaMaKenh(maKenh);
+        trongGiaoDichRieng(() -> {
+            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+            if (kenh == null) return null;
+            String sk = (trangThaiSucKhoe != null && !trangThaiSucKhoe.isBlank())
+                    ? trangThaiSucKhoe.trim() : SUC_KHOE_CANH_BAO;
+            kenh.setTrangThaiSucKhoe(sk);
+            kenh.setLyDoLoiKenh(lyDo);
+            kenh.setTamNgungTuDong(tamNgungTuDong);
+            kenh.setThoiDiemLoiKenh(Instant.now());
+            kenhBanHangRepository.save(kenh);
+            log.warn("[SHOP-HEALTH] Ghi nhận sự cố kênh {}: sucKhoe={}, tamNgungTuDong={}, lyDo={}",
+                    ma, sk, tamNgungTuDong, lyDo);
+            return null;
+        });
+    }
+
+    @Override
+    public void xoaSuCoKenh(String maKenh) {
+        if (maKenh == null || maKenh.isBlank()) return;
+        String ma = chuanHoaMaKenh(maKenh);
+        trongGiaoDichRieng(() -> {
+            KenhBanHang kenh = kenhBanHangRepository.findByMaKenh(ma).orElse(null);
+            if (kenh == null) return null;
+            boolean coSuCo = !SUC_KHOE_BINH_THUONG.equals(kenh.getTrangThaiSucKhoe())
+                    || Boolean.TRUE.equals(kenh.getTamNgungTuDong())
+                    || (kenh.getLyDoLoiKenh() != null && !kenh.getLyDoLoiKenh().isBlank())
+                    || kenh.getThoiDiemLoiKenh() != null;
+            if (coSuCo) {
+                kenh.setTrangThaiSucKhoe(SUC_KHOE_BINH_THUONG);
+                kenh.setLyDoLoiKenh(null);
+                kenh.setTamNgungTuDong(false);
+                kenh.setThoiDiemLoiKenh(null);
+                kenhBanHangRepository.save(kenh);
+                log.info("[SHOP-HEALTH] Đã xóa sự cố và khôi phục đồng bộ tự động cho kênh {}", ma);
+            }
+            return null;
+        });
+    }
+
+    @Override
+    public ShopifyConfigResponse kiemTraVaKhoiPhucKenh(String maKenh) {
+        String ma = chuanHoaMaKenh(maKenh);
+        if (MA_KENH_SHOPIFY.equals(ma)) {
+            ShopifyTestConnectionResponse res = testShopifyConnection(new ShopifyTestConnectionRequest());
+            if (res != null && res.isConnected()) {
+                xoaSuCoKenh(ma);
+            }
+            return getKetNoi(ma);
+        }
+        if (MA_KENH_LAZADA.equals(ma)) {
+            LazadaTestConnectionResponse res = testLazadaConnection(ma, new LazadaTestConnectionRequest());
+            if (res != null && res.isConnected()) {
+                xoaSuCoKenh(ma);
+            }
+            return getKetNoi(ma);
+        }
+        if (MA_KENH_TIKTOK.equals(ma)) {
+            TikTokTestConnectionResponse res = testTikTokConnection(new TikTokTestConnectionRequest());
+            if (res != null && res.isConnected()) {
+                xoaSuCoKenh(ma);
+            }
+            return getKetNoi(ma);
+        }
+        if (MA_KENH_SHOPEE_OFFICIAL.equals(ma) || MA_KENH_SHOPEE.equals(ma)) {
+            if (MA_KENH_SHOPEE_OFFICIAL.equals(ma)) {
+                boolean ok = testShopeeConnection(ma);
+                if (ok) {
+                    xoaSuCoKenh(ma);
+                }
+            } else {
+                xoaSuCoKenh(ma);
+            }
+            return getKetNoi(ma);
+        }
+        throw sanKhongHoTro(ma);
     }
 
     private static String chuanHoaMaKenh(String maKenh) {
@@ -1297,6 +1453,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
     @Override
     public LazadaTestConnectionResponse testLazadaConnection(String maKenh, LazadaTestConnectionRequest request) {
         String ma = (maKenh != null && !maKenh.isBlank()) ? maKenh.trim().toUpperCase() : MA_KENH_LAZADA;
+        boolean dungKhoaDaLuu = request.getAccessToken() == null || request.getAccessToken().isBlank();
         String appKey = request.getAppKey() != null && !request.getAppKey().isBlank()
                 ? request.getAppKey().trim()
                 : getLazadaAppKey(ma);
@@ -1309,7 +1466,18 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 ? request.getAccessToken().trim()
                 : getDecryptedLazadaAccessToken(ma);
 
-        return getLazadaClient().testConnection(appKey, appSecret, accessToken);
+        LazadaTestConnectionResponse res = getLazadaClient().testConnection(appKey, appSecret, accessToken);
+        if (dungKhoaDaLuu && res != null) {
+            if (res.isConnected()) {
+                xoaSuCoKenh(ma);
+            } else {
+                String sk = phanLoaiSucKhoeTuLoiSan(res.getSellerStatus(), res.getMessage());
+                if (SUC_KHOE_BI_KHOA.equals(sk) || SUC_KHOE_LOI_UY_QUYEN.equals(sk)) {
+                    ghiNhanSuCoKenh(ma, sk, res.getMessage(), true);
+                }
+            }
+        }
+        return res;
     }
 
     @Override
@@ -1411,6 +1579,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
             ghiLichSuThayDoi(kenh, "Ủy quyền OAuth2 Lazada thành công (Token hiệu lực " + (expiresIn / 86400) + " ngày)");
             uyQuyenDaOn(ma);
+            xoaSuCoKenh(ma);
 
             return getLazadaConfig(ma);
         } catch (CommonException ce) {
@@ -1491,6 +1660,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 }
                 kenh.setTokenExpiresAt(Instant.now().plusSeconds(expiresIn));
                 kenhBanHangRepository.save(kenh);
+                xoaSuCoKenh(ma);
                 log.info("Làm mới thành công Access Token {} qua LazOP API", ma);
                 return true;
             } else {
@@ -1706,7 +1876,8 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 ? request.getAppSecret().trim()
                 : getDecryptedTikTokAppSecret();
 
-        String accessToken = request.getAccessToken() != null && !request.getAccessToken().isBlank()
+        boolean dungKhoaDaLuu = request.getAccessToken() == null || request.getAccessToken().isBlank();
+        String accessToken = !dungKhoaDaLuu
                 ? request.getAccessToken().trim()
                 : getDecryptedTikTokAccessToken();
 
@@ -1725,7 +1896,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             if (res.getShops() != null && !res.getShops().isEmpty()) {
                 TikTokShopDto shop = res.getShops().get(0);
 
-                // Tự động lưu và đồng bộ Shop Cipher thật cùng tên gian hàng vào CSDL
+                // Tự động lưu và đồng bộ Shop Cipher thật cùng tên gian hàng vào CSDL (KHÔNG ghi đè apiUrl)
                 try {
                     KenhBanHang kenhDb = kenhBanHangRepository.findByMaKenh(MA_KENH_TIKTOK).orElse(null);
                     if (kenhDb != null) {
@@ -1734,8 +1905,12 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                             kenhDb.setShopCipher(shop.getCipher());
                             coDoi = true;
                         }
-                        if (shop.getName() != null && !shop.getName().isBlank() && !shop.getName().equals(kenhDb.getApiUrl())) {
-                            kenhDb.setApiUrl(shop.getName());
+                        if (shop.getName() != null && !shop.getName().isBlank() && !shop.getName().equals(kenhDb.getTenKenh())) {
+                            kenhDb.setTenKenh(shop.getName().trim());
+                            coDoi = true;
+                        }
+                        if (kenhDb.getApiUrl() == null || kenhDb.getApiUrl().isBlank() || !kenhDb.getApiUrl().startsWith("http")) {
+                            kenhDb.setApiUrl(DEFAULT_TIKTOK_API_URL);
                             coDoi = true;
                         }
                         if (coDoi) {
@@ -1746,6 +1921,10 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                     }
                 } catch (Exception syncEx) {
                     log.warn("Không thể tự động cập nhật shop cipher khi test kết nối: {}", syncEx.getMessage());
+                }
+
+                if (dungKhoaDaLuu) {
+                    xoaSuCoKenh(MA_KENH_TIKTOK);
                 }
 
                 int soKho = 0;
@@ -1775,16 +1954,27 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                         .sellerType(shop.getSellerType())
                         .build();
             } else {
+                String msg = ThongDiep.dich("kenhBan.khongTimThayGianHangUyQuyen");
+                if (dungKhoaDaLuu) {
+                    ghiNhanSuCoKenh(MA_KENH_TIKTOK, SUC_KHOE_BI_KHOA, msg, true);
+                }
                 return TikTokTestConnectionResponse.builder()
                         .connected(false)
-                        .message(ThongDiep.dich("kenhBan.khongTimThayGianHangUyQuyen"))
+                        .message(msg)
                         .build();
             }
         } catch (Exception e) {
             log.error("Kiểm tra kết nối TikTok Shop thất bại: {}", e.getMessage());
+            String msg = ThongDiep.dich("kenhBan.ketNoiThatBai", e.getMessage());
+            if (dungKhoaDaLuu) {
+                String sk = phanLoaiSucKhoeTuLoiSan(null, e.getMessage());
+                if (SUC_KHOE_BI_KHOA.equals(sk) || SUC_KHOE_LOI_UY_QUYEN.equals(sk)) {
+                    ghiNhanSuCoKenh(MA_KENH_TIKTOK, sk, e.getMessage() != null ? e.getMessage() : msg, true);
+                }
+            }
             return TikTokTestConnectionResponse.builder()
                     .connected(false)
-                    .message(ThongDiep.dich("kenhBan.ketNoiThatBai", e.getMessage()))
+                    .message(msg)
                     .build();
         }
     }
@@ -1866,16 +2056,19 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             }
             kenh.setTokenExpiresAt(tinhHanTokenTikTok(rawExpire, 7));
 
-            // Tự động gọi API lấy danh sách gian hàng để trích xuất shop_cipher
+            // Tự động gọi API lấy danh sách gian hàng để trích xuất shop_cipher (KHÔNG ghi đè apiUrl)
             try {
                 TikTokAuthorizedShopsResponse shopsRes = getTikTokShopClient().getAuthorizedShops(appKey, appSecret, accessToken);
                 if (shopsRes.getShops() != null && !shopsRes.getShops().isEmpty()) {
                     TikTokShopDto firstShop = shopsRes.getShops().get(0);
                     kenh.setShopCipher(firstShop.getCipher());
                     if (firstShop.getName() != null && !firstShop.getName().isBlank()) {
-                        kenh.setApiUrl(firstShop.getName());
+                        kenh.setTenKenh(firstShop.getName().trim());
                     } else if (sellerName != null && !sellerName.isBlank()) {
-                        kenh.setApiUrl(sellerName);
+                        kenh.setTenKenh(sellerName.trim());
+                    }
+                    if (kenh.getApiUrl() == null || kenh.getApiUrl().isBlank() || !kenh.getApiUrl().startsWith("http")) {
+                        kenh.setApiUrl(DEFAULT_TIKTOK_API_URL);
                     }
                 }
             } catch (Exception shopEx) {
@@ -1887,6 +2080,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
 
             ghiLichSuThayDoi(kenh, "Ủy quyền OAuth2 TikTok Shop thành công (Shop Cipher: " + maskToken(kenh.getShopCipher()) + ")");
             uyQuyenDaOn(MA_KENH_TIKTOK);
+            xoaSuCoKenh(MA_KENH_TIKTOK);
 
             return getTikTokConfig();
         } catch (CommonException ce) {
@@ -1952,6 +2146,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
                 kenhBanHangRepository.save(kenh);
                 ghiLichSuThayDoi(kenh, "Làm mới Access Token TikTok Shop tự động thành công");
                 uyQuyenDaOn(MA_KENH_TIKTOK);
+                xoaSuCoKenh(MA_KENH_TIKTOK);
                 return true;
             }
             return false;
@@ -2225,6 +2420,16 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         return getShopeeConfig(ma);
     }
 
+    com.dev.backend.services.shopee.ShopeeClient taoShopeeClient(Long partnerId, String partnerKey, Long shopId, String accessToken) {
+        return new com.dev.backend.services.shopee.ShopeeClient(
+                partnerId != null ? partnerId : 0L,
+                partnerKey != null ? partnerKey : "",
+                shopId != null ? shopId : 0L,
+                accessToken != null ? accessToken : "",
+                false
+        );
+    }
+
     @Override
     public boolean testShopeeConnection(String maKenh) {
         String ma = (maKenh != null && !maKenh.isBlank()) ? maKenh.trim().toUpperCase() : MA_KENH_SHOPEE;
@@ -2233,18 +2438,37 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         String accessToken = getDecryptedShopeeAccessToken(ma);
         Long shopId = getShopeeShopId(ma);
 
-        com.dev.backend.services.shopee.ShopeeClient client = new com.dev.backend.services.shopee.ShopeeClient(
-                partnerId != null ? partnerId : 0L,
-                partnerKey != null ? partnerKey : "",
-                shopId != null ? shopId : 0L,
-                accessToken != null ? accessToken : "",
-                false
-        );
+        com.dev.backend.services.shopee.ShopeeClient client = taoShopeeClient(partnerId, partnerKey, shopId, accessToken);
         try {
             com.fasterxml.jackson.databind.JsonNode res = client.getShopInfo();
-            return res != null && res.path("error").asText("").isEmpty();
+            if (res == null) {
+                return false;
+            }
+            String err = res.path("error").asText("").trim();
+            String msg = res.path("message").asText("").trim();
+            if (!err.isEmpty()) {
+                String sk = phanLoaiSucKhoeTuLoiSan(err, err + " " + msg);
+                if (SUC_KHOE_BI_KHOA.equals(sk) || SUC_KHOE_LOI_UY_QUYEN.equals(sk)) {
+                    ghiNhanSuCoKenh(ma, sk, !msg.isEmpty() ? msg : err, true);
+                }
+                return false;
+            }
+            String shopStatus = res.path("response").path("status").asText(res.path("status").asText("")).trim();
+            String upperStatus = shopStatus.toUpperCase(Locale.ROOT);
+            if ("FROZEN".equals(upperStatus) || "BANNED".equals(upperStatus)
+                    || "VACATION".equals(upperStatus) || "SUSPENDED".equals(upperStatus)) {
+                ghiNhanSuCoKenh(ma, SUC_KHOE_BI_KHOA,
+                        ThongDiep.dich("kenhBan.gianHangSanBiKhoa", "Shopee", shopStatus), true);
+                return false;
+            }
+            xoaSuCoKenh(ma);
+            return true;
         } catch (Exception e) {
             log.error("Test Shopee connection failed: {}", e.getMessage());
+            String sk = phanLoaiSucKhoeTuLoiSan(null, e.getMessage());
+            if (SUC_KHOE_BI_KHOA.equals(sk) || SUC_KHOE_LOI_UY_QUYEN.equals(sk)) {
+                ghiNhanSuCoKenh(ma, sk, e.getMessage(), true);
+            }
             return false;
         }
     }
@@ -2351,6 +2575,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
         }
         kenh.setTrangThai(1);
         kenhBanHangRepository.save(kenh);
+        xoaSuCoKenh(ma);
 
         return getShopeeConfig(ma);
     }
@@ -2387,6 +2612,7 @@ public class KenhBanHangServiceImpl implements KenhBanHangService {
             kenh.setRefreshToken(paymentSecretCipher.encrypt(newRefresh));
             kenh.setTokenExpiresAt(Instant.now().plusSeconds(expireIn));
             kenhBanHangRepository.save(kenh);
+            xoaSuCoKenh(ma);
             return true;
         }
         return false;

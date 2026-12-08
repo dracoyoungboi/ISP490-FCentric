@@ -22,6 +22,11 @@ public class TrangThaiDongBoTableInitializer implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         themCotNeuChuaTonTai("so_luong_da_day", "INT DEFAULT NULL");
         themCotNeuChuaTonTai("ngay_day_ton_cuoi", "DATETIME DEFAULT NULL");
+        themCotNeuChuaTonTai("info_dirty", "TINYINT(1) NOT NULL DEFAULT 0");
+        themCotNeuChuaTonTai("price_dirty", "TINYINT(1) NOT NULL DEFAULT 0");
+        themCotNeuChuaTonTai("image_dirty", "TINYINT(1) NOT NULL DEFAULT 0");
+        themCotNeuChuaTonTai("info_signature", "VARCHAR(128) NULL");
+        themCotNeuChuaTonTai("last_info_sync_at", "DATETIME(6) NULL");
         nangCapKieuCotKenhBanHang();
         nangCapCotSangText("cau_hinh_he_thong", "gia_tri");
         themCotBangLichSuThayDoi("ma_doi_tuong", "VARCHAR(100) NULL");
@@ -80,6 +85,10 @@ public class TrangThaiDongBoTableInitializer implements ApplicationRunner {
         nangCapCotSangText("kenh_ban_hang", "api_url");
         nangCapCotSangDateTime("kenh_ban_hang", "token_expires_at");
         themCotBangKenhBanHang("shop_cipher", "VARCHAR(255) NULL");
+        themCotBangKenhBanHang("trang_thai_suc_khoe", "VARCHAR(30) NULL DEFAULT 'binh_thuong'");
+        themCotBangKenhBanHang("ly_do_loi_kenh", "TEXT NULL");
+        themCotBangKenhBanHang("tam_ngung_tu_dong", "TINYINT(1) NULL DEFAULT 0");
+        themCotBangKenhBanHang("thoi_diem_loi_kenh", "DATETIME(6) NULL");
     }
 
     private void themCotBangKenhBanHang(String tenCot, String kieuDuLieu) {

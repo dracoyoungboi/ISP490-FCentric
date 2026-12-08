@@ -40,5 +40,9 @@ public class LienKetSanPhamDto {
     String trangThaiLienKet; // "da_lien_ket", "chua_lien_ket", "that_bai"
     Instant ngayDongBoCuoi;
     String chiTietLoi;
+    Boolean infoDirty;
+    Boolean priceDirty;
+    Boolean imageDirty;
+    Instant lastInfoSyncAt;
 }
 

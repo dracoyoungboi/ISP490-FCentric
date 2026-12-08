@@ -4,7 +4,7 @@ import { kenhBanHangService } from "@/services/kenhBanHangService";
 import { getApiErrorCode, getApiErrorMessage } from "@/utils/apiError";
 import { getCurrentUserId } from "@/utils/roles";
 import { DB_TRANG_THAI, dangChayDongBo, uocTinhConLaiMs } from "./tienDoDongBo";
-import { docBoNho, ghiBoNho, ngheBoNho, trangThaiDau } from "./boNhoDongBo";
+import { docBoNho, ghiBoNho, maBoNhoKenh, ngheBoNho, trangThaiDau } from "./boNhoDongBo";
 import { t } from "@/i18n";
 
 const CHU_KY_HOI_MS = 1000;
@@ -23,7 +23,7 @@ const MA_LOI_MAT_KET_NOI = new Set(["UY_QUYEN_HET_HAN", "KENH_CHUA_KET_NOI"]);
  * - `onXong(phien)`: gọi một lần khi một đợt mà trang này đã thấy đang chạy kết thúc (để tải lại số liệu).
  * - `cuaTrangNay`: đợt đang có là đợt trang này (hoặc trang trước trong cùng tab) bấm hay đã thấy đang chạy;
  *   đợt cũ từ trước khi mở trang thì false.
- * - `conLaiMs`: thời gian còn lại ước tính, không nhảy ngược lên vì dao động nhỏ giữa hai lần hỏi.
+ * - `conLaiMs`: thời gian còn lại của bước đẩy tồn, tính lại ở mỗi lần hỏi từ tốc độ máy chủ đo.
  * - `daXem` / `danhDauDaXem(maPhien)`: đợt đã mở xem kết quả rồi đóng, nhớ chung cho các trang.
  * - `sanSang`: = `enabled`; chưa sẵn sàng (chưa tải xong thông tin gian hàng) thì không bắt đầu đợt mới.
  * - `onMatKetNoi(error)`: bấm bắt đầu mà máy chủ trả `UY_QUYEN_HET_HAN` / `KENH_CHUA_KET_NOI` (sau toast lỗi như mọi lỗi
@@ -31,7 +31,7 @@ const MA_LOI_MAT_KET_NOI = new Set(["UY_QUYEN_HET_HAN", "KENH_CHUA_KET_NOI"]);
  */
 export default function useDongBoNgay(maKenh, { enabled = true, onXong, onMatKetNoi } = {}) {
   // Bộ nhớ theo kênh và người đăng nhập: đăng xuất rồi người khác vào cùng tab không thấy đợt của người trước
-  const maBoNho = useMemo(() => `${maKenh}@${getCurrentUserId() ?? ""}`, [maKenh]);
+  const maBoNho = useMemo(() => maBoNhoKenh(maKenh, getCurrentUserId()), [maKenh]);
   // Đọc bộ nhớ một lần lúc mở trang (useState chỉ dùng giá trị đầu)
   const [dau] = useState(() => trangThaiDau(docBoNho(maBoNho)));
   const [phien, setPhien] = useState(dau.phien);
@@ -44,7 +44,6 @@ export default function useDongBoNgay(maKenh, { enabled = true, onXong, onMatKet
   const dangGuiRef = useRef(false);
   const daThayChay = useRef(new Set(dau.daThayChay));
   const daBaoXong = useRef(new Set(dau.daBaoXong));
-  const conLaiTruoc = useRef({ maPhien: null, ms: null });
   const onXongRef = useRef(onXong);
   const onMatKetNoiRef = useRef(onMatKetNoi);
   useEffect(() => {
@@ -73,13 +72,8 @@ export default function useDongBoNgay(maKenh, { enabled = true, onXong, onMatKet
         setConLaiMs(null);
         return;
       }
-      let ms = uocTinhConLaiMs(p);
-      const truoc = conLaiTruoc.current;
-      if (ms != null && truoc.maPhien === p.maPhien && truoc.ms != null && ms > truoc.ms && ms < truoc.ms + 10_000) {
-        ms = truoc.ms;
-      }
-      conLaiTruoc.current = { maPhien: p.maPhien, ms };
-      setConLaiMs(ms);
+      // Hiện đúng số tính từ lần hỏi này, không giữ lại số cũ nhỏ hơn cho đỡ nhảy
+      setConLaiMs(uocTinhConLaiMs(p));
       if (dangChayDongBo(p)) {
         daThayChay.current.add(p.maPhien);
         theoDoi(p.maPhien);
@@ -194,5 +188,9 @@ export default function useDongBoNgay(maKenh, { enabled = true, onXong, onMatKet
     sanSang: enabled,
     batDau,
     dung,
+    nhanPhien: (p) => {
+      if (p?.maPhien) theoDoi(p.maPhien);
+      nhan(p);
+    },
   };
 }

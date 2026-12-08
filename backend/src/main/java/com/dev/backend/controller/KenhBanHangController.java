@@ -8,7 +8,12 @@ import com.dev.backend.entities.KenhBanHang;
 import com.dev.backend.constant.variables.IRoleType;
 import com.dev.backend.customizeanotation.RequireAuth;
 import com.dev.backend.dto.request.CapNhatLienKetRequest;
+import com.dev.backend.dto.request.CapNhatTrangThaiLienKetHangLoatRequest;
+import com.dev.backend.dto.request.CapNhatTuSanRequest;
+import com.dev.backend.dto.request.DayChonLienKetRequest;
 import com.dev.backend.dto.request.DayTonKenhRequest;
+import com.dev.backend.dto.request.NhapSanPhamTuSanRequest;
+import com.dev.backend.dto.request.XoaLienKetHangLoatRequest;
 import com.dev.backend.dto.request.KenhBanHangCaiDatRequest;
 import com.dev.backend.dto.request.KenhCauHinhDongBoRequest;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
@@ -29,6 +34,7 @@ import com.dev.backend.dto.response.entities.ShopifyConfigResponse;
 import com.dev.backend.services.KenhBanHangDongBoService;
 import com.dev.backend.services.KenhBanHangService;
 import com.dev.backend.services.impl.entities.DongBoNgayService;
+import com.dev.backend.services.impl.entities.KenhBanHangNhapSanPhamService;
 import com.dev.backend.services.impl.entities.KenhCauHinhDongBoService;
 import com.dev.backend.services.impl.entities.KenhThongKeDonService;
 import com.dev.backend.services.impl.entities.NgatKetNoiKenhService;
@@ -69,6 +75,7 @@ public class KenhBanHangController {
 
     KenhBanHangService kenhBanHangService;
     KenhBanHangDongBoService kenhBanHangDongBoService;
+    KenhBanHangNhapSanPhamService kenhBanHangNhapSanPhamService;
     KenhCauHinhDongBoService kenhCauHinhDongBoService;
     KenhThongKeDonService kenhThongKeDonService;
     DongBoNgayService dongBoNgayService;
@@ -441,6 +448,31 @@ public class KenhBanHangController {
         throw new LoiCoMaException(HttpStatus.BAD_REQUEST, MaLoi.SAN_KHONG_HO_TRO, ThongDiep.of("kenhBan.sanKhongHoTro", maKenh));
     }
 
+    @PostMapping("/{maKenh}/suc-khoe/kiem-tra")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Kiểm tra sức khỏe kết nối gian hàng và khôi phục đồng bộ tự động nếu gian hàng đã mở lại")
+    public ResponseEntity<ResponseData<ShopifyConfigResponse>> kiemTraSucKhoeKenh(@PathVariable String maKenh) {
+        ShopifyConfigResponse ketNoi = kenhBanHangService.kiemTraVaKhoiPhucKenh(maKenh);
+        boolean khoeManh = ketNoi != null
+                && !Boolean.TRUE.equals(ketNoi.getTamNgungTuDong())
+                && !"bi_khoa".equals(ketNoi.getTrangThaiSucKhoe())
+                && !"loi_uy_quyen".equals(ketNoi.getTrangThaiSucKhoe())
+                && !"loi".equals(ketNoi.getTrangThaiKetNoi())
+                && !"het_han".equals(ketNoi.getTrangThaiKetNoi());
+        String tenSan = ketNoi != null && ketNoi.getTenKenh() != null ? ketNoi.getTenKenh() : maKenh;
+        String msg = khoeManh
+                ? ThongDiep.dich("kenhBan.kiemTraSucKhoeThanhCong", tenSan)
+                : ThongDiep.dich("kenhBan.kiemTraSucKhoeThatBai", tenSan,
+                ketNoi != null && ketNoi.getLyDoLoiKenh() != null ? ketNoi.getLyDoLoiKenh() : tenSan);
+        return ResponseEntity.ok(
+                ResponseData.<ShopifyConfigResponse>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(ketNoi)
+                        .message(msg)
+                        .build()
+        );
+    }
+
     @PostMapping("/{maKenh}/lam-moi-token")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
     @Operation(summary = "Cấp lại khóa truy cập bằng khóa làm mới; không được thì 424 LAM_MOI_KHOA_LOI")
@@ -672,14 +704,46 @@ public class KenhBanHangController {
         );
     }
 
+    @PostMapping("/{maKenh}/nhap-tu-san")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Nhập và liên kết sản phẩm mới từ sàn thương mại điện tử về FCentric")
+    public ResponseEntity<ResponseData<NhapSanPhamTuSanResultDto>> nhapSanPhamTuSan(
+            @PathVariable String maKenh,
+            @Valid @RequestBody NhapSanPhamTuSanRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<NhapSanPhamTuSanResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangNhapSanPhamService.nhapSanPhamTuSan(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.nhapSanPhamTuSanThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/cap-nhat-tu-san")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Cập nhật chọn lọc tên hoặc giá bán từ sàn về dữ liệu gốc FCentric")
+    public ResponseEntity<ResponseData<CapNhatTuSanResultDto>> capNhatTuSan(
+            @PathVariable String maKenh,
+            @Valid @RequestBody CapNhatTuSanRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<CapNhatTuSanResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangNhapSanPhamService.capNhatTuSan(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.capNhatTuSanThanhCong"))
+                        .build()
+        );
+    }
+
     @PostMapping("/{maKenh}/tu-dong-lien-ket")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
     @Operation(summary = "Tự động ghép nối SKU trùng nhau giữa FCentric và kênh bán")
-    public ResponseEntity<ResponseData<TuDongLienKetResultDto>> tuDongLienKet(@PathVariable String maKenh) {
+    public ResponseEntity<ResponseData<TuDongLienKetResultDto>> tuDongLienKet(
+            @PathVariable String maKenh,
+            @RequestParam(required = false, defaultValue = "false") boolean chiChuaLienKet) {
         return ResponseEntity.ok(
                 ResponseData.<TuDongLienKetResultDto>builder()
                         .status(HttpStatus.OK.value())
-                        .data(kenhBanHangDongBoService.tuDongLienKet(maKenh))
+                        .data(kenhBanHangDongBoService.tuDongLienKet(maKenh, chiChuaLienKet))
                         .message(ThongDiep.dich("kenhBan.tuDongLienKetSkuThanhCong"))
                         .build()
         );
@@ -745,6 +809,51 @@ public class KenhBanHangController {
                 ResponseData.<Void>builder()
                         .status(HttpStatus.OK.value())
                         .message(ThongDiep.dich("kenhBan.huyLienKetThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/lien-ket/day-chon")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Đồng bộ chọn lọc các SKU đã chọn (Đẩy tồn, Cập nhật giá bán, Thông tin & ảnh, hoặc Trọn bộ)")
+    public ResponseEntity<ResponseData<DayChonLienKetResultDto>> dayChonLienKet(
+            @PathVariable String maKenh,
+            @Valid @RequestBody DayChonLienKetRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<DayChonLienKetResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(dongBoNgayService.dayChon(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.dayChonLienKetThanhCong"))
+                        .build()
+        );
+    }
+
+    @PutMapping("/{maKenh}/lien-ket/trang-thai-hang-loat")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Bật hoặc ngừng đồng bộ hàng loạt cho các SKU đã chọn của kênh")
+    public ResponseEntity<ResponseData<CapNhatTrangThaiHangLoatResultDto>> capNhatTrangThaiHangLoat(
+            @PathVariable String maKenh,
+            @Valid @RequestBody CapNhatTrangThaiLienKetHangLoatRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<CapNhatTrangThaiHangLoatResultDto>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangDongBoService.capNhatTrangThaiLienKetHangLoat(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.capNhatTrangThaiHangLoatThanhCong"))
+                        .build()
+        );
+    }
+
+    @PostMapping("/{maKenh}/lien-ket/xoa-hang-loat")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Hủy liên kết hàng loạt các SKU đã chọn khỏi gian hàng")
+    public ResponseEntity<ResponseData<Integer>> xoaLienKetHangLoat(
+            @PathVariable String maKenh,
+            @Valid @RequestBody XoaLienKetHangLoatRequest request) {
+        return ResponseEntity.ok(
+                ResponseData.<Integer>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(kenhBanHangDongBoService.xoaLienKetHangLoat(maKenh, request))
+                        .message(ThongDiep.dich("kenhBan.xoaLienKetHangLoatThanhCong"))
                         .build()
         );
     }
@@ -995,13 +1104,13 @@ public class KenhBanHangController {
         );
     }
 
-    // Cụm 3 API "Đồng bộ ngay" chạy nền (gọi từ `useDongBoNgay.js` ở Màn 5/7/9):
+    // Cụm 3 API "Đồng bộ ngay" chạy nền 4 bước (kiểm tra kết nối -> cập nhật SP dirty -> đẩy tồn -> lấy đơn 24h), gọi từ `useDongBoNgay.js` ở Màn 5/7/9:
     // 1) POST /dong-bo-ngay -> đẩy tác vụ vào ThreadPool (DongBoNgayService.batDau), trả HTTP 200 kèm `maPhien` ngay lập tức
-    // 2) GET /dong-bo-ngay -> Frontend poll 1s/lần đọc ảnh chụp `Phien` trên RAM (công việc, SKU đang đẩy, % hoàn thành)
-    // 3) POST /dong-bo-ngay/dung -> đặt cờ dừng mềm `yeuCauDung = true`, dừng sau SKU hiện tại và bỏ pha kéo đơn
+    // 2) GET /dong-bo-ngay -> Frontend poll 1s/lần đọc ảnh chụp `Phien` trên RAM (bước đang chạy, tiến độ cập nhật SP/đẩy tồn, % hoàn thành)
+    // 3) POST /dong-bo-ngay/dung -> đặt cờ dừng mềm `yeuCauDung = true`, dừng sau SP/SKU hiện tại và bỏ các bước sau
     @PostMapping("/{maKenh}/dong-bo-ngay")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
-    @Operation(summary = "Bắt đầu đồng bộ tay chạy nền (đẩy tồn theo quy tắc đã lưu rồi lấy đơn 24 giờ qua); đang chạy thì trả đợt đang chạy")
+    @Operation(summary = "Bắt đầu đồng bộ tay chạy nền 4 bước (kiểm tra kết nối, cập nhật sản phẩm có thay đổi, đẩy tồn theo quy tắc đã lưu, lấy đơn 24 giờ qua); đang chạy thì trả đợt đang chạy")
     public ResponseEntity<ResponseData<DongBoNgayDto>> batDauDongBoNgay(
             @PathVariable String maKenh,
             @RequestParam(defaultValue = "false") boolean epDayToanBo) {
@@ -1042,13 +1151,30 @@ public class KenhBanHangController {
 
     @PostMapping("/dong-bo-tat-ca")
     @RequireAuth(roles = {IRoleType.quan_tri_vien})
-    @Operation(summary = "Chạy đợt đồng bộ tồn kho và đơn hàng cho toàn bộ các gian hàng active")
-    public ResponseEntity<ResponseData<DayTonResultDto>> dongBoTatCa() {
+    @Operation(summary = "Khởi chạy song song không chặn đợt đồng bộ ngay cho tất cả các gian hàng sẵn sàng (HTTP 202)")
+    public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.DongBoTatCaDto>> dongBoTatCa() {
+        com.dev.backend.dto.response.customize.DongBoTatCaDto kq = dongBoNgayService.batDauTatCa();
+        String msg = kq.getTongKenh() > 0
+                ? ThongDiep.dich("kenhBan.daBatDauDongBoTatCa", kq.getTongKenh())
+                : ThongDiep.dich("kenhBan.khongCoKenhKhaDungDongBo");
+        return ResponseEntity.accepted().body(
+                ResponseData.<com.dev.backend.dto.response.customize.DongBoTatCaDto>builder()
+                        .status(HttpStatus.ACCEPTED.value())
+                        .data(kq)
+                        .message(msg)
+                        .build()
+        );
+    }
+
+    @GetMapping("/dong-bo-ngay/tat-ca")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien})
+    @Operation(summary = "Ảnh chụp tiến độ tổng hợp của các đợt đồng bộ đang chạy / gần nhất trên tất cả sàn")
+    public ResponseEntity<ResponseData<com.dev.backend.dto.response.customize.DongBoTatCaDto>> layDongBoTatCa() {
         return ResponseEntity.ok(
-                ResponseData.<DayTonResultDto>builder()
+                ResponseData.<com.dev.backend.dto.response.customize.DongBoTatCaDto>builder()
                         .status(HttpStatus.OK.value())
-                        .data(dichLoiKenh(kenhBanHangDongBoService.dongBoTatCa()))
-                        .message(ThongDiep.dich("kenhBan.chayDongBoToanBoThanhCong"))
+                        .data(dongBoNgayService.hienTaiTatCa())
+                        .message(ThongDiep.dich("kenhBan.layTienDoDongBoThanhCong"))
                         .build()
         );
     }

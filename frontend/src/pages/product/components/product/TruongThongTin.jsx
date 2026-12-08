@@ -130,6 +130,10 @@ export function TruongThuongHieu({ control, disabled, thuongHieuHienTai = null }
     );
 }
 
+/**
+ * Ô Mức tồn tối thiểu: còn bằng hoặc ít hơn mức này thì mã ở kho đó là Sắp hết hàng (Báo cáo tồn kho, Tổng quan).
+ * Để trống dùng ngưỡng mặc định ở Cấu hình; nhập 0 là không báo sắp hết.
+ */
 export function TruongMucTon({ control, loi, disabled }) {
     return (
         <div className="space-y-2">
@@ -140,19 +144,24 @@ export function TruongMucTon({ control, loi, disabled }) {
                 render={({ field }) => (
                     <Input
                         {...field}
+                        value={field.value ?? ""}
                         id="mucTonToiThieu"
                         type="number"
                         min="0"
                         step="1"
                         inputMode="numeric"
-                        placeholder="0"
+                        placeholder={t("Mặc định")}
                         disabled={disabled}
                         aria-invalid={loi ? true : undefined}
+                        aria-describedby="mucTonToiThieu-goi-y"
                         onKeyDown={chanKyTuKhongPhaiSoNguyen}
                         className={CONTROL_CLASS}
                     />
                 )}
             />
+            <p id="mucTonToiThieu-goi-y" className="text-xs leading-5 text-bo-muted">
+                <span className="block">{t("Để trống: dùng mức mặc định trong Cấu hình.")}</span>
+            </p>
             <LoiTruong loi={loi} />
         </div>
     );

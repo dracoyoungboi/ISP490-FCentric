@@ -970,6 +970,10 @@ class KenhBanHangDongBoServiceTest {
 
     /** Theo dõi chỉ để chọn cách chờ khi kênh đang bận. */
     private static KenhBanHangDongBoService.TheoDoiDayTon choToiDa(Duration cho, boolean canDung) {
+        return choToiDa(cho, canDung, false);
+    }
+
+    private static KenhBanHangDongBoService.TheoDoiDayTon choToiDa(Duration cho, boolean canDung, boolean epDayToanBo) {
         return new KenhBanHangDongBoService.TheoDoiDayTon() {
             @Override
             public Duration choKenhRanhToiDa() {
@@ -979,6 +983,11 @@ class KenhBanHangDongBoServiceTest {
             @Override
             public boolean canDung() {
                 return canDung;
+            }
+
+            @Override
+            public boolean epDayToanBo() {
+                return epDayToanBo;
             }
         };
     }
@@ -1051,7 +1060,7 @@ class KenhBanHangDongBoServiceTest {
             });
 
             DayTonResultDto dotSau = spy.dayTonKhoLenKenh("SHOPIFY", new DayTonKenhRequest(),
-                    choToiDa(Duration.ofSeconds(5), false));
+                    choToiDa(Duration.ofSeconds(5), false, true));
 
             assertNull(dotSau.getLoiKenh());
             assertEquals(1, dotSau.getSoDong());

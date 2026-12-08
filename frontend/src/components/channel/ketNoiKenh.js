@@ -26,10 +26,32 @@ function hanDaQua(dto, bayGio) {
   return !Number.isNaN(han) && han <= bayGio;
 }
 
-/** Đã từng kết nối (kể cả hết hạn ủy quyền hay tạm dừng): các trang của gian hàng mở được. */
+/** Đã từng kết nối (kể cả hết hạn ủy quyền, tạm dừng hoặc đang có sự cố cần xử lý): các trang của gian hàng vẫn mở được. */
 export function daKetNoi(dto) {
   const trangThai = trangThaiLuu(dto);
-  return trangThai === "dang_hoat_dong" || trangThai === "het_han";
+  return trangThai === "dang_hoat_dong" || trangThai === "het_han" || trangThai === "loi" || trangThai === "tam_dung";
+}
+
+/** Tổng hợp thông tin sức khỏe gian hàng từ DTO kết nối của 4 sàn. */
+export function sucKhoeKenh(dto) {
+  const trangThaiSucKhoe = dto?.trangThaiSucKhoe || "binh_thuong";
+  const lyDoLoiKenh = dto?.lyDoLoiKenh || null;
+  const tamNgungTuDong = Boolean(dto?.tamNgungTuDong);
+  const thoiDiemLoiKenh = dto?.thoiDiemLoiKenh || null;
+  const trangThai = trangThaiLuu(dto);
+  const coSuCo =
+    trangThaiSucKhoe === "bi_khoa" ||
+    trangThaiSucKhoe === "loi_uy_quyen" ||
+    trangThaiSucKhoe === "canh_bao" ||
+    trangThai === "loi" ||
+    tamNgungTuDong;
+  return {
+    trangThaiSucKhoe,
+    lyDoLoiKenh,
+    tamNgungTuDong,
+    thoiDiemLoiKenh,
+    coSuCo,
+  };
 }
 
 /** chua_ket_noi | het_han | tam_dung | dang_hoat_dong | loi (máy chủ ghi lỗi kết nối; không tính là đã kết nối) */

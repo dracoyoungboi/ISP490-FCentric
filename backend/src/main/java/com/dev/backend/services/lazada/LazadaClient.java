@@ -165,12 +165,27 @@ public class LazadaClient {
             String code = res.path("code").asText("");
             if ("0".equals(code)) {
                 JsonNode data = res.path("data");
+                String sellerStatus = data.path("status").asText("").trim();
+                String upperStatus = sellerStatus.toUpperCase(java.util.Locale.ROOT);
+                if ("SUSPENDED".equals(upperStatus) || "DELETED".equals(upperStatus)
+                        || "INACTIVE".equals(upperStatus) || "BANNED".equals(upperStatus)) {
+                    return LazadaTestConnectionResponse.builder()
+                            .connected(false)
+                            .sellerId(data.path("seller_id").asText(""))
+                            .shopName(data.path("name").asText("Gian hàng Lazada"))
+                            .shortCode(data.path("short_code").asText(""))
+                            .country(data.path("location").asText("VN"))
+                            .sellerStatus(sellerStatus)
+                            .message(ThongDiep.dich("kenhBan.gianHangSanBiKhoa", "Lazada", sellerStatus))
+                            .build();
+                }
                 return LazadaTestConnectionResponse.builder()
                         .connected(true)
                         .sellerId(data.path("seller_id").asText(""))
                         .shopName(data.path("name").asText("Gian hàng Lazada"))
                         .shortCode(data.path("short_code").asText(""))
                         .country(data.path("location").asText("VN"))
+                        .sellerStatus(sellerStatus.isEmpty() ? null : sellerStatus)
                         .message(ThongDiep.dich("kenhBan.ketNoiGianHangLazadaThanhCong"))
                         .build();
             } else {
@@ -848,6 +863,37 @@ public class LazadaClient {
         String sign = LazadaSignatureHelper.calculateSignature(apiPath, params, appSecret);
         params.put("sign", sign);
 
+        return executeGet(API_GATEWAY_VN + apiPath, params);
+    }
+
+    /**
+     * Đọc trạng thái kiểm duyệt QC của danh sách SellerSku trên Lazada (/product/qc/status/get, tối đa 100 SKU).
+     */
+    public JsonNode getProductQcStatus(String appKey, String appSecret, String accessToken, List<String> sellerSkus) {
+        if (appKey == null || appKey.isBlank() || appSecret == null || appSecret.isBlank()) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.cauHinhAppKeyLazada"));
+        }
+        if (accessToken == null || accessToken.isBlank()) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.chuaCoAccessTokenLazada"));
+        }
+        List<String> validSkus = sellerSkus == null ? List.of()
+                : sellerSkus.stream().filter(s -> s != null && !s.isBlank()).map(String::trim).limit(100).toList();
+        if (validSkus.isEmpty()) {
+            return objectMapper.createObjectNode().put("code", "0").set("data", objectMapper.createArrayNode());
+        }
+        String apiPath = "/product/qc/status/get";
+        Map<String, String> params = new HashMap<>();
+        params.put("app_key", appKey.trim());
+        params.put("access_token", accessToken.trim());
+        params.put("timestamp", String.valueOf(System.currentTimeMillis()));
+        params.put("sign_method", LazadaSignatureHelper.SIGN_METHOD_SHA256);
+        try {
+            params.put("seller_skus", objectMapper.writeValueAsString(validSkus));
+        } catch (Exception e) {
+            params.put("seller_skus", "[]");
+        }
+        String sign = LazadaSignatureHelper.calculateSignature(apiPath, params, appSecret);
+        params.put("sign", sign);
         return executeGet(API_GATEWAY_VN + apiPath, params);
     }
 

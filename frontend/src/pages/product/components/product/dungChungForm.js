@@ -11,6 +11,9 @@ import { t } from "@/i18n";
 
 let soAnhDaTao = 0;
 
+/** Giá trị gửi máy chủ của ô Mức tồn tối thiểu: để trống → null (dùng ngưỡng mặc định ở Cấu hình), còn lại là số. */
+export const giaTriMucTon = (v) => (v === "" || v == null || Number.isNaN(Number(v)) ? null : Number(v));
+
 /** Mã lỗi máy chủ (409) khi tên sản phẩm đã có ở sản phẩm khác. */
 export const MA_LOI_TEN_SAN_PHAM_TRUNG = "TEN_SAN_PHAM_TRUNG";
 

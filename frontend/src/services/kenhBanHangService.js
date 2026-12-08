@@ -50,7 +50,7 @@ function chuaKetNoi(maKenh) {
  * Trạng thái liên kết dùng ở giao diện ↔ giá trị lưu trong bảng trang_thai_dong_bo_san_pham.
  * Mỗi dòng liên kết luôn gắn một biến thể FCentric; "chua_lien_ket" nghĩa là đang ngừng đồng bộ dòng đó.
  */
-const TRANG_THAI_DB = { da_lien_ket: "thanh_cong", chua_lien_ket: "chua_dong_bo", loi: "that_bai" };
+const TRANG_THAI_DB = { da_lien_ket: "thanh_cong", chua_lien_ket: "chua_dong_bo", loi: "that_bai", co_thay_doi: "co_thay_doi" };
 
 function chuanHoaLienKet(row) {
   if (!row) return row;
@@ -145,6 +145,7 @@ const realApi = {
     apiClient.post(`${BASE}/${ma(maKenh)}/uy-quyen/hoan-tat`, { code, state: state ?? null, shopId: shopId ?? null }).then(data).catch(baoApiChuaCo(maKenh)),
   /** { connected, message, tenGianHang, shopIdSan, hanKhoa } */
   kiemTraKetNoi: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/kiem-tra-ket-noi`, {}).then(data).catch(baoApiChuaCo(maKenh)),
+  kiemTraSucKhoeKenh: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/suc-khoe/kiem-tra`, {}).then(data).catch(baoApiChuaCo(maKenh)),
   lamMoiToken: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/lam-moi-token`).then(data).catch(baoApiChuaCo(maKenh)),
 
   // ── Shopee APIs chi tiết (Shopee Open Platform v2) ──
@@ -208,7 +209,12 @@ const realApi = {
 
   // ── Sản phẩm (Màn 7 - Liên kết & đưa sản phẩm lên sàn) ──
   taiSanPham: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/tai-san-pham`).then(data),
-  dayVaLienKetSanPham: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/tu-dong-lien-ket`).then(data),
+  nhapSanPhamTuSan: (maKenh, payload) =>
+    apiClient.post(`${BASE}/${ma(maKenh)}/nhap-tu-san`, payload).then(data),
+  capNhatSanPhamTuSan: (maKenh, payload) =>
+    apiClient.post(`${BASE}/${ma(maKenh)}/cap-nhat-tu-san`, payload).then(data),
+  dayVaLienKetSanPham: (maKenh, { chiChuaLienKet = false } = {}) =>
+    apiClient.post(`${BASE}/${ma(maKenh)}/tu-dong-lien-ket`, null, chiChuaLienKet ? { params: { chiChuaLienKet: true } } : undefined).then(data),
   /**
    * Liên kết của kênh, phân trang theo sản phẩm: mỗi phần tử là một sản phẩm kèm đủ SKU khớp bộ lọc
    * (không bị cắt sang trang khác). `size` là số sản phẩm mỗi trang, `totalElements` là số sản phẩm,
@@ -227,6 +233,24 @@ const realApi = {
     apiClient.put(`${BASE}/lien-ket/${lienKetId}`, payload).then(data).then(chuanHoaLienKet),
   xoaLienKet: (lienKetId) => apiClient.delete(`${BASE}/lien-ket/${lienKetId}`).then(data),
   thuLaiLienKet: (lienKetId) => apiClient.post(`${BASE}/lien-ket/${lienKetId}/thu-lai`).then(data).then(chuanHoaLienKet),
+  dayChonLienKet: (maKenh, { lienKetIds, phamVi = "TON" }) =>
+    apiClient
+      .post(`${BASE}/${ma(maKenh)}/lien-ket/day-chon`, { lienKetIds, phamVi })
+      .then(data)
+      .then((res) => ({
+        ...res,
+        dongDaCapNhat: (res?.dongDaCapNhat ?? []).map(chuanHoaLienKet),
+      })),
+  capNhatTrangThaiHangLoat: (maKenh, { lienKetIds, choPhepDongBo }) =>
+    apiClient
+      .put(`${BASE}/${ma(maKenh)}/lien-ket/trang-thai-hang-loat`, { lienKetIds, choPhepDongBo })
+      .then(data)
+      .then((res) => ({
+        ...res,
+        dongDaCapNhat: (res?.dongDaCapNhat ?? []).map(chuanHoaLienKet),
+      })),
+  xoaLienKetHangLoat: (maKenh, { lienKetIds }) =>
+    apiClient.post(`${BASE}/${ma(maKenh)}/lien-ket/xoa-hang-loat`, { lienKetIds }).then(data),
   timBienThe: (q = "", limit = 20) =>
     apiClient.get(`${BASE}/bien-the/tim-kiem`, { params: { q, limit } }).then(data),
 
@@ -240,6 +264,8 @@ const realApi = {
   /** Đợt gần nhất của kênh; null nếu chưa có đợt nào từ khi máy chủ khởi động. */
   layDongBoNgay: (maKenh) => apiClient.get(`${BASE}/${ma(maKenh)}/dong-bo-ngay`).then(data),
   dungDongBoNgay: (maKenh) => apiClient.post(`${BASE}/${ma(maKenh)}/dong-bo-ngay/dung`).then(data),
+  dongBoTatCaKenh: () => apiClient.post(`${BASE}/dong-bo-tat-ca`).then(data),
+  layTrangThaiDongBoTatCa: () => apiClient.get(`${BASE}/dong-bo-ngay/tat-ca`).then(data),
 };
 
 // ── Dữ liệu mẫu: dựng lại đúng hình dạng API thật từ kenhBanHangMock / kenhSanMock ──
@@ -406,6 +432,10 @@ const mockApi = {
   batDauUyQuyen: (maKenh) => kenhSanMock.batDauUyQuyen(maKenh),
   hoanTatUyQuyen: (maKenh, payload) => kenhSanMock.hoanTatUyQuyen(maKenh, payload),
   kiemTraKetNoi: (maKenh) => kenhSanMock.kiemTraKetNoi(maKenh),
+  kiemTraSucKhoeKenh: async (maKenh) => {
+    const kq = laShopify(maKenh) ? await kenhBanHangMock.getShopifyConfig().then(ketNoiShopifyMau) : await kenhSanMock.getKetNoi(maKenh);
+    return { ...kq, trangThaiSucKhoe: "binh_thuong", lyDoLoiKenh: null, tamNgungTuDong: false, thoiDiemLoiKenh: null };
+  },
   lamMoiToken: (maKenh) => kenhSanMock.lamMoiToken(maKenh),
   async ngatKetNoi(maKenh) {
     // Như máy chủ (NgatKetNoiKenhService): đang đồng bộ thì không ngắt; ngắt xong đặt trạng thái 0 (job bỏ qua kênh),
@@ -442,10 +472,12 @@ const mockApi = {
     const kn = tq.ketNois?.find((k) => k.id === idKetNoi(maKenh)) ?? {};
     const daLienKet = links.filter((l) => l.trangThaiLienKet === "da_lien_ket").length;
     const loi = links.filter((l) => l.trangThaiLienKet === "loi").length;
+    const changed = (links ?? []).filter((l) => l.infoDirty || l.priceDirty || l.imageDirty || l.lechGia).length;
     return {
       tongSkuSan: links.length,
       daLienKet,
       loiDongBo: loi,
+      coThayDoi: changed,
       chuaLienKet: Math.max(0, links.length - daLienKet - loi),
       chuKyDongBoTonPhut: 10,
       chuKyLayDonPhut: 10,
@@ -486,6 +518,29 @@ const mockApi = {
     if (laShopify(maKenh)) return chung;
     return { ...chung, soKhongKhop: res.soKhongKhop, skuKhongKhop: res.skuKhongKhop, soNgung: res.soNgung };
   },
+  async nhapSanPhamTuSan(maKenh, payload) {
+    await mockKiemTraDaKetNoi(maKenh);
+    const sps = payload?.sanPhams ?? [];
+    const bts = sps.reduce((tong, sp) => tong + (sp.bienThes?.length ?? 0), 0);
+    return {
+      soSanPhamTaoMoi: sps.length,
+      soBienTheTaoMoi: bts,
+      soLienKetTaoMoi: bts,
+      soMauSacTaoMoi: 0,
+      soKichCoTaoMoi: 0,
+      soChatLieuTaoMoi: 0,
+      danhSachThuocTinhMoi: [],
+      soBoQua: 0,
+    };
+  },
+  async capNhatSanPhamTuSan(maKenh, payload) {
+    await mockKiemTraDaKetNoi(maKenh);
+    const mucs = payload?.mucs ?? [];
+    return {
+      soSanPhamCapNhat: mucs.filter((m) => m.capNhatTen).length,
+      soBienTheCapNhat: mucs.filter((m) => m.capNhatGia).length,
+    };
+  },
   async dayVaLienKetSanPham(maKenh) {
     const k = String(maKenh ?? "").toUpperCase();
     if (!laShopify(maKenh) && k !== "LAZADA" && k !== "SHOPEE" && k !== "SHOPEE_OFFICIAL" && k !== "TIKTOK") {
@@ -518,6 +573,38 @@ const mockApi = {
     const links = await mockTatCaLienKet(maKenh);
     return chuanHoaLienKet(links.find((l) => l.id === Number(lienKetId)));
   },
+  async dayChonLienKet(maKenh, { lienKetIds = [], phamVi = "TON" }) {
+    await mockKiemTraDaKetNoi(maKenh);
+    const links = await mockTatCaLienKet(maKenh);
+    const selected = links.filter((l) => lienKetIds.includes(l.id));
+    return {
+      chayNen: false,
+      phienNen: null,
+      phamVi,
+      tongYeuCau: selected.length,
+      soThanhCong: selected.length,
+      soLoi: 0,
+      soBoQuaNgung: 0,
+      soSanPhamCha: new Set(selected.map((s) => s.sanPhamId).filter(Boolean)).size || 1,
+      loiKenh: null,
+      dongDaCapNhat: selected.map(chuanHoaLienKet),
+      dsLoi: [],
+    };
+  },
+  async capNhatTrangThaiHangLoat(maKenh, { lienKetIds = [], choPhepDongBo }) {
+    const updated = [];
+    for (const id of lienKetIds) {
+      const res = await kenhBanHangMock.capNhatLienKet(id, { choPhepDongBo });
+      updated.push(chuanHoaLienKet(res));
+    }
+    return { tongYeuCau: lienKetIds.length, soDaDoi: updated.length, soBoQua: 0, soLoi: 0, dongDaCapNhat: updated };
+  },
+  async xoaLienKetHangLoat(_maKenh, { lienKetIds = [] }) {
+    for (const id of lienKetIds) {
+      await kenhBanHangMock.capNhatLienKet(id, { bienTheSanPhamId: null, choPhepDongBo: false });
+    }
+    return lienKetIds.length;
+  },
   timBienThe: kenhBanHangMock.timBienThe,
 
   async dayTon(maKenh, quyTac) {
@@ -549,6 +636,48 @@ const mockApi = {
     const hienTai = mockChupDongBo(maKenh);
     if (hienTai?.trangThai === "dang_chay" && hienTai.giaiDoan !== "lay_don") mockPhienDongBo[maMau(maKenh)].dungLuc = Date.now();
     return mockChupDongBo(maKenh);
+  },
+  async dongBoTatCaKenh() {
+    const ds = await mockApi.getDanhSachKetNoi();
+    const phienTheoKenh = {};
+    for (const k of ds) {
+      const maKenh = String(k?.maKenh ?? "").toUpperCase();
+      if (!maKenh) continue;
+      phienTheoKenh[maKenh] = await mockApi.batDauDongBoNgay(maKenh);
+    }
+    const keys = Object.keys(phienTheoKenh);
+    return {
+      dangChay: keys.length > 0,
+      tongKenh: keys.length,
+      kenhDangChay: keys.length,
+      kenhXong: 0,
+      kenhLoi: 0,
+      kenhBoQuaTamNgung: [],
+      phienTheoKenh,
+    };
+  },
+  async layTrangThaiDongBoTatCa() {
+    const phienTheoKenh = {};
+    let kenhDangChay = 0;
+    let kenhXong = 0;
+    let kenhLoi = 0;
+    for (const maKenh of Object.keys(mockPhienDongBo)) {
+      const chup = mockChupDongBo(maKenh);
+      if (!chup) continue;
+      phienTheoKenh[maKenh] = chup;
+      if (chup.trangThai === "dang_chay") kenhDangChay++;
+      else if (chup.trangThai === "loi") kenhLoi++;
+      else kenhXong++;
+    }
+    return {
+      dangChay: kenhDangChay > 0,
+      tongKenh: Object.keys(phienTheoKenh).length,
+      kenhDangChay,
+      kenhXong,
+      kenhLoi,
+      kenhBoQuaTamNgung: [],
+      phienTheoKenh,
+    };
   },
 };
 

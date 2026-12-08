@@ -320,6 +320,11 @@ public class OmnichannelOrderSyncJob {
         log.info("[JOB-01 Heartbeat] Bắt đầu quét đơn hàng mới từ các kênh bán (Chu kỳ cấu hình: {} phút)", intervalMins);
         for (KenhBanHang kenh : activeChannels) {
             String maKenh = kenh.getMaKenh();
+            if (Boolean.TRUE.equals(kenh.getTamNgungTuDong())) {
+                log.info("[JOB-01] Kênh {} đang tạm ngưng tự động do sự cố ({}), bỏ qua quét đơn",
+                        maKenh, kenh.getTrangThaiSucKhoe());
+                continue;
+            }
             try {
                 if (MA_KENH_SHOPIFY.equalsIgnoreCase(maKenh)) {
                     // Cấu hình theo kênh; chưa lưu thì mặc định bật như trước

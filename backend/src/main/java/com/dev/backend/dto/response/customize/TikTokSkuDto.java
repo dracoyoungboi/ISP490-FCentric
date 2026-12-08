@@ -29,6 +29,26 @@ public class TikTokSkuDto implements Serializable {
     @JsonProperty("inventory")
     List<Inventory> inventory;
 
+    @JsonProperty("sales_attributes")
+    List<SalesAttribute> salesAttributes;
+
+    @AllArgsConstructor
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    @FieldDefaults(level = AccessLevel.PRIVATE)
+    public static class SalesAttribute implements Serializable {
+        @JsonProperty("name")
+        String name;
+
+        @JsonProperty("value_name")
+        String valueName;
+
+        @JsonProperty("custom_value")
+        String customValue;
+    }
+
     @AllArgsConstructor
     @Getter
     @Setter

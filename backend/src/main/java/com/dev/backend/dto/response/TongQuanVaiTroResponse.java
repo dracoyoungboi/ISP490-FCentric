@@ -77,7 +77,7 @@ public record TongQuanVaiTroResponse(
     /** Đơn bán của kho còn phải xử lý (chờ nhặt, chờ đóng gói, chờ xuất, đã xuất một phần); choLau: đặt quá N giờ. */
     public record DonChoXuat(long tong, long choLau) {}
 
-    public record TonKho(long khaDung, long giaTri, long soDong, long het, long thieu, long binhThuong, long du) {}
+    public record TonKho(long khaDung, long giaTri, long soDong, long het, long thieu, long conHang) {}
 
     public record NghiepVu(NhanHang nhanHang, NhatHang nhatHang, DongGoi dongGoi, XuatKho xuatKho,
                            ChuyenKho chuyenKho, long kiemKeDangMo) {}

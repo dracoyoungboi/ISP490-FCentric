@@ -36,6 +36,7 @@ import com.dev.backend.dto.response.TongQuanVaiTroResponse.ViecChung;
 import com.dev.backend.dto.response.TongQuanAdminResponse.TongSo;
 import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.exception.customize.CommonException;
+import com.dev.backend.repository.PhanLoaiTonKho;
 import com.dev.backend.repository.TongQuanAdminRepository;
 import com.dev.backend.repository.TongQuanAdminRepository.DoanhThuNgay;
 import com.dev.backend.repository.TongQuanAdminRepository.HangCanBoSungDong;
@@ -102,8 +103,6 @@ import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_BAN_HA
 import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_MUA_HANG;
 import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_NHAN_VIEN_KHO;
 import static com.dev.backend.dto.response.TongQuanVaiTroResponse.VAI_TRO_QUAN_LY_KHO;
-import static com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl.HE_SO_DU_MAC_DINH;
-import static com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl.NGUONG_TON_MAC_DINH;
 import static com.dev.backend.services.impl.multitable.TongQuanAdminServiceImpl.so;
 import com.dev.backend.i18n.ThongDiep;
 
@@ -245,8 +244,7 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
         final CauHinh cauHinh = new CauHinh(
                 cauHinh(CH_GIO_CHO_LAU, GIO_CHO_LAU_MAC_DINH),
                 cauHinh(CH_NGAY_CHO_BAO_GIA, NGAY_CHO_BAO_GIA_MAC_DINH));
-        final int nguong = cauHinh("DEFAULT_MIN_STOCK_ALERT", NGUONG_TON_MAC_DINH);
-        final int heSoDu = cauHinh("SURPLUS_STOCK_RATIO", HE_SO_DU_MAC_DINH);
+        final int nguong = nguongMacDinh();
         final LocalDateTime mocChoLau = bayGio.minusHours(cauHinh.gioChoLau());
 
         LocalDateTime ngay(int lech) {
@@ -308,9 +306,9 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
             return new ChiSoKho(nhap, xuat, null, repo.donChoXuat(k, bc.mocChoLau));
         });
 
-        TonKhoTongHopDong tongHop = bc.chay(KHOI_TON_KHO, () -> admin.tonKhoTongHop(k, bc.nguong, bc.heSoDu));
+        TonKhoTongHopDong tongHop = bc.chay(KHOI_TON_KHO, () -> admin.tonKhoTongHop(k, bc.nguong));
         TonKho tonKho = tongHop == null ? null : new TonKho(so(tongHop.khaDung()), so(tongHop.giaTri()),
-                tongHop.soDong(), tongHop.hetHang(), tongHop.thieuHang(), tongHop.binhThuong(), tongHop.duHang());
+                tongHop.soDong(), tongHop.hetHang(), tongHop.thieuHang(), tongHop.conHang());
 
         var nghiepVu = bc.chay(KHOI_NGHIEP_VU, () -> repo.nghiepVu(k, bc.dauNgay, bc.mocChoLau));
         List<Viec> viec = bc.chay(KHOI_VIEC, () -> danhSachViec(repo.viecQuanLyKho(k, nguoiDungId), bc.mocChoLau));
@@ -654,6 +652,16 @@ public class TongQuanVaiTroServiceImpl implements TongQuanVaiTroService {
     /* ======================================================================
      * TIỆN ÍCH
      * ====================================================================== */
+
+    /** Tồn tối thiểu cho mã chưa đặt mức: cấu hình DEFAULT_MIN_STOCK_ALERT (nhận cả 0), như mọi màn tồn kho. */
+    private int nguongMacDinh() {
+        try {
+            return PhanLoaiTonKho.nguongMacDinh(admin.cauHinhSo(PhanLoaiTonKho.MA_CAU_HINH_NGUONG));
+        } catch (RuntimeException e) {
+            log.warn("Tổng quan theo vai trò: không đọc được ngưỡng tồn mặc định, dùng {}", PhanLoaiTonKho.NGUONG_MAC_DINH, e);
+            return PhanLoaiTonKho.NGUONG_MAC_DINH;
+        }
+    }
 
     private int cauHinh(String ma, int macDinh) {
         try {

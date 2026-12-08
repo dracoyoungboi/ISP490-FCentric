@@ -12,6 +12,7 @@ import com.dev.backend.dto.response.customize.TikTokProductSearchResponse;
 import com.dev.backend.dto.response.customize.TikTokSkuDto;
 import com.dev.backend.dto.request.TikTokInventoryUpdateRequest;
 import com.dev.backend.dto.request.TikTokOrderSearchRequest;
+import com.dev.backend.dto.request.TikTokPriceUpdateRequest;
 import com.dev.backend.dto.request.TikTokProductCreateRequest;
 import com.dev.backend.dto.response.customize.TikTokInventoryUpdateResponse;
 import com.dev.backend.dto.response.customize.TikTokOrderSearchResponse;
@@ -447,6 +448,38 @@ public class TikTokShopClient {
             response.setData(data);
         }
         return response;
+    }
+
+    /**
+     * Cập nhật giá bán riêng cho các SKU của sản phẩm trên TikTok Shop (v202309) mà không sửa thông tin v2.
+     * Endpoint: POST /product/202309/products/{product_id}/prices/update
+     */
+    public JsonNode updateProductPrices(String appKey, String appSecret, String accessToken,
+                                        String shopCipher, String productId,
+                                        TikTokPriceUpdateRequest payload) {
+        if (accessToken == null || accessToken.isBlank()) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.accessTokenTrongKhiCapNhatTonTikTok"));
+        }
+        if (shopCipher == null || shopCipher.isBlank()) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.shopCipherTrongKhiCapNhatTonTikTok"));
+        }
+        if (productId == null || productId.isBlank()) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.productIdTrongKhiCapNhatTonTikTok"));
+        }
+        if (payload == null || payload.getSkus() == null || payload.getSkus().isEmpty()) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.tiktokGiaKhongHopLe"));
+        }
+
+        String apiPath = String.format(TikTokShopConstants.PATH_PRICES_UPDATE, productId.trim());
+        String body;
+        try {
+            body = objectMapper.writeValueAsString(payload);
+        } catch (Exception e) {
+            throw new LoiThamSoException(ThongDiep.of("kenhBan.loiSerializeCapNhatTon", e.getMessage()), e);
+        }
+
+        String fullSignedUrl = buildUrlWithSign(TikTokShopConstants.BASE_URL, apiPath, Map.of(), body, appKey, appSecret, shopCipher);
+        return executePost(fullSignedUrl, body, accessToken);
     }
 
     /**

@@ -75,6 +75,22 @@ public class KenhBanHang {
     @Builder.Default
     Integer trangThai = 1;
 
+    @Size(max = 30)
+    @Column(name = "trang_thai_suc_khoe", length = 30)
+    @Builder.Default
+    String trangThaiSucKhoe = "binh_thuong";
+
+    @Column(name = "ly_do_loi_kenh", columnDefinition = "TEXT")
+    String lyDoLoiKenh;
+
+    @ColumnDefault("0")
+    @Column(name = "tam_ngung_tu_dong")
+    @Builder.Default
+    Boolean tamNgungTuDong = false;
+
+    @Column(name = "thoi_diem_loi_kenh", columnDefinition = "DATETIME(6)")
+    Instant thoiDiemLoiKenh;
+
     @ColumnDefault("CURRENT_TIMESTAMP")
     @Generated(event = EventType.INSERT)
     @Column(name = "ngay_tao")

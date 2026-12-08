@@ -1,9 +1,12 @@
 package com.dev.backend.services;
 
 import com.dev.backend.dto.request.CapNhatLienKetRequest;
+import com.dev.backend.dto.request.CapNhatTrangThaiLienKetHangLoatRequest;
+import com.dev.backend.dto.request.DayChonLienKetRequest;
 import com.dev.backend.dto.request.DayTonKenhRequest;
 import com.dev.backend.dto.request.KenhBanHangCaiDatRequest;
 import com.dev.backend.dto.request.LayDonHangKenhRequest;
+import com.dev.backend.dto.request.XoaLienKetHangLoatRequest;
 import com.dev.backend.dto.response.customize.*;
 import com.dev.backend.dto.response.entities.LienKetSanPhamDto;
 import org.springframework.data.domain.Page;
@@ -17,6 +20,10 @@ public interface KenhBanHangDongBoService {
     TaiSanPhamResultDto taiSanPhamTuKenh(String maKenh);
 
     TuDongLienKetResultDto tuDongLienKet(String maKenh);
+
+    default TuDongLienKetResultDto tuDongLienKet(String maKenh, boolean chiChuaLienKet) {
+        return tuDongLienKet(maKenh);
+    }
 
     Page<LienKetSanPhamDto> filterLienKet(String maKenh, String search, String trangThai, Pageable pageable);
 
@@ -83,6 +90,15 @@ public interface KenhBanHangDongBoService {
 
         /** Ghi nhận số SKU bị bỏ qua trong đợt do tồn kho chưa đổi (hoặc đang backoff). */
         default void daBoQuaKhongDoi(int soSkuKhongDoi) {}
+
+        /** Ghi nhận tổng số sản phẩm có thay đổi thông tin/giá/ảnh cần đẩy ở bước cập nhật sản phẩm. */
+        default void batDauCapNhatSanPham(int tongSpDirty) {}
+
+        /** Cập nhật mã/tên sản phẩm đang xử lý lên snapshot tiến độ. */
+        default void dangCapNhatSanPham(String tenHoacMa) {}
+
+        /** Ghi nhận kết quả đẩy xong một sản phẩm dirty (số thông tin, số giá SKU và lỗi nếu có). */
+        default void daCapNhatSanPham(int thongTinOk, int giaOk, List<DongBoNgayDto.LoiSkuDto> loiMoi) {}
     }
 
     /** Có kênh bán hàng với mã (hoặc id) này không, cùng cách tìm kênh với các thao tác đồng bộ. */
@@ -248,5 +264,52 @@ public interface KenhBanHangDongBoService {
      * Cập nhật cấu hình ánh xạ kho sàn với kho FCentric.
      */
     com.dev.backend.dto.channel.warehouse.KenhKhoMappingConfigDto luuCauHinhKhoMapping(String maKenh, com.dev.backend.dto.channel.warehouse.KenhKhoMappingUpdateRequest request);
+
+    /** Đánh dấu cờ dirty cho các liên kết đang bật đồng bộ khi sản phẩm gốc thay đổi (BEFORE_COMMIT). */
+    default void danhDauDirtyTheoSuKien(com.dev.backend.event.SanPhamDaCapNhatEvent event) {}
+
+    /** Đẩy ngầm các thay đổi (thông tin, giá, ảnh hoặc tồn = 0 khi ngừng KD) sau khi transaction lưu sản phẩm đã commit. */
+    default void xuLySuKienCapNhatSanPham(com.dev.backend.event.SanPhamDaCapNhatEvent event) {}
+
+    /** Đẩy toàn bộ sản phẩm đang có cờ thay đổi (dirty) của kênh trước pha đẩy tồn (Đồng bộ ngay). */
+    default DayThayDoiDirtyResultDto dayThayDoiSanPhamDirty(String maKenh, TheoDoiDayTon theoDoi) {
+        return DayThayDoiDirtyResultDto.builder().build();
+    }
+
+    /** Kiểm tra quyền sở hữu IDOR và đếm số SKU hợp lệ cho đợt đẩy chọn lọc (dùng để quyết định đồng bộ/chạy nền). */
+    default DayChonLienKetResultDto xacThucVaTomTatDayChon(String maKenh, DayChonLienKetRequest request) {
+        return DayChonLienKetResultDto.builder().build();
+    }
+
+    /** Thực thi đẩy chọn lọc các SKU theo phạm vi TON | GIA | THONG_TIN_ANH | TRON_BO. */
+    default DayChonLienKetResultDto thucThiDayChonLienKet(
+            String maKenh,
+            List<Integer> lienKetIds,
+            String phamVi,
+            TheoDoiDayTon theoDoi) {
+        return DayChonLienKetResultDto.builder().build();
+    }
+
+    /** Bật/ngừng đồng bộ hàng loạt các SKU thuộc cùng một kênh bán hàng. */
+    default CapNhatTrangThaiHangLoatResultDto capNhatTrangThaiLienKetHangLoat(
+            String maKenh,
+            CapNhatTrangThaiLienKetHangLoatRequest request) {
+        return CapNhatTrangThaiHangLoatResultDto.builder().build();
+    }
+
+    /** Hủy liên kết hàng loạt các SKU thuộc cùng một kênh bán hàng. */
+    default int xoaLienKetHangLoat(String maKenh, XoaLienKetHangLoatRequest request) {
+        return 0;
+    }
+
+    /** Danh sách mã kênh đang bật (trangThai=1), đã có khóa kết nối và không bị tạm ngưng tự động. */
+    default List<String> layDanhSachMaKenhSanSangDongBo() {
+        return List.of();
+    }
+
+    /** Danh sách mã kênh đang bật (trangThai=1) nhưng tạm ngưng đồng bộ tự động do sự cố. */
+    default List<String> layDanhSachMaKenhTamNgung() {
+        return List.of();
+    }
 }
 

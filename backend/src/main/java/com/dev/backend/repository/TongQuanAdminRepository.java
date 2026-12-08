@@ -92,8 +92,7 @@ public class TongQuanAdminRepository {
                                      BigDecimal soLuong, BigDecimal doanhThu) {}
 
     public record TonKhoTongHopDong(BigDecimal tonThucTe, BigDecimal dangGiu, BigDecimal khaDung, BigDecimal giaTri,
-                                    long soBienThe, long soDong, long hetHang, long thieuHang,
-                                    long binhThuong, long duHang, BigDecimal giaTriDu) {}
+                                    long soBienThe, long soDong, long hetHang, long thieuHang, long conHang) {}
 
     public record TonKhoTheoKhoDong(Integer khoId, BigDecimal tonThucTe, BigDecimal khaDung, BigDecimal giaTri) {}
 
@@ -457,102 +456,40 @@ public class TongQuanAdminRepository {
      * ====================================================================== */
 
     /**
-     * Gộp tồn theo cặp (kho, biến thể); mỗi cặp đã từng có lô mới được tính, nên cửa hàng
-     * chưa bao giờ nhập một mã sẽ không bị báo "hết hàng" mã đó.
-     * dang_ban = biến thể và sản phẩm đang kinh doanh: chỉ những cặp này được phân loại tình trạng. Sản phẩm
-     * "Hết hàng" (trạng thái 0, hệ thống tự đặt khi mọi biến thể hết hàng) vẫn đang kinh doanh; chỉ bỏ
-     * "Ngừng hoạt động" (2).
+     * Tồn theo cặp (kho, biến thể) từng có lô và mức Hết / Sắp hết / Còn hàng: luật chung {@link PhanLoaiTonKho} (cùng
+     * Báo cáo tồn kho, Báo cáo sản phẩm, Tổng quan quản trị, Chi tiết kho). Cửa hàng chưa bao giờ nhập một mã thì không bị
+     * báo hết mã đó. Bắt đầu bằng WITH; câu nối sau đọc CTE loai / muc.
      */
-    static final String CTE_TON_THEO_CAP = """
-            WITH cap AS (
-                SELECT tk.kho_id, lh.bien_the_san_pham_id AS bien_the_id,
-                       SUM(tk.so_luong_ton)                   AS ton,
-                       SUM(COALESCE(tk.so_luong_da_dat, 0))   AS giu,
-                       SUM(tk.so_luong_kha_dung)              AS kha_dung,
-                       SUM(tk.so_luong_ton * lh.gia_von)      AS gia_tri
-                FROM ton_kho_theo_lo tk
-                JOIN lo_hang lh ON lh.id = tk.lo_hang_id
-                JOIN kho k      ON k.id = tk.kho_id AND k.trang_thai = 1 AND k.ma_kho <> 'KHO_TRANSIT'
-                GROUP BY tk.kho_id, lh.bien_the_san_pham_id
-            ),
-            loai AS (
-                SELECT cap.*,
-                       %s                 AS nguong,
-                       CASE WHEN bt.trang_thai = 1 AND sp.trang_thai IN (0, 1) THEN 1 ELSE 0 END  AS dang_ban
-                FROM cap
-                JOIN bien_the_san_pham bt ON bt.id = cap.bien_the_id
-                JOIN san_pham_quan_ao sp  ON sp.id = bt.san_pham_id
-            )
-            """;
-
-    private String bieuThucNguong() {
-        if (!coBang("canh_bao")) {
-            return "COALESCE(NULLIF(sp.muc_ton_toi_thieu, 0), :nguongMacDinh)";
-        }
-        return "COALESCE(NULLIF((SELECT cb.nguong_canh_bao FROM canh_bao cb "
-                + "WHERE cb.kho_id = cap.kho_id AND cb.bien_the_san_pham_id = cap.bien_the_id "
-                + "AND cb.loai_canh_bao = 'ton_kho_thap' AND cb.lo_hang_id IS NULL AND cb.nguong_canh_bao > 0 "
-                + "ORDER BY cb.ngay_canh_bao DESC, cb.id DESC LIMIT 1), 0), "
-                + "NULLIF(sp.muc_ton_toi_thieu, 0), :nguongMacDinh)";
+    private static String cteTonTheoCap() {
+        return "WITH " + PhanLoaiTonKho.CTE;
     }
 
-    private String cteTonTheoCap() {
-        return CTE_TON_THEO_CAP.formatted(bieuThucNguong());
+    /** Tham số của cteTonTheoCap: kho xem, trạng thái đơn đang giữ hàng, ngưỡng mặc định. */
+    private static MapSqlParameterSource thamSoTon(Integer khoId, int nguongMacDinh) {
+        return thamSo(khoId).addValue("giuHang", ITrangThaiDonBanHang.DANG_GIU_HANG)
+                .addValue("nguongMacDinh", nguongMacDinh);
     }
 
     static final String SQL_TON_KHO_TONG_HOP = """
             SELECT COALESCE(SUM(ton), 0)        AS ton,
-                   COALESCE(SUM(giu), 0)        AS giu,
+                   COALESCE(SUM(da_dat), 0)     AS giu,
                    COALESCE(SUM(kha_dung), 0)   AS kha_dung,
                    COALESCE(SUM(gia_tri), 0)    AS gia_tri,
                    COUNT(DISTINCT bien_the_id)  AS so_bien_the,
                    COALESCE(SUM(dang_ban), 0)   AS so_dong,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung <= 0 THEN 1 ELSE 0 END), 0)            AS het,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung > 0 AND kha_dung <= nguong THEN 1 ELSE 0 END), 0) AS thieu,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung > nguong
-                                      AND kha_dung <= nguong * :heSoDu THEN 1 ELSE 0 END), 0)            AS binh_thuong,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung > nguong * :heSoDu THEN 1 ELSE 0 END), 0) AS du,
-                   COALESCE(SUM(CASE WHEN dang_ban = 1 AND kha_dung > nguong * :heSoDu THEN gia_tri ELSE 0 END), 0) AS gia_tri_du
-            FROM loai
+                   COALESCE(SUM(muc = 'het'), 0) AS het,
+                   COALESCE(SUM(muc = 'sap'), 0) AS thieu,
+                   COALESCE(SUM(muc = 'con'), 0) AS con_hang
+            FROM muc
             WHERE (:khoId IS NULL OR kho_id = :khoId)
             """;
 
-    public TonKhoTongHopDong tonKhoTongHop(Integer khoId, int nguongMacDinh, int heSoDu) {
+    public TonKhoTongHopDong tonKhoTongHop(Integer khoId, int nguongMacDinh) {
         String sql = cteTonTheoCap() + SQL_TON_KHO_TONG_HOP;
-        MapSqlParameterSource p = thamSo(khoId).addValue("nguongMacDinh", nguongMacDinh).addValue("heSoDu", heSoDu);
-        return jdbc.queryForObject(sql, p, (rs, i) -> new TonKhoTongHopDong(
+        return jdbc.queryForObject(sql, thamSoTon(khoId, nguongMacDinh), (rs, i) -> new TonKhoTongHopDong(
                 bd(rs, "ton"), bd(rs, "giu"), bd(rs, "kha_dung"), bd(rs, "gia_tri"),
                 rs.getLong("so_bien_the"), rs.getLong("so_dong"), rs.getLong("het"), rs.getLong("thieu"),
-                rs.getLong("binh_thuong"), rs.getLong("du"), bd(rs, "gia_tri_du")));
-    }
-
-    /**
-     * Dòng Dư hàng (cùng phân loại với SQL_TON_KHO_TONG_HOP) mà kho đó không có đơn bán đã giao nào của mã này từ :tu.
-     * Ngày bán lấy ngày giao; đơn cũ chưa ghi ngày giao thì lấy ngày đặt (đủ để biết "có bán gần đây hay không").
-     */
-    static final String SQL_DU_CHAM_BAN = """
-            SELECT COUNT(*) AS so_dong
-            FROM loai l
-            WHERE l.dang_ban = 1 AND l.kha_dung > l.nguong * :heSoDu
-              AND (:khoId IS NULL OR l.kho_id = :khoId)
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM chi_tiet_don_ban_hang ct
-                  JOIN don_ban_hang d ON d.id = ct.don_ban_hang_id
-                  WHERE ct.bien_the_san_pham_id = l.bien_the_id
-                    AND d.kho_xuat_id = l.kho_id
-                    AND d.loai_chung_tu = 'don_ban_hang'
-                    AND d.trang_thai IN (3, 5)
-                    AND COALESCE(d.ngay_giao_hang, d.ngay_dat_hang) >= :tu)
-            """;
-
-    /** Số dòng Dư hàng chưa bán được kể từ :tu (giờ Việt Nam). */
-    public long demDuChamBan(Integer khoId, int nguongMacDinh, int heSoDu, LocalDateTime tu) {
-        String sql = cteTonTheoCap() + SQL_DU_CHAM_BAN;
-        MapSqlParameterSource p = thamSo(khoId).addValue("nguongMacDinh", nguongMacDinh).addValue("heSoDu", heSoDu)
-                .addValue("tu", moc(tu));
-        Long n = jdbc.queryForObject(sql, p, Long.class);
-        return n == null ? 0 : n;
+                rs.getLong("con_hang")));
     }
 
     static final String SQL_TON_KHO_THEO_KHO = """
@@ -622,45 +559,45 @@ public class TongQuanAdminRepository {
 
     static final String SQL_HANG_CAN_BO_SUNG = """
             SELECT l.bien_the_id, bt.ma_sku, sp.ten_san_pham, ms.ten_mau, sz.ten_size,
-                   l.kho_id, l.kha_dung, l.nguong
-            FROM loai l
+                   l.kho_id, l.co_the_ban, l.nguong
+            FROM muc l
             JOIN bien_the_san_pham bt ON bt.id = l.bien_the_id
             JOIN san_pham_quan_ao sp  ON sp.id = bt.san_pham_id
             LEFT JOIN mau_sac ms      ON ms.id = bt.mau_sac_id
             LEFT JOIN size sz         ON sz.id = bt.size_id
-            WHERE l.dang_ban = 1 AND l.kha_dung <= l.nguong
+            WHERE l.muc IN ('het', 'sap')
               AND (:khoId IS NULL OR l.kho_id = :khoId)
-            ORDER BY l.kha_dung / l.nguong, l.kha_dung, l.kho_id, l.bien_the_id
+            ORDER BY l.co_the_ban / NULLIF(l.nguong, 0), l.co_the_ban, l.kho_id, l.bien_the_id
             LIMIT :soDong
             """;
 
     /**
-     * Các cặp (kho, biến thể) đang Hết hàng hoặc Thiếu hàng, tệ nhất trước. Số Kho tổng có thể chuyển không tính ở đây
+     * Các cặp (kho, biến thể) đang Hết hàng hoặc Sắp hết hàng, tệ nhất trước (số có thể bán so với tồn tối thiểu). Số Kho tổng có thể chuyển không tính ở đây
      * mà ở KhaDungChuyenKhoService, cùng phép kiểm khi tạo yêu cầu chuyển kho.
      */
     public List<HangCanBoSungDong> hangCanBoSung(Integer khoId, int nguongMacDinh, int soDong) {
         String sql = cteTonTheoCap() + SQL_HANG_CAN_BO_SUNG;
-        MapSqlParameterSource p = thamSo(khoId).addValue("nguongMacDinh", nguongMacDinh).addValue("soDong", soDong);
+        MapSqlParameterSource p = thamSoTon(khoId, nguongMacDinh).addValue("soDong", soDong);
         return jdbc.query(sql, p, (rs, i) -> new HangCanBoSungDong(rs.getInt("bien_the_id"), rs.getString("ma_sku"),
                 rs.getString("ten_san_pham"), rs.getString("ten_mau"), rs.getString("ten_size"), rs.getInt("kho_id"),
-                bd(rs, "kha_dung"), rs.getInt("nguong")));
+                bd(rs, "co_the_ban"), rs.getInt("nguong")));
     }
 
     /*
      * Cùng điều kiện với SQL_HANG_CAN_BO_SUNG nhưng lấy theo nhóm (sản phẩm, kho): chọn :soNhom nhóm có mã tệ nhất
-     * (khả dụng / ngưỡng nhỏ nhất) rồi trả MỌI mã cần bổ sung của các nhóm đó, để nhóm không thiếu mã.
-     * Nối sau CTE_TON_THEO_CAP (bắt đầu bằng dấu phẩy vì nối tiếp danh sách WITH).
+     * (có thể bán / ngưỡng nhỏ nhất) rồi trả MỌI mã cần bổ sung của các nhóm đó, để nhóm không thiếu mã.
+     * Nối sau cteTonTheoCap (bắt đầu bằng dấu phẩy vì nối tiếp danh sách WITH).
      */
     static final String SQL_HANG_CAN_BO_SUNG_THEO_NHOM = """
             , can AS (
-                SELECT l.bien_the_id, l.kho_id, l.kha_dung, l.nguong, bt.san_pham_id
-                FROM loai l
-                JOIN bien_the_san_pham bt ON bt.id = l.bien_the_id
-                WHERE l.dang_ban = 1 AND l.kha_dung <= l.nguong
+                SELECT l.bien_the_id, l.kho_id, l.co_the_ban AS kha_dung, NULLIF(l.nguong, 0) AS chia, l.nguong,
+                       l.san_pham_id
+                FROM muc l
+                WHERE l.muc IN ('het', 'sap')
                   AND (:khoId IS NULL OR l.kho_id = :khoId)
             ),
             nhom AS (
-                SELECT san_pham_id, kho_id, MIN(kha_dung / nguong) AS ti_le, MIN(kha_dung) AS kha_dung_min
+                SELECT san_pham_id, kho_id, MIN(kha_dung / chia) AS ti_le, MIN(kha_dung) AS kha_dung_min
                 FROM can
                 GROUP BY san_pham_id, kho_id
                 ORDER BY ti_le, kha_dung_min, kho_id, san_pham_id
@@ -674,13 +611,13 @@ public class TongQuanAdminRepository {
             JOIN san_pham_quan_ao sp  ON sp.id = c.san_pham_id
             LEFT JOIN mau_sac ms      ON ms.id = bt.mau_sac_id
             LEFT JOIN size sz         ON sz.id = bt.size_id
-            ORDER BY n.ti_le, n.kha_dung_min, n.kho_id, n.san_pham_id, c.kha_dung / c.nguong, c.kha_dung, c.bien_the_id
+            ORDER BY n.ti_le, n.kha_dung_min, n.kho_id, n.san_pham_id, c.kha_dung / c.chia, c.kha_dung, c.bien_the_id
             """;
 
-    /** Các mã Hết hàng / Thiếu hàng của :soNhom nhóm (sản phẩm, kho) tệ nhất, nhóm tệ nhất trước, trong nhóm mã tệ nhất trước. */
+    /** Các mã Hết hàng / Sắp hết hàng của :soNhom nhóm (sản phẩm, kho) tệ nhất, nhóm tệ nhất trước, trong nhóm mã tệ nhất trước. */
     public List<HangCanBoSungNhomDong> hangCanBoSungTheoNhom(Integer khoId, int nguongMacDinh, int soNhom) {
         String sql = cteTonTheoCap() + SQL_HANG_CAN_BO_SUNG_THEO_NHOM;
-        MapSqlParameterSource p = thamSo(khoId).addValue("nguongMacDinh", nguongMacDinh).addValue("soNhom", soNhom);
+        MapSqlParameterSource p = thamSoTon(khoId, nguongMacDinh).addValue("soNhom", soNhom);
         return jdbc.query(sql, p, (rs, i) -> new HangCanBoSungNhomDong(rs.getInt("san_pham_id"), rs.getInt("bien_the_id"),
                 rs.getString("ma_sku"), rs.getString("ten_san_pham"), rs.getString("ten_mau"), rs.getString("ten_size"),
                 rs.getInt("kho_id"), bd(rs, "kha_dung"), rs.getInt("nguong")));

@@ -95,8 +95,7 @@ public record TongQuanAdminResponse(
      */
     public record TonKho(long giaTri, long giaTriDangChuyen, long tonThucTe, long giuDon, long giuChuyen, long giuKhac,
                          long coTheBan, long dangVe, long dangChuyenDi, long dangChuyenDen, long hangLoiChoTra,
-                         long soMa, long soKho, long het, long sap, long binhThuong, long du, long giaTriDu,
-                         Long duChamBan, int soNgayChamBan, int nguongMacDinh,
+                         long soMa, long soKho, long het, long sap, long conHang, int nguongMacDinh,
                          List<TonKhoKho> theoKho, CanBoSung canBoSung) {}
 
     public record TonKhoKho(Integer khoId, String tenKho, boolean laKhoTong, long giaTri, long coTheBan, long het, long sap) {}

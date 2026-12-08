@@ -259,4 +259,13 @@ public interface KenhBanHangService {
      */
     Long getShopeeShopId(String maKenh);
 
+    /** Ghi nhận sự cố sức khỏe gian hàng (tạm khóa/mất ủy quyền) mà không làm mất kênh khỏi điều hướng. */
+    void ghiNhanSuCoKenh(String maKenh, String trangThaiSucKhoe, String lyDo, boolean tamNgungTuDong);
+
+    /** Xóa trạng thái sự cố sức khỏe và khôi phục đồng bộ tự động khi kết nối bình thường trở lại. */
+    void xoaSuCoKenh(String maKenh);
+
+    /** Kiểm tra kết nối trực tiếp tới sàn để phục hồi sức khỏe kênh nếu gian hàng đã mở lại. */
+    ShopifyConfigResponse kiemTraVaKhoiPhucKenh(String maKenh);
+
 }

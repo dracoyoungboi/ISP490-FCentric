@@ -11,9 +11,9 @@ import { t } from "../i18n/t.js";
  *   3. Đến lượt mình quyết định, hoặc có điểm cần để ý?             → canChuY (Cam · Cần chú ý)
  *   4. Đã có người bắt đầu làm, hoặc đã gửi đi chờ trả lời?         → dang    (Xanh dương · Đang làm)
  *   5. Còn lại (chưa bắt đầu, đang xếp hàng, tạm dừng)              → cho     (Xám · Chưa bắt đầu)
- *   Trạng thái bình thường, không cần ai để ý ("Còn hàng", "Bình thường", "Còn N ngày") → thuong:
+ *   Trạng thái bình thường, không cần ai để ý ("Còn hàng", "Còn N ngày") → thuong:
  *   KHUNG VIỀN MẢNH xanh lá, không nền (chốt 21/10, phương án B): cùng cỡ khung nên thẳng cột với
- *   "Dư hàng" / "Hết hàng", nhưng không nền nên nhẹ hơn cảnh báo — mắt vẫn bắt cam/đỏ trước.
+ *   "Sắp hết hàng" / "Hết hàng", nhưng không nền nên nhẹ hơn cảnh báo — mắt vẫn bắt cam/đỏ trước.
  *
  * Cách vẽ (xem layCachVe):
  *   - Chỉ Cần chú ý và Có vấn đề mới có KHUNG (ô nền nhạt + biểu tượng), ở mọi màn.
@@ -87,7 +87,6 @@ export const NHAN_THEO_NHOM = {
     "Chưa đủ bằng chứng",
     "Cất về kệ",
     "Sắp hết hàng",
-    "Dư hàng",
     "Chờ thử lại",
     "Khách yêu cầu hủy",
     "Hoàn hàng",
@@ -194,7 +193,7 @@ export const NHAN_THEO_NHOM = {
     "Hết hạn",
   ],
   loi: ["Lỗi", "Bị khóa", "Hết hạn khóa", "Hết hạn ủy quyền", "Hết hàng", "Thiếu hàng", "Vượt mức", "Vượt số đặt", "Xung đột hủy", "Chờ xử lý"],
-  thuong: ["Còn hàng", "Bình thường"],
+  thuong: ["Còn hàng"],
 };
 
 /** Nhãn có phần số thay đổi: tra theo mẫu khi không có trong bảng trên. */
@@ -357,11 +356,9 @@ export const BIEU_TUONG_THEO_NHAN = {
   "Còn chỗ": "Grid2x2",
   "Đầy": "Archive",
   // Tồn kho, hạn giao
-  "Bình thường": "PackageCheck",
   "Còn hàng": "PackageCheck",
   "Sắp hết hàng": "TrendingDown",
   "Hết hàng": "PackageX",
-  "Dư hàng": "TrendingUp",
   "Hạn hôm nay": "CalendarClock",
   "Chưa có hạn giao": "CalendarOff",
   "Đúng hạn": "CalendarCheck",

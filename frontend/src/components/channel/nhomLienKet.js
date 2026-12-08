@@ -119,15 +119,20 @@ export function tinhSoSeDay(dong, quyTac) {
 }
 
 /**
- * Dòng đang chờ đẩy: lần đẩy tới sẽ đổi số trên sàn (`seDay` khác số đã đẩy), hoặc vừa bật lại mà chưa có lần đẩy nào
- * sau đó (`vuaBat`). Dòng ngừng không chờ; dòng lỗi đã có nhãn Lỗi + Thử lại nên không ghi thêm.
+ * Dòng đang chờ đẩy: lần đẩy tới sẽ đổi số trên sàn (`seDay` khác số đã đẩy), hoặc chưa từng đẩy lần nào.
+ * Dòng ngừng không chờ; dòng lỗi đã có nhãn Lỗi + Thử lại nên không ghi thêm.
  */
-export function laChoDay(dong, seDay, vuaBat = false) {
+export function laChoDay(dong, seDay) {
   if (!conDongBo(dong) || dong.trangThaiLienKet === "loi") return false;
-  if (vuaBat) return true;
   const coSo = (n) => n !== null && n !== undefined;
   const daDay = dong.soLuongDaDay;
   return coSo(seDay) && (!coSo(daDay) || Number(seDay) !== Number(daDay));
+}
+
+/** Dòng đang bật đồng bộ còn thay đổi thông tin / giá bán / hình ảnh chưa đẩy lên sàn. */
+export function coThayDoiChoDay(dong) {
+  if (!conDongBo(dong)) return false;
+  return Boolean(dong?.infoDirty || dong?.priceDirty || dong?.imageDirty);
 }
 
 /**

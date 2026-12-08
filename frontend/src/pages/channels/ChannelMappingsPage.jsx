@@ -32,12 +32,15 @@ import { daKetNoi, trangThaiKetNoi } from "@/components/channel/ketNoiKenh";
 import { taiLaiKenhDaKetNoi } from "@/components/channel/kenhDaKetNoi";
 import { VUNG_CHAM_CONG_TAC } from "@/components/channel/KhuonCaiDat";
 import ThaoTacDongBo from "@/components/channel/ThaoTacDongBo";
+import CumThaoTacChonLoc from "@/components/channel/CumThaoTacChonLoc";
+import HopDoiChieuTaiSanPham from "@/components/channel/HopDoiChieuTaiSanPham";
 import ThanhNhacUyQuyen from "@/components/channel/ThanhNhacUyQuyen";
 import useDongBoNgay from "@/components/channel/useDongBoNgay";
 import useSanHienTai from "@/components/channel/useSanHienTai";
 import {
   capNhatDongTrongTrang,
   conDongBo,
+  coThayDoiChoDay,
   dongCuaTrang,
   gioChungCuaNhom,
   laChoDay,
@@ -80,6 +83,23 @@ function NhanLechGia({ dong, tenSan, className }) {
       title={t("Lệch giá: FCentric {{giaBan}}đ vs {{tenSan}} {{giaBanSan}}đ", { giaBan: formatNumberOrDash(dong.giaBan), tenSan, giaBanSan: formatNumberOrDash(dong.giaBanSan) })}
     >
       {t("Lệch giá")}
+    </span>
+  );
+}
+
+/** Nhãn "Chờ đồng bộ" khi thay đổi thông tin / giá / ảnh ở FCentric chưa đẩy xong lên sàn. */
+function NhanChoDongBo({ dong, className }) {
+  const loai = [
+    dong?.infoDirty ? t("thông tin") : null,
+    dong?.priceDirty ? t("giá bán") : null,
+    dong?.imageDirty ? t("hình ảnh") : null,
+  ].filter(Boolean).join(", ");
+  return (
+    <span
+      className={`inline-flex items-center rounded bg-sky-50 px-1 py-0.2 text-[10.5px] font-medium text-sky-700 border border-sky-200${className ? ` ${className}` : ""}`}
+      title={t("Có thay đổi chưa đẩy: {{loai}}", { loai })}
+    >
+      {t("Chờ đồng bộ")}
     </span>
   );
 }
@@ -133,11 +153,11 @@ function gioDayTon(iso) {
  * Ô "Đã đẩy lên sàn": số sàn đã nhận ở lần đẩy thành công gần nhất. Dòng dưới: "→ sẽ đẩy N" (cam) khi đang chờ đẩy,
  * nếu không thì giờ đẩy — trong nhóm chỉ ghi khi khác giờ chung đã ghi ở hàng sản phẩm (`gioNhom`).
  */
-function OTonDaDay({ dong, seDay, vuaBat = false, gioNhom = null }) {
+function OTonDaDay({ dong, seDay, gioNhom = null }) {
   const SAN = useSanHienTai();
   if (!dangDongBo(dong)) return <span className="text-bo-muted">—</span>;
   const daDay = dong.soLuongDaDay;
-  const choDay = laChoDay(dong, seDay, vuaBat);
+  const choDay = laChoDay(dong, seDay);
   const gioRieng = coSo(daDay) && dong.ngayDayTonCuoi ? gioDayTon(dong.ngayDayTonCuoi) : null;
   const gio = gioRieng && gioRieng !== gioNhom ? gioRieng : null;
   const laShopify = String(SAN?.maKenh ?? "").toUpperCase() === "SHOPIFY";
@@ -231,13 +251,33 @@ export default function ChannelMappingsPage() {
   const [ngoaiLe, setNgoaiLe] = useState(() => new Set());
   // Đã bấm "Thu gọn tất cả" ở tab / lần tìm này: không tự mở nhóm nữa (kể cả trang sau) tới khi đổi tab hoặc từ khóa
   const [boTuMo, setBoTuMo] = useState(false);
-  // SKU vừa bật lại ở trang này mà chưa có lần đẩy nào sau đó: hiện "→ sẽ đẩy N"; tải lại bảng thì bỏ
-  const [vuaBat, setVuaBat] = useState(() => new Set());
   const [hoiNgung, setHoiNgung] = useState(null); // { tieuDe, dong: [...], xong? }
   const [hoiXoaLienKet, setHoiXoaLienKet] = useState(null); // { dong }
+  const [hoiXoaNhieu, setHoiXoaNhieu] = useState(null); // { dsDong }
+  const [hoiDayChon, setHoiDayChon] = useState(null); // { phamVi, dsDong, tenSpMau, soSpCha, soNgung }
+  const [doiChieuTai, setDoiChieuTai] = useState({
+    open: false,
+    key: 0,
+    sanPhamMoiTrenSan: [],
+    saiLechDaLienKet: [],
+  });
+  const [headerBiAn, setHeaderBiAn] = useState(false);
+  const headerAnchorRef = useRef(null);
   const bangRef = useRef(null);
   // Điện thoại (< 768px): danh sách thẻ thay cho bảng
   const laDienThoai = useIsMobile();
+
+  // Theo dõi header đầu trang: chỉ bật Sticky Floating Pill ở đáy màn hình khi người dùng đã cuộn qua header
+  useEffect(() => {
+    const el = headerAnchorRef.current;
+    if (!el || typeof window.IntersectionObserver !== "function") return undefined;
+    const obs = new window.IntersectionObserver(
+      ([entry]) => setHeaderBiAn(!entry.isIntersecting),
+      { threshold: 0.05 },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
 
   // Gõ tìm kiếm: chờ người dùng ngừng gõ rồi mới lọc
   useEffect(() => {
@@ -257,7 +297,6 @@ export default function ChannelMappingsPage() {
   const [tuTaiNgam, setTuTaiNgam] = useState(false);
   const taiLai = (ngam) => {
     setTuTaiNgam(ngam);
-    setVuaBat(new Set());
     ds.reload();
     tq.reload();
   };
@@ -308,6 +347,9 @@ export default function ChannelMappingsPage() {
   const chiTiet = rows.find((r) => r.id === chiTietId) ?? null;
   const dangLoc = Boolean(tuKhoa);
   const daChon = rows.filter((r) => chon.has(r.id));
+  const soChonDangBat = daChon.filter(dangDongBo).length;
+  const soChonDangNgung = daChon.length - soChonDangBat;
+  const coSanCanDuyet = ["SHOPEE", "SHOPEE_OFFICIAL", "LAZADA", "TIKTOK", "TIKTOK_SHOP"].includes(String(SAN?.maKenh ?? "").toUpperCase());
   const khoa = Boolean(dangChay);
   const dongBoDangChay = dongBo.dangChay || dongBo.dangGui;
   // Việc gọi tới gian hàng (tải, đưa lên): không chạy chồng lên nhau, không chạy khi đang đồng bộ
@@ -363,6 +405,16 @@ export default function ChannelMappingsPage() {
         const kq = ketQuaTaiSanPham(res, SAN.ten);
         toast.success(kq.title, kq.message ? { description: kq.message } : undefined);
         taiLaiTatCa();
+        const coSpMoi = Array.isArray(res?.sanPhamMoiTrenSan) && res.sanPhamMoiTrenSan.length > 0;
+        const coSaiLech = Array.isArray(res?.saiLechDaLienKet) && res.saiLechDaLienKet.length > 0;
+        if (coSpMoi || coSaiLech) {
+          setDoiChieuTai((cu) => ({
+            open: true,
+            key: cu.key + 1,
+            sanPhamMoiTrenSan: res.sanPhamMoiTrenSan || [],
+            saiLechDaLienKet: res.saiLechDaLienKet || [],
+          }));
+        }
       } catch (error) {
         khiMatKetNoi(error);
         toast.error(getApiErrorMessage(error, t("Không tải được sản phẩm từ {{ten}}", { ten: SAN.ten })));
@@ -378,7 +430,7 @@ export default function ChannelMappingsPage() {
     }
     return chay("day-len", async () => {
       try {
-        const res = await kenhBanHangService.dayVaLienKetSanPham(SAN.maKenh);
+        const res = await kenhBanHangService.dayVaLienKetSanPham(SAN.maKenh, { chiChuaLienKet: true });
         setHoiDayLen(false);
         const kq = ketQuaDayLenSan(res, SAN.ten);
         (kq.ok ? toast.success : toast.warning)(kq.title, { description: kq.message });
@@ -398,27 +450,26 @@ export default function ChannelMappingsPage() {
       choPhepDongBo: bat,
     });
     capNhatDong(res);
+    return res;
   };
-  const doiVuaBat = (ids, them) =>
-    setVuaBat((cu) => {
-      const moi = new Set(cu);
-      ids.forEach((id) => (them ? moi.add(id) : moi.delete(id)));
-      return moi;
-    });
 
-  /** Bật lại một dòng (cả khi bấm Hoàn tác): bật xong là chờ đẩy, lần đồng bộ tới mới đổi số trên sàn. */
+  /** Bật lại một dòng (cả khi bấm Hoàn tác): chỉ nhắc đẩy tồn ở lần tới khi số tồn thực sự khác sàn. */
   const batLai = (dong, hoanTac = false) => {
     if (dongBoDangChay) return baoDangDongBo();
     return chay(
       "bat-tat",
       async () => {
         try {
-          await doiDongBo(dong, true);
-          doiVuaBat([dong.id], true);
+          const res = await doiDongBo(dong, true);
+          const dongMoi = res || { ...dong, trangThaiLienKet: "da_lien_ket", choPhepDongBo: true };
+          const canDayTon = laChoDay(dongMoi, soSeDay(dongMoi));
           tq.reload();
-          toast.success(hoanTac ? t("Đã bật lại {{maSku}}", { maSku: dong.maSku }) : t("Đã bật đồng bộ {{maSku}}", { maSku: dong.maSku }), {
-            description: t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }),
-          });
+          toast.success(
+            hoanTac ? t("Đã bật lại {{maSku}}", { maSku: dong.maSku }) : t("Đã bật đồng bộ {{maSku}}", { maSku: dong.maSku }),
+            canDayTon
+              ? { description: t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }) }
+              : undefined,
+          );
         } catch (error) {
           toast.error(getApiErrorMessage(error, t("Không bật lại được đồng bộ")));
         }
@@ -439,7 +490,6 @@ export default function ChannelMappingsPage() {
       async () => {
         try {
           await doiDongBo(dong, false);
-          doiVuaBat([dong.id], false);
           tq.reload();
           toast.success(t("Đã ngừng đồng bộ {{maSku}}", { maSku: dong.maSku }), {
             description: coSo(dong.soLuongDaDay)
@@ -471,30 +521,54 @@ export default function ChannelMappingsPage() {
     });
   };
 
-  /** Bật hoặc ngừng nhiều dòng (chọn nhiều, công tắc hàng sản phẩm). `xong`: gọi sau khi chạy (VD bỏ chọn). */
+  /** Hủy liên kết nhiều SKU đã chọn trong 1 batch API duy nhất. */
+  const xacNhanXoaNhieu = async () => {
+    if (!hoiXoaNhieu?.dsDong?.length) return;
+    const dsIds = hoiXoaNhieu.dsDong.map((d) => d.id);
+    return chay("xoa-lien-ket", async () => {
+      try {
+        const soDaXoa = await kenhBanHangService.xoaLienKetHangLoat(SAN.maKenh, { lienKetIds: dsIds });
+        const dem = Number(soDaXoa) || dsIds.length;
+        setHoiXoaNhieu(null);
+        setChon(new Set());
+        toast.success(t("Đã hủy liên kết {{so}} SKU khỏi {{ten}}", { so: formatNumberOrDash(dem), ten: SAN.ten, count: dem }));
+        taiLaiTatCa();
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, t("Không hủy được liên kết")));
+      }
+    });
+  };
+
+  /** Bật hoặc ngừng nhiều dòng qua 1 batch API duy nhất (không gửi N HTTP request lẻ). */
   const doiNhieu = (dsDong, bat, xong) => {
     if (dongBoDangChay) return baoDangDongBo();
     return chay("nhieu", async () => {
       const canDoi = dsDong.filter((dong) => dangDongBo(dong) !== bat && (!bat || dong.bienTheSanPhamId));
-      const daDoi = [];
-      let loi = 0;
-      for (const dong of canDoi) {
-        try {
-          await doiDongBo(dong, bat);
-          daDoi.push(dong.id);
-        } catch {
-          loi += 1;
-        }
+      if (!canDoi.length) {
+        xong?.();
+        return;
       }
-      doiVuaBat(daDoi, bat);
-      tq.reload();
-      xong?.();
-      const cau = bat
-        ? t("Đã bật đồng bộ {{so}} SKU", { so: formatNumberOrDash(daDoi.length), count: daDoi.length })
-        : t("Đã ngừng đồng bộ {{so}} SKU", { so: formatNumberOrDash(daDoi.length), count: daDoi.length });
-      const ghiChu = bat && daDoi.length ? t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }) : undefined;
-      if (loi) toast.warning(cau, { description: t("{{loi}} SKU không đổi được, thử lại sau.", { loi: formatNumberOrDash(loi), count: Number(loi) || 0 }) });
-      else toast.success(cau, ghiChu ? { description: ghiChu } : undefined);
+      try {
+        const res = await kenhBanHangService.capNhatTrangThaiHangLoat(SAN.maKenh, {
+          lienKetIds: canDoi.map((d) => d.id),
+          choPhepDongBo: bat,
+        });
+        const capNhat = res?.dongDaCapNhat ?? [];
+        capNhat.forEach(capNhatDong);
+        const coCanDay = bat && capNhat.some((dongMoi) => laChoDay(dongMoi, soSeDay(dongMoi)));
+        const soDoi = Number(res?.soDaDoi ?? capNhat.length);
+        const loi = Number(res?.soLoi ?? 0);
+        tq.reload();
+        xong?.();
+        const cau = bat
+          ? t("Đã bật đồng bộ {{so}} SKU", { so: formatNumberOrDash(soDoi), count: soDoi })
+          : t("Đã ngừng đồng bộ {{so}} SKU", { so: formatNumberOrDash(soDoi), count: soDoi });
+        const ghiChu = bat && coCanDay ? t("Số tồn sẽ được đẩy lên {{ten}} ở lần đồng bộ tới.", { ten: SAN.ten }) : undefined;
+        if (loi) toast.warning(cau, { description: t("{{loi}} SKU không đổi được, thử lại sau.", { loi: formatNumberOrDash(loi), count: loi }) });
+        else toast.success(cau, ghiChu ? { description: ghiChu } : undefined);
+      } catch (error) {
+        toast.error(getApiErrorMessage(error, t("Không đổi được trạng thái đồng bộ")));
+      }
     });
   };
 
@@ -519,40 +593,72 @@ export default function ChannelMappingsPage() {
     return doiNhieu(g.dong, true);
   };
 
-  /** Đẩy tồn lại các SKU đã chọn ngay (từng SKU, như Thử lại); SKU đang ngừng được bỏ qua và báo rõ. */
-  const dayTonLai = () => {
+  /** Chạy API đồng bộ chọn lọc 3 cấp (`TON` | `GIA` | `THONG_TIN_ANH` | `TRON_BO`). */
+  const chayDayChonApi = (dsDong, phamVi) => {
+    if (hetHanUyQuyen) return baoHetHan();
+    if (dongBoDangChay) return baoDangDongBo();
+    return chay("day-ton", async () => {
+      try {
+        const res = await kenhBanHangService.dayChonLienKet(SAN.maKenh, {
+          lienKetIds: dsDong.map((d) => d.id),
+          phamVi,
+        });
+        setHoiDayChon(null);
+        setChon(new Set());
+        if (res?.chayNen && res?.phienNen) {
+          dongBo.nhanPhien(res.phienNen);
+          toast.info(t("Đang đồng bộ {{so}} SKU với {{ten}} trong nền.", { so: formatNumberOrDash(dsDong.length), ten: SAN.ten, count: dsDong.length }));
+          return;
+        }
+        (res?.dongDaCapNhat ?? []).forEach(capNhatDong);
+        tq.reload();
+        const ok = Number(res?.soThanhCong ?? 0);
+        const conLoi = Number(res?.soLoi ?? 0);
+        const boQua = Number(res?.soBoQuaNgung ?? 0);
+        const ghiChu = [
+          conLoi ? t("{{conLoi}} SKU vẫn lỗi", { conLoi: formatNumberOrDash(conLoi), count: conLoi }) : null,
+          boQua ? t("bỏ qua {{boQua}} SKU đang ngừng", { boQua: formatNumberOrDash(boQua), count: boQua }) : null,
+        ]
+          .filter(Boolean)
+          .join(", ");
+        if (res?.loiKenh) {
+          toast.error(t("Dừng giữa chừng: {{loiKenh}}", { loiKenh: tDuLieu(res.loiKenh) }), {
+            description: t("Đã đẩy {{ok}} SKU trước khi dừng.", { ok: formatNumberOrDash(ok), count: ok }),
+          });
+        } else if (conLoi) {
+          toast.warning(t("Đã đồng bộ {{ok}} SKU lên {{ten}}", { ok: formatNumberOrDash(ok), ten: SAN.ten, count: ok }), ghiChu ? { description: ghiChu } : undefined);
+        } else {
+          toast.success(t("Đã đồng bộ {{ok}} SKU lên {{ten}}", { ok: formatNumberOrDash(ok), ten: SAN.ten, count: ok }), ghiChu ? { description: ghiChu } : undefined);
+        }
+      } catch (error) {
+        setHoiDayChon(null);
+        khiMatKetNoi(error);
+        toast.error(getApiErrorMessage(error, t("Không đồng bộ được các SKU đã chọn với {{ten}}", { ten: SAN.ten })));
+      }
+    });
+  };
+
+  /** Bắt đầu đồng bộ các SKU đang chọn; hỏi xác nhận khi tác động thông tin/ảnh cấp sản phẩm cha. */
+  const batDauDayChon = (phamVi) => {
     if (hetHanUyQuyen) return baoHetHan();
     if (dongBoDangChay) return baoDangDongBo();
     const canDay = daChon.filter(dangDongBo);
-    const boQua = daChon.length - canDay.length;
-    if (!canDay.length) return toast.info(t("Các SKU đã chọn đều đang ngừng đồng bộ, bật lại trước khi đẩy tồn"));
-    return chay("day-ton", async () => {
-      let ok = 0;
-      let conLoi = 0;
-      let loiKenh = null;
-      for (const dong of canDay) {
-        try {
-          const res = await kenhBanHangService.thuLaiLienKet(dong.id);
-          capNhatDong(res);
-          if (res?.trangThaiLienKet === "loi") conLoi += 1;
-          else ok += 1;
-        } catch (error) {
-          // Lỗi cả gian hàng (mất kết nối, hết hạn mức…): các SKU sau cũng sẽ lỗi y vậy → dừng
-          khiMatKetNoi(error);
-          loiKenh = getApiErrorMessage(error, t("Không đẩy được tồn lên {{ten}}", { ten: SAN.ten }));
-          break;
-        }
-      }
-      doiVuaBat(canDay.map((d) => d.id), false);
-      tq.reload();
-      setChon(new Set());
-      const ghiChu = [conLoi ? t("{{conLoi}} SKU vẫn lỗi", { conLoi: formatNumberOrDash(conLoi), count: conLoi }) : null, boQua ? t("bỏ qua {{boQua}} SKU đang ngừng", { boQua: formatNumberOrDash(boQua), count: boQua }) : null]
-        .filter(Boolean)
-        .join(", ");
-      if (loiKenh) toast.error(t("Dừng giữa chừng: {{loiKenh}}", { loiKenh }), { description: t("Đã đẩy {{ok}} SKU trước khi dừng.", { ok: formatNumberOrDash(ok), count: ok }) });
-      else if (conLoi) toast.warning(t("Đã đẩy tồn {{ok}} SKU lên {{ten}}", { ok: formatNumberOrDash(ok), ten: SAN.ten, count: ok }), { description: ghiChu });
-      else toast.success(t("Đã đẩy tồn {{ok}} SKU lên {{ten}}", { ok: formatNumberOrDash(ok), ten: SAN.ten, count: ok }), ghiChu ? { description: ghiChu } : undefined);
-    });
+    if (!canDay.length) {
+      return toast.info(t("Các SKU đã chọn đều đang ngừng đồng bộ, bật lại trước khi đẩy tồn"));
+    }
+    if (phamVi === "THONG_TIN_ANH" || phamVi === "TRON_BO") {
+      const spSet = new Set(canDay.map((d) => d.sanPhamId ?? d.tenSanPham ?? d.id));
+      setHoiDayChon({
+        phamVi,
+        dsDong: daChon,
+        canDayCount: canDay.length,
+        soNgung: daChon.length - canDay.length,
+        soSpCha: spSet.size,
+        tenSpMau: canDay[0]?.tenSanPham || canDay[0]?.tenSanPhamSan || "—",
+      });
+      return undefined;
+    }
+    return chayDayChonApi(daChon, phamVi);
   };
 
   const thuLai = (dong) => {
@@ -564,7 +670,6 @@ export default function ChannelMappingsPage() {
         try {
           const res = await kenhBanHangService.thuLaiLienKet(dong.id);
           capNhatDong(res);
-          doiVuaBat([dong.id], false);
           tq.reload();
           if (res?.trangThaiLienKet === "loi") toast.error(t("Vẫn lỗi: {{chiTiet}}", { chiTiet: tDuLieu(res.chiTietLoi) || t("không đẩy được tồn kho") }));
           else toast.success(t("Đã đẩy lại tồn {{maSku}}", { maSku: dong.maSku }));
@@ -605,15 +710,17 @@ export default function ChannelMappingsPage() {
   const statusTabs = LIEN_KET_TABS.map((tb) => ({
     value: tb.ma,
     label: t(tb.label),
-    tone: tb.ma === "loi" ? "danger" : tb.ma === "ngung-dong-bo" ? "warning" : undefined,
+    tone: tb.ma === "loi" ? "danger" : tb.ma === "ngung-dong-bo" || tb.ma === "co-thay-doi" ? "warning" : undefined,
     count: tongQuan
       ? tb.ma === "tat-ca"
         ? tongQuan.tongSkuSan
         : tb.ma === "dang-dong-bo"
           ? tongQuan.daLienKet
-          : tb.ma === "ngung-dong-bo"
-            ? tongQuan.chuaLienKet
-            : tongQuan.loiDongBo
+          : tb.ma === "co-thay-doi"
+            ? tongQuan.coThayDoi
+            : tb.ma === "ngung-dong-bo"
+              ? tongQuan.chuaLienKet
+              : tongQuan.loiDongBo
       : null,
   }));
   // Chân bảng đếm theo sản phẩm, ghi kèm số SKU khớp bộ lọc đang xem (máy chủ trả `tongSku`, đúng cả khi tìm kiếm).
@@ -738,6 +845,13 @@ export default function ChannelMappingsPage() {
               {dangXuLyDong && dangChay?.ten === "thu-lai" ? t("Đang thử lại…") : t("Thử lại")}
             </button>
           </div>
+        ) : dong.chiTietLoi ? (
+          <p
+            className={cn("mt-1 max-w-[260px] truncate text-xs", laTamGiu ? "text-amber-700 font-normal" : "text-bo-danger")}
+            title={tDuLieu(dong.chiTietLoi)}
+          >
+            {tDuLieu(dong.chiTietLoi)}
+          </p>
         ) : null}
       </>
     );
@@ -825,13 +939,14 @@ export default function ChannelMappingsPage() {
     // Máy tính bảng dọc (cảm ứng): cột SKU FCentric, Trạng thái đã ẩn, ghi thành dòng phụ dưới tên
     const dongPhuBang = (
       <div className={cn("hidden min-w-0 cam-ung:max-lg:block", trongNhom && "pl-[30px]")}>
-        <div className="flex min-w-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <p className="truncate text-[12.5px] tabular-nums text-slate-500">
             {dong.maSku || "—"} · {SAN.ten} {dong.skuSan || "—"}
           </p>
           {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} className="shrink-0" /> : null}
+          {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} className="shrink-0" /> : null}
         </div>
-        {dong.trangThaiLienKet !== "da_lien_ket" ? <div className="mt-1">{oTrangThai(dong, meta, dangXuLyDong)}</div> : null}
+        {dong.trangThaiLienKet !== "da_lien_ket" || Boolean(dong.chiTietLoi) ? <div className="mt-1">{oTrangThai(dong, meta, dangXuLyDong)}</div> : null}
       </div>
     );
     return (
@@ -871,16 +986,17 @@ export default function ChannelMappingsPage() {
           <p className="text-[13.5px] text-bo-foreground">
             <ToKhop text={dong.maSku || "—"} tu={tuKhoa} />
           </p>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <p className="text-[12.5px] tabular-nums text-slate-400">
               {SAN.ten} <ToKhop text={dong.skuSan || "—"} tu={tuKhoa} />
             </p>
             {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} /> : null}
+            {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} /> : null}
           </div>
         </td>
         <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-bo-foreground">{formatNumberOrDash(dong.soLuongKhaDung)}</td>
         <td className="whitespace-nowrap px-3 py-2.5 text-right">
-          <OTonDaDay dong={dong} seDay={soSeDay(dong)} vuaBat={vuaBat.has(dong.id)} gioNhom={gioNhom} />
+          <OTonDaDay dong={dong} seDay={soSeDay(dong)} gioNhom={gioNhom} />
         </td>
         <td className="px-3 py-2.5 cam-ung:max-lg:hidden">{oTrangThai(dong, meta, dangXuLyDong)}</td>
         <td className="px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
@@ -915,7 +1031,7 @@ export default function ChannelMappingsPage() {
       soBat: g.dong.length - soNgung,
       tongKhaDung: g.dong.reduce((s, d) => s + (Number(d.soLuongKhaDung) || 0), 0),
       daDay: g.dong.filter((d) => dangDongBo(d) && coSo(d.soLuongDaDay)).map((d) => Number(d.soLuongDaDay)),
-      soChoDay: g.dong.filter((d) => laChoDay(d, soSeDay(d), vuaBat.has(d.id))).length,
+      soChoDay: g.dong.filter((d) => laChoDay(d, soSeDay(d))).length,
       batDuoc: g.dong.some((d) => dangDongBo(d) || d.bienTheSanPhamId),
     };
   };
@@ -1033,7 +1149,7 @@ export default function ChannelMappingsPage() {
     const dangXuLyDong = dangChay?.id === dong.id;
     const choPhepBat = dangDongBo(dong) || Boolean(dong.bienTheSanPhamId);
     const seDay = soSeDay(dong);
-    const choDay = laChoDay(dong, seDay, vuaBat.has(dong.id));
+    const choDay = laChoDay(dong, seDay);
     return (
       <li key={dong.id} className={cn("flex items-start", chon.has(dong.id) && "bg-bo-primary-soft/50", trongNhom && "pl-6")}>
         <label className="grid h-[52px] w-11 shrink-0 cursor-pointer place-items-center">
@@ -1058,11 +1174,12 @@ export default function ChannelMappingsPage() {
               </span>
             </span>
           )}
-          <span className="flex min-w-0 items-center gap-1.5">
+          <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="truncate text-[12.5px] tabular-nums text-slate-500">
               <ToKhop text={dong.maSku || "—"} tu={tuKhoa} /> · {SAN.ten} <ToKhop text={dong.skuSan || "—"} tu={tuKhoa} />
             </span>
             {coLechGia(dong) ? <NhanLechGia dong={dong} tenSan={SAN.ten} className="shrink-0" /> : null}
+            {coThayDoiChoDay(dong) ? <NhanChoDongBo dong={dong} className="shrink-0" /> : null}
           </span>
           <span className="flex flex-wrap items-baseline gap-x-1.5 text-[13px] tabular-nums text-bo-muted">
             <span>
@@ -1081,7 +1198,7 @@ export default function ChannelMappingsPage() {
             ) : null}
             {choDay ? <span className="font-medium text-amber-600">{coSo(seDay) ? t("→ sẽ đẩy {{seDay}}", { seDay: formatNumberOrDash(seDay) }) : t("Chờ đẩy")}</span> : null}
           </span>
-          {dong.trangThaiLienKet !== "da_lien_ket" ? (
+          {dong.trangThaiLienKet !== "da_lien_ket" || Boolean(dong.chiTietLoi) ? (
             <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
               {laLoiTamGiu(dong.chiTietLoi) ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20">
@@ -1091,7 +1208,7 @@ export default function ChannelMappingsPage() {
               ) : (
                 <StatusBadge label={meta.label} />
               )}
-              {dong.trangThaiLienKet === "loi" && dong.chiTietLoi ? (
+              {dong.chiTietLoi ? (
                 <span className={cn("w-full text-xs leading-4", laLoiTamGiu(dong.chiTietLoi) ? "text-amber-700 font-normal" : "text-bo-danger")}>{tDuLieu(dong.chiTietLoi)}</span>
               ) : null}
             </span>
@@ -1160,47 +1277,70 @@ export default function ChannelMappingsPage() {
 
   return (
     <PageContainer fill className="space-y-4">
-      <ListPageHeader
-        title={t("Sản phẩm {{ten}}", { ten: SAN.ten })}
-        actions={
-          <ThaoTacDongBo
-            tienDo={dongBo}
-            tenSan={SAN.ten}
-            onDen={den}
-            viecPhu={viecPhu}
-            khoaThaoTac={
-              !ketNoi
-                ? t("Chưa tải xong thông tin gian hàng.")
-                : lyDoHetHan || (khoa ? t("Đang lưu thay đổi trên bảng, chờ xong rồi chạy.") : false)
-            }
-            lyDoKhoaDongBo={hetHanUyQuyen ? t("Ủy quyền lại trước khi đồng bộ") : null}
-            thaoTac={[
-              {
-                ma: "tai-san-pham",
-                nhan: t("Tải sản phẩm từ {{ten}}", { ten: SAN.ten }),
-                // Mô tả mục menu là một câu, có dấu chấm cuối (như menu ⋯ của thẻ Gian hàng)
-                moTa: coDuaLen ? t("Ghép SKU trùng với FCentric, không đổi gì trên {{ten}}.", { ten: SAN.ten }) : t("Ghép SKU trùng mã, không đổi gì trên {{ten}}.", { ten: SAN.ten }),
-                Icon: CloudDownload,
-                onChon: taiTuSan,
-              },
-              ...(hoTroDuaLen
-                ? [
-                    {
-                      ma: "dua-len",
-                      nhan: t("Đưa sản phẩm FCentric lên {{ten}}…", { ten: SAN.ten }),
-                      moTa: t("Tạo sản phẩm thật trên gian hàng, có hỏi lại trước."),
-                      Icon: CloudUpload,
-                      onChon: () => setHoiDayLen(true),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        }
-      />
+      <div ref={headerAnchorRef}>
+        <ListPageHeader
+          title={t("Sản phẩm {{ten}}", { ten: SAN.ten })}
+          actions={
+            daChon.length > 0 ? (
+              <CumThaoTacChonLoc
+                soDaChon={daChon.length}
+                soDangBat={soChonDangBat}
+                soDangNgung={soChonDangNgung}
+                tenSan={SAN.ten}
+                dangXuLy={dangChay?.ten === "day-ton" || dangChay?.ten === "nhieu"}
+                khoaBang={khoaBang}
+                lyDoKhoaSan={hetHanUyQuyen ? lyDoHetHan : null}
+                onBoChon={() => setChon(new Set())}
+                onBatDongBo={() => batTatNhieu(true)}
+                onNgungDongBo={() => batTatNhieu(false)}
+                onHuyLienKet={() => setHoiXoaNhieu({ dsDong: daChon })}
+                onDongBoToanGianHang={() => {
+                  setChon(new Set());
+                  void dongBo.batDau();
+                }}
+                onDayChon={batDauDayChon}
+              />
+            ) : (
+              <ThaoTacDongBo
+                tienDo={dongBo}
+                tenSan={SAN.ten}
+                onDen={den}
+                viecPhu={viecPhu}
+                khoaThaoTac={
+                  !ketNoi
+                    ? t("Chưa tải xong thông tin gian hàng.")
+                    : lyDoHetHan || (khoa ? t("Đang lưu thay đổi trên bảng, chờ xong rồi chạy.") : false)
+                }
+                lyDoKhoaDongBo={hetHanUyQuyen ? t("Ủy quyền lại trước khi đồng bộ") : null}
+                thaoTac={[
+                  {
+                    ma: "tai-san-pham",
+                    nhan: t("Tải sản phẩm từ {{ten}}", { ten: SAN.ten }),
+                    // Mô tả mục menu là một câu, có dấu chấm cuối (như menu ⋯ của thẻ Gian hàng)
+                    moTa: coDuaLen ? t("Ghép SKU trùng với FCentric, không đổi gì trên {{ten}}.", { ten: SAN.ten }) : t("Ghép SKU trùng mã, không đổi gì trên {{ten}}.", { ten: SAN.ten }),
+                    Icon: CloudDownload,
+                    onChon: taiTuSan,
+                  },
+                  ...(hoTroDuaLen
+                    ? [
+                        {
+                          ma: "dua-len",
+                          nhan: t("Đưa sản phẩm chưa liên kết lên {{ten}}…", { ten: SAN.ten }),
+                          moTa: t("Chỉ tạo mới và cập nhật sản phẩm chưa liên kết đủ, bỏ qua các sản phẩm đã đồng bộ sạch."),
+                          Icon: CloudUpload,
+                          onChon: () => setHoiDayLen(true),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            )
+          }
+        />
+      </div>
 
       <MockModeNotice show={isChannelMock} note={GHI_CHU_DU_LIEU_MAU_KENH} />
-      <ThanhNhacUyQuyen san={SAN} ketNoi={cfg.data} />
+      <ThanhNhacUyQuyen san={SAN} ketNoi={cfg.data} onKhoiPhuc={() => { cfg.reload(); taiLaiTatCa(); }} />
       {/* Lý do khóa các nút gọi sàn cho trình đọc màn hình (aria-describedby); người dùng chuột đọc ở chú thích của nút */}
       {lyDoHetHan ? (
         <span id={idLyDoHetHan} className="sr-only">
@@ -1247,39 +1387,6 @@ export default function ChannelMappingsPage() {
               <div role="status" className="flex items-center gap-2 border-b border-bo-border bg-bo-surface-subtle px-4 py-2 text-[13px] text-bo-muted">
                 <RefreshCw className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 {t("Đang đồng bộ với {{ten}}: công tắc và thao tác hàng loạt tạm khóa tới khi xong.", { ten: SAN.ten })}
-              </div>
-            ) : null}
-            {daChon.length ? (
-              <div className="flex flex-wrap items-center gap-2 border-b border-bo-border bg-bo-primary-soft px-3 py-2 text-sm text-bo-heading">
-                <span className="mr-1">
-                  <strong className="font-semibold tabular-nums">{formatNumberOrDash(daChon.length)}</strong> {t("SKU đã chọn trên trang này", { count: daChon.length })}
-                </span>
-                <Button type="button" variant="outline" disabled={khoaBang} onClick={() => batTatNhieu(true)} className="h-8 rounded-lg border-bo-border bg-bo-surface px-3 text-[13px] text-bo-foreground hover:bg-bo-surface-subtle max-sm:h-11">
-                  {t("Bật đồng bộ")}
-                </Button>
-                <Button type="button" variant="outline" disabled={khoaBang} onClick={() => batTatNhieu(false)} className="h-8 rounded-lg border-bo-border bg-bo-surface px-3 text-[13px] text-bo-foreground hover:bg-bo-surface-subtle max-sm:h-11">
-                  {t("Ngừng đồng bộ", { context: "nut" })}
-                </Button>
-                {/* Đẩy tồn gọi tới sàn: khóa khi hết hạn ủy quyền; nút bị khóa bỏ qua chuột nên chú thích đặt ở phần tử bọc */}
-                <span title={lyDoHetHan ?? undefined} className="inline-flex">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={khoaBang || hetHanUyQuyen}
-                    aria-describedby={moTaHetHan}
-                    onClick={dayTonLai}
-                    className="h-8 gap-1.5 rounded-lg border-bo-border bg-bo-surface px-3 text-[13px] text-bo-foreground hover:bg-bo-surface-subtle max-sm:h-11"
-                  >
-                    <RefreshCw className="size-3.5" aria-hidden="true" />
-                    {t("Đẩy tồn lại")}
-                  </Button>
-                </span>
-                {dangChay?.ten === "nhieu" || dangChay?.ten === "day-ton" ? (
-                  <Loader2 className="size-4 animate-spin text-bo-muted" aria-label={t("Đang cập nhật")} />
-                ) : null}
-                <Button type="button" variant="ghost" disabled={khoa} onClick={() => setChon(new Set())} className="ml-auto h-8 rounded-lg px-3 text-[13px] text-bo-foreground hover:bg-bo-surface/70 max-sm:h-11">
-                  {t("Bỏ chọn")}
-                </Button>
               </div>
             ) : null}
           </>
@@ -1496,7 +1603,7 @@ export default function ChannelMappingsPage() {
         onClose={() => setHoiXoaLienKet(null)}
         onConfirm={xacNhanXoaLienKet}
         isLoading={dangChay?.ten === "xoa-lien-ket"}
-        variant="destructive"
+        variant="danger"
         title={t("Hủy liên kết SKU khỏi {{ten}}?", { ten: SAN.ten })}
         description={
           hoiXoaLienKet
@@ -1509,6 +1616,109 @@ export default function ChannelMappingsPage() {
         confirmText={t("Hủy liên kết")}
         cancelText={t("Giữ lại")}
       />
+
+      <ConfirmModal
+        isOpen={Boolean(hoiXoaNhieu)}
+        onClose={() => setHoiXoaNhieu(null)}
+        onConfirm={xacNhanXoaNhieu}
+        isLoading={dangChay?.ten === "xoa-lien-ket"}
+        variant="danger"
+        title={
+          hoiXoaNhieu
+            ? t("Hủy liên kết {{so}} SKU khỏi {{ten}}?", {
+                so: formatNumberOrDash(hoiXoaNhieu.dsDong.length),
+                ten: SAN.ten,
+                count: hoiXoaNhieu.dsDong.length,
+              })
+            : ""
+        }
+        description={t("Hệ thống sẽ gỡ các liên kết đã chọn khỏi gian hàng này. Sản phẩm gốc trên FCentric và đơn hàng cũ vẫn được giữ nguyên.")}
+        confirmText={t("Hủy liên kết")}
+        cancelText={t("Giữ lại")}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(hoiDayChon)}
+        onClose={() => setHoiDayChon(null)}
+        onConfirm={() => hoiDayChon && chayDayChonApi(hoiDayChon.dsDong, hoiDayChon.phamVi)}
+        isLoading={dangChay?.ten === "day-ton"}
+        variant="info"
+        title={
+          hoiDayChon?.phamVi === "TRON_BO"
+            ? t("Đồng bộ trọn bộ lên {{ten}}?", { ten: SAN.ten })
+            : t("Cập nhật thông tin và ảnh lên {{ten}}?", { ten: SAN.ten })
+        }
+        description={
+          hoiDayChon
+            ? [
+                hoiDayChon.soSpCha === 1
+                  ? t("Thông tin chung và ảnh chính sẽ áp dụng cho sản phẩm \"{{tenSp}}\" ({{soSku}} phân loại đã chọn).", {
+                      tenSp: hoiDayChon.tenSpMau,
+                      soSku: formatNumberOrDash(hoiDayChon.canDayCount),
+                      count: hoiDayChon.canDayCount,
+                    })
+                  : t("Thông tin chung và ảnh chính sẽ áp dụng cho {{soSp}} sản phẩm ({{soSku}} phân loại đã chọn).", {
+                      soSp: formatNumberOrDash(hoiDayChon.soSpCha),
+                      soSku: formatNumberOrDash(hoiDayChon.canDayCount),
+                      count: hoiDayChon.soSpCha,
+                    }),
+                coSanCanDuyet
+                  ? t("Thay đổi tên, ảnh hoặc thuộc tính có thể đưa sản phẩm qua bước kiểm duyệt lại của sàn (bản đang bán vẫn hiển thị trong lúc chờ).")
+                  : null,
+                hoiDayChon.soNgung > 0
+                  ? t("Bỏ qua {{boQua}} SKU đang ngừng đồng bộ.", {
+                      boQua: formatNumberOrDash(hoiDayChon.soNgung),
+                      count: hoiDayChon.soNgung,
+                    })
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : ""
+        }
+        confirmText={hoiDayChon?.phamVi === "TRON_BO" ? t("Đồng bộ trọn bộ") : t("Cập nhật ngay")}
+        cancelText={t("Hủy bỏ")}
+      />
+
+      {doiChieuTai.open ? (
+        <HopDoiChieuTaiSanPham
+          key={doiChieuTai.key}
+          open={doiChieuTai.open}
+          onOpenChange={(mo) => setDoiChieuTai((cu) => ({ ...cu, open: mo }))}
+          maKenh={SAN.maKenh}
+          tenSan={SAN.ten}
+          sanPhamMoiTrenSan={doiChieuTai.sanPhamMoiTrenSan}
+          saiLechDaLienKet={doiChieuTai.saiLechDaLienKet}
+          onHoanTat={taiLaiTatCa}
+        />
+      ) : null}
+
+      {/* Sticky Floating Pill ở đáy màn hình: chỉ xuất hiện khi đã cuộn khuất Header hoặc trên thiết bị di động */}
+      {daChon.length > 0 && (headerBiAn || laDienThoai) ? (
+        <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+          <div className="pointer-events-auto max-w-full rounded-xl border border-bo-border bg-bo-surface px-3 py-2 shadow-[0_12px_32px_-8px_rgba(16,24,40,0.22)]">
+            <CumThaoTacChonLoc
+              gon
+              soDaChon={daChon.length}
+              soDangBat={soChonDangBat}
+              soDangNgung={soChonDangNgung}
+              tenSan={SAN.ten}
+              dangXuLy={dangChay?.ten === "day-ton" || dangChay?.ten === "nhieu"}
+              khoaBang={khoaBang}
+              lyDoKhoaSan={hetHanUyQuyen ? lyDoHetHan : null}
+              onBoChon={() => setChon(new Set())}
+              onBatDongBo={() => batTatNhieu(true)}
+              onNgungDongBo={() => batTatNhieu(false)}
+              onHuyLienKet={() => setHoiXoaNhieu({ dsDong: daChon })}
+              onDongBoToanGianHang={() => {
+                setChon(new Set());
+                void dongBo.batDau();
+              }}
+              onDayChon={batDauDayChon}
+            />
+          </div>
+        </div>
+      ) : null}
     </PageContainer>
   );
 }

@@ -70,5 +70,29 @@ public class TrangThaiDongBoSanPham {
     /** Ngưỡng kích hoạt đồng bộ tức thời (Threshold_RT,k) riêng cho SKU; null = dùng cấu hình toàn cục REALTIME_SYNC_THRESHOLD */
     @Column(name = "realtime_threshold")
     Integer realtimeThreshold;
+
+    /** Cờ đánh dấu thông tin sản phẩm cha / thuộc tính thay đổi chưa đẩy lên sàn */
+    @Column(name = "info_dirty", nullable = false)
+    @Builder.Default
+    Boolean infoDirty = false;
+
+    /** Cờ đánh dấu giá bán biến thể thay đổi chưa đẩy lên sàn */
+    @Column(name = "price_dirty", nullable = false)
+    @Builder.Default
+    Boolean priceDirty = false;
+
+    /** Cờ đánh dấu ảnh sản phẩm hoặc ảnh biến thể thay đổi chưa đẩy lên sàn */
+    @Column(name = "image_dirty", nullable = false)
+    @Builder.Default
+    Boolean imageDirty = false;
+
+    /** Chữ ký nội dung SHA-256 bền vững đã đẩy thành công lên sàn */
+    @Size(max = 128)
+    @Column(name = "info_signature", length = 128)
+    String infoSignature;
+
+    /** Thời điểm đồng bộ thông tin/ảnh thành công gần nhất */
+    @Column(name = "last_info_sync_at")
+    Instant lastInfoSyncAt;
 }
 
