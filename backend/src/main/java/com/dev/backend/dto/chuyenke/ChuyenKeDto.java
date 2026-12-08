@@ -13,11 +13,12 @@ public final class ChuyenKeDto {
      * Một kệ vừa quét (BA 6.1 "Thông tin kệ"). {@code sucChua} null = kệ không giới hạn sức chứa; {@code conTrong} null
      * cùng nghĩa. {@code khoa}: null = dùng được; KIEM_KE (cả kệ đang kiểm kê) · BAO_TRI · KHAC (trạng thái khác).
      * Kệ bảo trì vẫn là kệ nguồn được (giải phóng kệ để sửa, BR-BIN-03) nhưng không nhận hàng. {@code dong}: hàng đang
-     * nằm trên kệ theo lô.
+     * nằm trên kệ theo lô. {@code choNhap}: số đạt của lô đã khóa vào kệ ở phiếu nhập chưa nhập kho — đã giữ chỗ trên
+     * kệ, nên {@code conTrong} = sucChua − dangChua − choNhap.
      */
     public record Ke(Integer id, String maViTri, String khuVuc, String dayKe, String hangKe, String tangKe,
-                     String trangThai, Integer sucChua, int dangChua, Integer conTrong, String khoa, String lyDoKhoa,
-                     List<DongTrenKe> dong) {
+                     String trangThai, Integer sucChua, int dangChua, int choNhap, Integer conTrong, String khoa,
+                     String lyDoKhoa, List<DongTrenKe> dong) {
     }
 
     /**
@@ -34,20 +35,22 @@ public final class ChuyenKeDto {
      * Một kệ trong danh sách kệ của kho (sơ đồ kệ và gợi ý khi gõ mã kệ). {@code dayKe}, {@code hangKe}, {@code tangKe}
      * để xếp kệ lên sơ đồ (null với kệ đặt tên riêng). {@code khoa}: cùng nghĩa với {@link Ke#khoa()}, tính cả khóa theo
      * đợt kiểm kê đang mở của kho chứ không chỉ trạng thái lưu trên kệ. {@code choNhat}: phần đang giữ cho phiếu nhặt trên
-     * kệ (tổng theo lô, mỗi lô không quá tồn ở kệ) — số lấy được = dangChua − choNhat.
+     * kệ (tổng theo lô, mỗi lô không quá tồn ở kệ) — số lấy được = dangChua − choNhat. {@code choNhap}: như
+     * {@link Ke#choNhap()}, chỗ trống = sucChua − dangChua − choNhap.
      */
     public record KeGon(Integer id, String maViTri, String khuVuc, String dayKe, String hangKe, String tangKe,
-                        String trangThai, Integer sucChua, int dangChua, String khoa, int choNhat) {
+                        String trangThai, Integer sucChua, int dangChua, String khoa, int choNhat, int choNhap) {
     }
 
     /**
      * Kệ đích gợi ý cho lượt chuyển. {@code conTrong} null = không giới hạn sức chứa. {@code cungMa}: kệ đang chứa một
      * biến thể đang chuyển (cất về đây là dồn kệ); {@code cungKhu}: cùng khu vực với kệ nguồn; {@code duCho}: còn đủ chỗ
      * cho toàn bộ số đang cần cất. Không gồm kệ nguồn, kệ đang kiểm kê / bảo trì / trạng thái khác, kệ đã đầy.
-     * {@code bienTheKhop}: các biến thể đang chuyển mà kệ đang chứa (rỗng khi {@code cungMa} false).
+     * {@code bienTheKhop}: các biến thể đang chuyển mà kệ đang chứa (rỗng khi {@code cungMa} false). {@code conTrong} đã
+     * trừ {@code choNhap} (như {@link Ke#choNhap()}).
      */
     public record KeGoiY(Integer id, String maViTri, String khuVuc, String dayKe, String tangKe, Integer sucChua,
-                         int dangChua, Integer conTrong, boolean cungMa, boolean cungKhu, boolean duCho,
+                         int dangChua, int choNhap, Integer conTrong, boolean cungMa, boolean cungKhu, boolean duCho,
                          List<Integer> bienTheKhop) {
     }
 

@@ -43,8 +43,9 @@ import java.util.stream.Collectors;
  *   mục đích "giải phóng kệ phục vụ bảo trì" (BA 1.1); luồng A1 của BA ghi chặn cả kệ nguồn bảo trì, mâu thuẫn với
  *   BR-BIN-03 và mục 1.1 nên làm theo quy tắc.</li>
  *   <li>BR-BIN-04: mỗi dòng gắn đúng [biến thể – lô – kệ].</li>
- *   <li>BR-BIN-05: tổng cất vào một kệ đích ≤ sức chứa còn trống; vượt chỉ khi quản lý kho / quản trị viên bật
- *   {@code vuotSucChua}. Kệ đích đầy 100% chuyển DAY_HANG; kệ nguồn đang DAY_HANG còn chỗ thì về HOAT_DONG.</li>
+ *   <li>BR-BIN-05: tổng cất vào một kệ đích ≤ sức chứa − đang chứa − hàng chờ nhập đã giữ chỗ; vượt chỉ ở kệ quản lý
+ *   kho / quản trị viên chỉ định ({@code keVuot}), tối đa 10% sức chứa, phiếu phải ghi lý do. Kệ đích đầy 100% chuyển
+ *   DAY_HANG; kệ nguồn đang DAY_HANG còn chỗ thì về HOAT_DONG.</li>
  * </ul>
  * Thứ tự khóa (cùng các thao tác sổ kệ ở {@link SoTonKeService}): mutex kho (chia sẻ) → dòng tồn lô → kệ theo id
  * tăng dần → dòng sổ kệ. Đây là đường duy nhất chuyển hàng giữa hai kệ (endpoint cũ /kiem-ke/chuyen-ke đã gỡ).
@@ -82,6 +83,7 @@ public class ChuyenKeNoiBoService {
     private final LichSuGiaoDichKhoRepository lichSuRepo;
     private final BienTheSanPhamRepository bienTheRepo;
     private final KiemKeLenhService lenh;
+    private final ChiTietPhieuNhapKhoRepository ctNhapRepo;
 
     private volatile boolean sanSang;
     private volatile long lanKiemCuoi;
@@ -93,7 +95,8 @@ public class ChuyenKeNoiBoService {
                                 TonKhoTheoLoRepository tonLoRepo, LoHangRepository loRepo,
                                 NguoiDungRepository nguoiDungRepo, PhieuChuyenKeRepository phieuRepo,
                                 ChiTietPhieuChuyenKeRepository chiTietRepo, LichSuGiaoDichKhoRepository lichSuRepo,
-                                BienTheSanPhamRepository bienTheRepo, KiemKeLenhService lenh) {
+                                BienTheSanPhamRepository bienTheRepo, KiemKeLenhService lenh,
+                                ChiTietPhieuNhapKhoRepository ctNhapRepo) {
         this.jdbc = jdbc;
         this.guard = guard;
         this.soTonKe = soTonKe;
@@ -108,6 +111,34 @@ public class ChuyenKeNoiBoService {
         this.lichSuRepo = lichSuRepo;
         this.bienTheRepo = bienTheRepo;
         this.lenh = lenh;
+        this.ctNhapRepo = ctNhapRepo;
+    }
+
+    // ───────────────────────────── Sức chứa ─────────────────────────────
+
+    /** Phần trăm sức chứa quản lý kho được cất vượt ở một kệ (Manager Override, BR-BIN-05). */
+    static final int PHAN_TRAM_VUOT = 10;
+
+    /** Số được vượt của kệ có sức chứa {@code sucChua}: 10%, làm tròn lên (kệ 40 → 4, kệ 1 → 1). */
+    static int tranVuot(int sucChua) {
+        return sucChua <= 0 ? 0 : (int) ((sucChua * (long) PHAN_TRAM_VUOT + 99) / 100);
+    }
+
+    /**
+     * Hàng chờ nhập trên từng kệ của kho: số đạt của lô đã khóa vào kệ ở phiếu nhập còn Nháp. Phần này đã giữ chỗ trên
+     * kệ từ lúc khóa lô (nhập kho kiểm sức chứa gồm cả nó) nên chuyển kệ cũng trừ đi, không lấp mất chỗ đã giữ.
+     */
+    private Map<Integer, Integer> choNhapTheoKho(Integer khoId) {
+        Map<Integer, Integer> m = new HashMap<>();
+        for (Object[] r : ctNhapRepo.sumChoNhapTheoKho(khoId)) {
+            if (r[0] != null) m.put(((Number) r[0]).intValue(), r[1] == null ? 0 : ((Number) r[1]).intValue());
+        }
+        return m;
+    }
+
+    private int choNhapCuaKe(Integer keId) {
+        Long n = ctNhapRepo.sumChoNhapTheoViTri(keId, null);
+        return n == null ? 0 : n.intValue();
     }
 
     // ───────────────────────────── Sẵn sàng (đã chạy migration chưa) ─────────────────────────────
@@ -277,13 +308,15 @@ public class ChuyenKeNoiBoService {
             dang.put(((Number) r[0]).intValue(), ((Number) r[1]).intValue());
         }
         Map<Integer, Integer> giu = phanBoKe.giuTheoKeCuaKho(khoId);
+        Map<Integer, Integer> choNhap = choNhapTheoKho(khoId);
         // Chỉ để hiển thị (máy chủ kiểm lại khóa khi chốt): đọc thường, không giữ khóa chia sẻ
         KhoaKiemKeGuard.TrangThaiKhoa tt = guard.trangThaiHienThi(khoId);
         return viTriRepo.findByKho_IdOrderByMaViTriAsc(khoId).stream().map(v -> new ChuyenKeDto.KeGon(v.getId(), v.getMaViTri(),
                 v.getKhuVucKho() == null ? null : v.getKhuVucKho().getTenKhuVuc(), v.getDayKe(), v.getHangKe(), v.getTangKe(),
                 v.getTrangThai(), v.getSucChuaToiDa() != null && v.getSucChuaToiDa() > 0 ? v.getSucChuaToiDa() : null,
                 dang.getOrDefault(v.getId(), 0), khoaCuaKe(v, tt),
-                Math.min(giu.getOrDefault(v.getId(), 0), dang.getOrDefault(v.getId(), 0)))).toList();
+                Math.min(giu.getOrDefault(v.getId(), 0), dang.getOrDefault(v.getId(), 0)),
+                choNhap.getOrDefault(v.getId(), 0))).toList();
     }
 
     static final int SO_GOI_Y = 5;
@@ -318,17 +351,19 @@ public class ChuyenKeNoiBoService {
             }
         }
         KhoaKiemKeGuard.TrangThaiKhoa tt = guard.trangThai(khoId);
+        Map<Integer, Integer> choNhap = choNhapTheoKho(khoId);
         int canCat = Math.max(0, can);
         List<ChuyenKeDto.KeGoiY> ds = new ArrayList<>();
         for (ViTriKho v : viTriRepo.findByKho_IdOrderByMaViTriAsc(khoId)) {
             if (Objects.equals(v.getId(), keNguonId) || khoaCuaKe(v, tt) != null) continue;
             Integer sucChua = v.getSucChuaToiDa() != null && v.getSucChuaToiDa() > 0 ? v.getSucChuaToiDa() : null;
             int dc = dang.getOrDefault(v.getId(), 0);
-            Integer conTrong = sucChua == null ? null : Math.max(0, sucChua - dc);
+            int cn = choNhap.getOrDefault(v.getId(), 0);
+            Integer conTrong = sucChua == null ? null : Math.max(0, sucChua - dc - cn);
             if (conTrong != null && conTrong == 0) continue;
             boolean cungKhuVuc = khuNguon != null && v.getKhuVucKho() != null && khuNguon.equals(v.getKhuVucKho().getId());
             ds.add(new ChuyenKeDto.KeGoiY(v.getId(), v.getMaViTri(), v.getKhuVucKho() == null ? null : v.getKhuVucKho().getTenKhuVuc(),
-                    v.getDayKe(), v.getTangKe(), sucChua, dc, conTrong, khop.containsKey(v.getId()), cungKhuVuc,
+                    v.getDayKe(), v.getTangKe(), sucChua, dc, cn, conTrong, khop.containsKey(v.getId()), cungKhuVuc,
                     conTrong == null || conTrong >= canCat, khop.getOrDefault(v.getId(), List.of())));
         }
         ds.sort(Comparator.comparing((ChuyenKeDto.KeGoiY k) -> -k.bienTheKhop().size())
@@ -369,10 +404,11 @@ public class ChuyenKeNoiBoService {
         Integer dang = tonKeRepo.dangChuaDuong(ke.getId());
         int dangChuaSo = dang == null ? dangChua : dang;
         Integer sucChua = ke.getSucChuaToiDa() != null && ke.getSucChuaToiDa() > 0 ? ke.getSucChuaToiDa() : null;
+        int choNhap = choNhapCuaKe(ke.getId());
         return new ChuyenKeDto.Ke(ke.getId(), ke.getMaViTri(),
                 ke.getKhuVucKho() == null ? null : ke.getKhuVucKho().getTenKhuVuc(),
-                ke.getDayKe(), ke.getHangKe(), ke.getTangKe(), ke.getTrangThai(), sucChua, dangChuaSo,
-                sucChua == null ? null : Math.max(0, sucChua - dangChuaSo), khoa,
+                ke.getDayKe(), ke.getHangKe(), ke.getTangKe(), ke.getTrangThai(), sucChua, dangChuaSo, choNhap,
+                sucChua == null ? null : Math.max(0, sucChua - dangChuaSo - choNhap), khoa,
                 khoa == null ? null : dichLyDo(lyDoKhoa(khoa, ke)), dong);
     }
 
@@ -445,9 +481,10 @@ public class ChuyenKeNoiBoService {
         if (ghiChu != null && ghiChu.length() > TOI_DA_GHI_CHU) {
             throw new CommonException(ThongDiep.of("khoVanHanh.chuyenKeGhiChuQuaDai", TOI_DA_GHI_CHU));
         }
-        boolean vuot = Boolean.TRUE.equals(yc.vuotSucChua());
+        Set<Integer> keVuot = yc.keVuot() == null ? Set.of()
+                : yc.keVuot().stream().filter(Objects::nonNull).collect(Collectors.toSet());
         NguoiDungAuthInfo u = SecurityContextHolder.getUser();
-        if (vuot && !(KiemKeQuyen.laQuanTri(u) || KiemKeQuyen.co(u, IRoleType.quan_ly_kho))) {
+        if (!keVuot.isEmpty() && !(KiemKeQuyen.laQuanTri(u) || KiemKeQuyen.co(u, IRoleType.quan_ly_kho))) {
             throw new CommonException(HttpStatus.FORBIDDEN, ThongDiep.of("khoVanHanh.chuyenKeChiQuanLyVuotSucChua"));
         }
         if (u == null || u.getId() == null) throw new CommonException(HttpStatus.UNAUTHORIZED, ThongDiep.of("khoVanHanh.phienKhongHopLe"));
@@ -563,17 +600,31 @@ public class ChuyenKeNoiBoService {
             dongNguon.put(lo, n);
         }
 
-        // 5. BR-BIN-05: sức chứa còn trống của từng kệ đích (tổng mọi lô cất vào kệ đó)
+        // 5. BR-BIN-05: sức chứa còn trống của từng kệ đích (tổng mọi lô cất vào kệ đó), trừ cả hàng chờ nhập đã giữ
+        // chỗ. Kệ quản lý kho cho vượt (keVuot) nhận thêm tối đa 10% sức chứa; phiếu có kệ vượt thật phải ghi lý do
+        boolean vuot = false;
         for (Map.Entry<Integer, Integer> e : vaoKeDich.entrySet()) {
             ViTriKho dich = ke.get(e.getKey());
             Integer sucChua = dich.getSucChuaToiDa();
-            if (sucChua == null || sucChua <= 0 || vuot) continue;
+            if (sucChua == null || sucChua <= 0) continue;
             Integer dang = tonKeRepo.dangChuaDuong(dich.getId());
-            int conTrong = Math.max(0, sucChua - (dang == null ? 0 : dang));
-            if (e.getValue() > conTrong) {
+            int daChiem = (dang == null ? 0 : dang) + choNhapCuaKe(dich.getId());
+            int conTrong = Math.max(0, sucChua - daChiem);
+            if (e.getValue() <= conTrong) continue;
+            if (!keVuot.contains(dich.getId())) {
                 throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("khoVanHanh.chuyenKeKhongDuSucChua",
                         dich.getMaViTri(), e.getValue(), conTrong, e.getValue() - conTrong));
             }
+            int tran = tranVuot(sucChua);
+            int toiDa = Math.max(0, sucChua + tran - daChiem);
+            if (e.getValue() > toiDa) {
+                throw new CommonException(HttpStatus.CONFLICT, ThongDiep.of("khoVanHanh.chuyenKeVuotQuaTran",
+                        dich.getMaViTri(), toiDa, tran, PHAN_TRAM_VUOT));
+            }
+            vuot = true;
+        }
+        if (vuot && ghiChu == null) {
+            throw new CommonException(ThongDiep.of("khoVanHanh.chuyenKeVuotCanLyDo"));
         }
 
         // 6. Ghi: phiếu → sổ kệ → dòng chi tiết + sổ kho
