@@ -81,13 +81,16 @@ class HangNhapKhoTongDssParityTest {
     private static SkuRawInput skuInput(
             int id,
             String ten,
-            long ftu,
+            long availableOnHand,
             long incoming,
             boolean daTungNhap,
             double[] dailySold,
             long revenueN,
             long sold30,
             List<Double> leadTimes) {
+        long onHand = availableOnHand + 1;
+        long outgoing = 1;
+        long ftu = onHand + incoming - outgoing;
         return new SkuRawInput(
                 1000 + id,
                 id,
@@ -100,8 +103,8 @@ class HangNhapKhoTongDssParityTest {
                 "Cotton",
                 "Áo khoác",
                 null,
-                ftu + 1,
-                1,
+                onHand,
+                outgoing,
                 incoming,
                 ftu,
                 daTungNhap,
@@ -211,11 +214,17 @@ class HangNhapKhoTongDssParityTest {
         assertEquals(dssResp.getSummary().getTotalSuggestedQty(), totalHangSuggested,
                 "Tổng số lượng đề xuất phải khớp 100% với Tổng đề xuất đặt Q bên DSS");
 
+        assertEquals(dssResp.getConfig().getDefaultLeadTimeAvg(), hangResp.cauHinhDss().leadTimeMacDinhAvg());
+        assertEquals(dssResp.getConfig().getDefaultLeadTimeMax(), hangResp.cauHinhDss().leadTimeMacDinhMax());
+
         for (Integer id : dssById.keySet()) {
             DssRecommendationItemDto d = dssById.get(id);
             BienThe h = hangById.get(id);
             assertEquals(d.getFtu(), h.khaDung(), "FTU khớp cho SKU " + id);
             assertEquals(d.getIncoming(), h.dangVe(), "Incoming khớp cho SKU " + id);
+            assertEquals(d.getOnHand(), h.tonThuc(), "OnHand khớp cho SKU " + id);
+            assertEquals(d.getOutgoing(), h.dangXuat(), "Outgoing khớp cho SKU " + id);
+            assertEquals(d.getAvailableOnHand(), h.khaDungTaiKho(), "AvailableOnHand khớp cho SKU " + id);
             assertEquals((int) d.getReorderPoint(), h.nguong(), "ROP khớp cho SKU " + id);
             assertEquals(d.getSafetyStock(), h.tonAnToan(), "SS khớp cho SKU " + id);
             assertEquals(d.getExcessStock(), h.tonDuXaHang(), "ExcessStock khớp cho SKU " + id);
@@ -227,6 +236,9 @@ class HangNhapKhoTongDssParityTest {
             assertEquals(d.getAppliedPreset(), h.kichBanApDung(), "Preset khớp cho SKU " + id);
             assertEquals(d.getDaysOfInventory(), h.soNgayTonKho(), "DOI khớp cho SKU " + id);
             assertEquals(d.getAvgDailyDemand(), h.banTrungBinhNgay(), "D_avg khớp cho SKU " + id);
+            assertEquals(d.getLeadTimeAvg(), h.leadTimeAvg(), "LeadTimeAvg khớp cho SKU " + id);
+            assertEquals(d.getLeadTimeMax(), h.leadTimeMax(), "LeadTimeMax khớp cho SKU " + id);
+            assertEquals(d.getEstimatedStockoutDate(), h.ngayDuKienHetHang(), "StockoutDate khớp cho SKU " + id);
         }
     }
 }

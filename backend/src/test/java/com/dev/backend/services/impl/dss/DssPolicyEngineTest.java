@@ -35,12 +35,15 @@ class DssPolicyEngineTest {
     private static SkuRawInput sku(
             int id,
             String code,
-            long ftu,
+            long availableOnHand,
             long incoming,
             double[] dailySold,
             long revenueN,
             long sold30,
             List<Double> leadTimes) {
+        long onHand = availableOnHand + 2;
+        long outgoing = 2;
+        long ftu = onHand + incoming - outgoing;
         return new SkuRawInput(
                 100 + id,
                 id,
@@ -53,8 +56,8 @@ class DssPolicyEngineTest {
                 "Cotton",
                 "Áo",
                 null,
-                ftu + 2,
-                2,
+                onHand,
+                outgoing,
                 incoming,
                 ftu,
                 true,
@@ -102,18 +105,21 @@ class DssPolicyEngineTest {
 
     @Test
     void preset01Standard_tinhChinhXacSsRopQVaCanhBaoCritical() {
+        // availableOnHand = 10, incoming = 5 -> FTU = 15
         // daily: [2, 4, 2, 4, 2, 4, 2] -> sum=20, D_avg=20/7=2.85714, sigma_D=0.98974, L_avg=4 -> SS=ceil(1.65*0.98974*2)=4
         // ROP = ceil(2.85714*4 + 4) = ceil(15.428) = 16
-        // Q = ceil(2.85714*14 + 4 - (10 + 5)) = ceil(40 + 4 - 15) = 29
+        // Q = ceil(2.85714*(14 + 4) + 4 - 15) = ceil(51.42857 + 4 - 15) = ceil(40.42857) = 41
         SkuRawInput in = sku(10, "SKU-STD", 10, 5, new double[]{2, 4, 2, 4, 2, 4, 2}, 10000L, 20, List.of(4.0, 4.0));
         DssConfigDto cfg = baseConfig(DssPolicyEngine.MODE_GLOBAL, DssPolicyEngine.PRESET_STANDARD);
 
         CalculationOutput out = DssPolicyEngine.calculate(List.of(in), cfg, LocalDate.of(2026, 11, 21));
         DssRecommendationItemDto item = out.items().get(0);
 
+        assertEquals(10L, item.getAvailableOnHand());
+        assertEquals(15L, item.getFtu());
         assertEquals(4L, item.getSafetyStock());
         assertEquals(16L, item.getReorderPoint());
-        assertEquals(29L, item.getSuggestedOrderQty());
+        assertEquals(41L, item.getSuggestedOrderQty());
         assertEquals(3.5d, item.getDaysOfInventory());
         assertEquals("2026-11-24", item.getEstimatedStockoutDate());
         assertEquals(DssPolicyEngine.URGENCY_CRITICAL, item.getUrgencyLevel());
@@ -127,7 +133,7 @@ class DssPolicyEngineTest {
         // g=30% -> D_target=2.6
         // SS = ceil(5*6 - 2*4) = 22
         // ROP = ceil(2.6*6 + 22) = ceil(37.6) = 38
-        // Q = ceil(2.6*14 + 22 - 20) = ceil(38.4) = 39
+        // Q = ceil(2.6*(14 + 6) + 22 - 20) = ceil(52 + 22 - 20) = 54
         SkuRawInput in = sku(11, "SKU-PK", 20, 0, new double[]{2, 2, 2, 2, 5, 1, 0}, 10000L, 14, List.of(2.0, 6.0));
         DssConfigDto cfg = baseConfig(DssPolicyEngine.MODE_GLOBAL, DssPolicyEngine.PRESET_PEAK);
 
@@ -136,14 +142,14 @@ class DssPolicyEngineTest {
 
         assertEquals(22L, item.getSafetyStock());
         assertEquals(38L, item.getReorderPoint());
-        assertEquals(39L, item.getSuggestedOrderQty());
+        assertEquals(54L, item.getSuggestedOrderQty());
         assertEquals(DssPolicyEngine.URGENCY_HIGH, item.getUrgencyLevel());
         assertTrue(item.isNeedsReorder());
     }
 
     @Test
     void preset03Lean_tinhTheoSoNgayDemB_vaLeadTimeFallbackMacDinh() {
-        // Không có phiếu nhập mẫu -> dùng L_avg = 5, D_avg = 4.0, B = 3 -> SS = 12, ROP = 32, Q = ceil(4*14 + 12 - 30) = 38
+        // Không có phiếu nhập mẫu -> dùng L_avg = 5, D_avg = 4.0, B = 3 -> SS = 12, ROP = 32, Q = ceil(4*(14+5) + 12 - 30) = 58
         SkuRawInput in = sku(12, "SKU-LN", 30, 0, new double[]{4, 4, 4, 4, 4, 4, 4}, 10000L, 28, List.of());
         DssConfigDto cfg = baseConfig(DssPolicyEngine.MODE_GLOBAL, DssPolicyEngine.PRESET_LEAN);
 
@@ -153,13 +159,13 @@ class DssPolicyEngineTest {
         assertEquals(5.0d, item.getLeadTimeAvg());
         assertEquals(12L, item.getSafetyStock());
         assertEquals(32L, item.getReorderPoint());
-        assertEquals(38L, item.getSuggestedOrderQty());
+        assertEquals(58L, item.getSuggestedOrderQty());
         assertEquals(DssPolicyEngine.URGENCY_HIGH, item.getUrgencyLevel());
     }
 
     @Test
     void preset04PhaseOut_khoaTaoPr_vaTinhTonDuXaHang() {
-        // D_avg = 2.0, T_remaining = 15, FTU = 50 -> Excess = 50 - 30 = 20, SS=0, ROP=0, Q=0, prLocked=true
+        // D_avg = 2.0, T_remaining = 15, availableOnHand = 50, incoming = 10 -> FTU = 60, Excess = 50 - 30 = 20
         SkuRawInput in = sku(13, "SKU-PO", 50, 10, new double[]{2, 2, 2, 2, 2, 2, 2}, 10000L, 14, List.of(4.0));
         DssConfigDto cfg = baseConfig(DssPolicyEngine.MODE_GLOBAL, DssPolicyEngine.PRESET_PHASE_OUT);
 
@@ -169,6 +175,8 @@ class DssPolicyEngineTest {
         assertEquals(0L, item.getSafetyStock());
         assertEquals(0L, item.getReorderPoint());
         assertEquals(0L, item.getSuggestedOrderQty());
+        assertEquals(50L, item.getAvailableOnHand());
+        assertEquals(60L, item.getFtu());
         assertEquals(20L, item.getExcessStock());
         assertTrue(item.isPrCreationLocked());
         assertFalse(item.isNeedsReorder());
@@ -188,5 +196,52 @@ class DssPolicyEngineTest {
         assertTrue(item.isDeadStock());
         assertTrue(item.isFlashSaleRecommended());
         assertEquals(DssPolicyEngine.URGENCY_EXCESS, item.getUrgencyLevel());
+    }
+
+    @Test
+    void khongTruTrungIncoming_vaIncomingLonKhongBaoCritical() {
+        // onHand = 2, outgoing = 0, incoming = 100 -> FTU = 102 > ROP (70)
+        // Target Order-Up-To S = 10*(14+4) + 30 = 210 -> Q = 210 - 102 = 108 (không bị trừ trùng incoming=100 thành 8!)
+        // Dù DOI tại kho chỉ = 0.2 ngày < Lead Time, nhưng FTU (102) > ROP (70) nên chưa cần tạo đơn (needsReorder=false) và không báo CRITICAL
+        SkuRawInput in = new SkuRawInput(
+                115, 15, "SP-15", "SKU-INC", "Áo có hàng đang về",
+                "Trắng", "#FFFFFF", "L", "Cotton", "Áo", null,
+                2L, 0L, 100L, 102L, true,
+                new double[]{10, 10, 10, 10, 10, 10, 10}, 50000L, 300L,
+                Map.of("POS", 300L), List.of(4.0), null, null, BigDecimal.valueOf(100000));
+        DssConfigDto cfg = baseConfig(DssPolicyEngine.MODE_GLOBAL, DssPolicyEngine.PRESET_LEAN);
+
+        CalculationOutput out = DssPolicyEngine.calculate(List.of(in), cfg, LocalDate.of(2026, 11, 21));
+        DssRecommendationItemDto item = out.items().get(0);
+
+        assertEquals(102L, item.getFtu());
+        assertEquals(2L, item.getAvailableOnHand());
+        assertEquals(0.2d, item.getDaysOfInventory());
+        assertEquals(108L, item.getSuggestedOrderQty());
+        assertFalse(item.isNeedsReorder());
+        assertEquals(DssPolicyEngine.URGENCY_NORMAL, item.getUrgencyLevel());
+    }
+
+    @Test
+    void ftuAmKhiChoXuatVuotTon_tuDongCongBuVaoQ() {
+        // onHand = 2, outgoing = 7, incoming = 0 -> FTU = -5, availableOnHand = 0
+        // D_avg = 4.0, B = 3, L = 5, T = 14 -> SS = 12, ROP = 32, Q = ceil(4*(14+5) + 12 - (-5)) = 93
+        SkuRawInput in = new SkuRawInput(
+                116, 16, "SP-16", "SKU-NEG", "Áo thiếu hàng đơn chờ",
+                "Đen", "#000000", "M", "Cotton", "Áo", null,
+                2L, 7L, 0L, -5L, true,
+                new double[]{4, 4, 4, 4, 4, 4, 4}, 10000L, 28L,
+                Map.of("SHOPEE", 28L), List.of(5.0), null, null, BigDecimal.valueOf(120000));
+        DssConfigDto cfg = baseConfig(DssPolicyEngine.MODE_GLOBAL, DssPolicyEngine.PRESET_LEAN);
+
+        CalculationOutput out = DssPolicyEngine.calculate(List.of(in), cfg, LocalDate.of(2026, 11, 21));
+        DssRecommendationItemDto item = out.items().get(0);
+
+        assertEquals(-5L, item.getFtu());
+        assertEquals(0L, item.getAvailableOnHand());
+        assertEquals(0.0d, item.getDaysOfInventory());
+        assertEquals(93L, item.getSuggestedOrderQty());
+        assertEquals(DssPolicyEngine.URGENCY_CRITICAL, item.getUrgencyLevel());
+        assertTrue(item.isNeedsReorder());
     }
 }

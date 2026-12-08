@@ -89,6 +89,9 @@ class HangNhapKhoTongServiceTest {
                 .tenSize("M")
                 .tenChatLieu("Cotton")
                 .tenDanhMuc("Áo khoác")
+                .onHand(Math.max(0L, ftu) + 1)
+                .outgoing(1L)
+                .availableOnHand(Math.max(0L, ftu))
                 .ftu(ftu)
                 .incoming(incoming)
                 .reorderPoint(rop)
@@ -101,6 +104,9 @@ class HangNhapKhoTongServiceTest {
                 .appliedPreset(DssPolicyEngine.PRESET_STANDARD)
                 .avgDailyDemand(1.5d)
                 .daysOfInventory(5.0d)
+                .leadTimeAvg(5.0d)
+                .leadTimeMax(7.0d)
+                .estimatedStockoutDate("2026-11-26")
                 .build();
     }
 
@@ -189,6 +195,8 @@ class HangNhapKhoTongServiceTest {
         assertEquals(DssPolicyEngine.MODE_BY_ABC, kq.cauHinhDss().cheDo());
         assertEquals(14, kq.cauHinhDss().chuKyQuanSatN());
         assertEquals(2.33d, kq.cauHinhDss().heSoPhucVuZ());
+        assertEquals(5, kq.cauHinhDss().leadTimeMacDinhAvg());
+        assertEquals(7, kq.cauHinhDss().leadTimeMacDinhMax());
 
         // Kiểm tra sắp xếp ổn định theo tenSanPham
         assertEquals(4, kq.bienThe().size());
@@ -219,6 +227,12 @@ class HangNhapKhoTongServiceTest {
         assertEquals("CRITICAL", itPolo.mucDoKhanCap());
         assertEquals("PR202610240031", itPolo.yeuCauMo().ma());
         assertEquals(2, itPolo.yeuCauMo().soYeuCau());
+        assertEquals(1L, itPolo.tonThuc());
+        assertEquals(1L, itPolo.dangXuat());
+        assertEquals(0L, itPolo.khaDungTaiKho());
+        assertEquals(5.0d, itPolo.leadTimeAvg());
+        assertEquals(7.0d, itPolo.leadTimeMax());
+        assertEquals("2026-11-26", itPolo.ngayDuKienHetHang());
 
         BienThe itQuan = kq.bienThe().get(3); // "Quần kaki"
         assertEquals(8, itQuan.bienTheId());
