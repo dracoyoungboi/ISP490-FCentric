@@ -32,7 +32,9 @@ public record HangNhapKhoTongResponse(
             int tangTruongCaoDiemG,
             int chuKyChienDichCaoDiem,
             int soNgayDemLeanB,
-            int ngayConLaiXaHang
+            int ngayConLaiXaHang,
+            int leadTimeMacDinhAvg,
+            int leadTimeMacDinhMax
     ) {}
 
     /** Yêu cầu nhập hàng chưa thành đơn mua có mã này: yêu cầu mới nhất và số yêu cầu đang mở. */
@@ -41,7 +43,7 @@ public record HangNhapKhoTongResponse(
     /**
      * Một biến thể nhập được (biến thể đang bán, sản phẩm chưa ngừng hoạt động), đồng bộ 100% với DSS.
      *
-     * @param khaDung          tồn khả dụng thực tế (FTU) tại Kho tổng
+     * @param khaDung          tồn khả dụng chuẩn hóa ({@code onHand + incoming - outgoing}) toàn hệ thống
      * @param dangVe           số lượng chưa nhận từ đơn mua đã chốt về Kho tổng
      * @param nguong           điểm đặt hàng lại (ROP) tính bởi DSS (0 nếu đang ngừng nhập hoặc chưa có sức bán)
      * @param daTungNhap       đã từng có lô tại Kho tổng
@@ -58,6 +60,12 @@ public record HangNhapKhoTongResponse(
      * @param kichBanApDung    mã kịch bản DSS áp dụng cho biến thể
      * @param soNgayTonKho     số ngày tồn kho dự kiến (DOI), null nếu chưa có nhu cầu bán
      * @param banTrungBinhNgay nhu cầu bán trung bình mỗi ngày (D_avg) trong cửa sổ N ngày
+     * @param tonThuc          tồn kho thực tế tại các kho đang hoạt động ({@code onHand})
+     * @param dangXuat         tồn đang giữ cho đơn bán hàng chưa xuất kho hết ({@code outgoing})
+     * @param khaDungTaiKho    tồn bán được ngay tại kho ({@code max(0, onHand - outgoing)})
+     * @param leadTimeAvg      thời gian giao hàng bình quân (ngày)
+     * @param leadTimeMax      thời gian giao hàng tối đa (ngày)
+     * @param ngayDuKienHetHang ngày dự kiến hết tồn khả dụng tại kho (ISO yyyy-MM-dd), null nếu không có sức bán
      */
     public record BienThe(
             Integer bienTheId, String maSku, String maVach, Integer sanPhamId, String maSanPham,
@@ -65,6 +73,7 @@ public record HangNhapKhoTongResponse(
             String tenChatLieu, String anh, long khaDung, long dangVe, int nguong, boolean daTungNhap,
             long soLuongDeXuat, boolean du, YeuCauMo yeuCauMo,
             long tonAnToan, long tonDuXaHang, boolean goiYXaHang, boolean tonCham, boolean khoaTaoYeuCau,
-            String phanLoaiAbc, String mucDoKhanCap, String kichBanApDung, Double soNgayTonKho, double banTrungBinhNgay
+            String phanLoaiAbc, String mucDoKhanCap, String kichBanApDung, Double soNgayTonKho, double banTrungBinhNgay,
+            long tonThuc, long dangXuat, long khaDungTaiKho, double leadTimeAvg, double leadTimeMax, String ngayDuKienHetHang
     ) {}
 }

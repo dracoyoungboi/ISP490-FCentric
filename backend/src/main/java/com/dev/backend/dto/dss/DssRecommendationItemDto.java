@@ -27,6 +27,7 @@ public class DssRecommendationItemDto {
     private long outgoing;
     private long incoming;
     private long ftu;
+    private long availableOnHand;
 
     // Velocity & revenue over observation window N days
     private double avgDailyDemand;
