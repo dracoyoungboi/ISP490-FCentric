@@ -87,10 +87,10 @@ export const LOAI_VIEC = {
     phu: (v) => t("{{ma}} · {{den}} nhận {{nhan}}/{{gui}} cái", { ma: v.ma, den: gonKho(v.kho2), nhan: nf.format(v.soPhu), gui: nf.format(v.soPhu2) }) },
   hoanKe: { nhom: "kho", ten: t("Hàng trả chờ cất lên kệ"), donVi: (so) => t("lệnh", { context: "viec", count: so }), icon: "hoanKe", khoLamViec: true,
     to: () => "/warehouse/unshelved",
-    phu: (v, b) => t("{{so}} cái chưa bán được · lâu nhất chờ {{lau}}", { so: nf.format(v.soPhu), lau: lauChua(v.moc, b) }) },
+    phu: (v, b) => t("{{n}} lệnh · {{so}} cái chưa bán được · lâu nhất chờ {{lau}}", { n: nf.format(v.so), so: nf.format(v.soPhu), lau: lauChua(v.moc, b), count: v.so }) },
   hangChuaCoKe: { nhom: "kho", ten: t("Hàng chưa có kệ"), donVi: (so) => t("lô", { context: "viec", count: so }), icon: "chuaKe", khoLamViec: true,
     to: () => "/warehouse/unshelved",
-    phu: (v) => [t("{{so}} cái", { so: nf.format(v.soPhu) }), v.kho].filter(Boolean).join(" · ") },
+    phu: (v) => [t("{{n}} lô · {{so}} cái", { n: nf.format(v.so), so: nf.format(v.soPhu), count: v.so }), v.kho].filter(Boolean).join(" · ") },
   kiemKeChoDuyet: { nhom: "kho", ten: t("Đợt kiểm kê chờ duyệt"), donVi: (so) => t("đợt", { context: "viec", count: so }), icon: "kiemKe",
     to: () => "/stock-take?trangThai=cho-duyet",
     phu: (v) => {
@@ -100,7 +100,7 @@ export const LOAI_VIEC = {
   traNcc: { nhom: "kho", ten: t("Hàng lỗi chờ trả nhà cung cấp"), donVi: (so) => t("biên bản", { context: "viec", count: so }), icon: "traNcc",
     // Mở thẻ Trả hàng của nhà cung cấp có biên bản chờ lâu nhất (app nội bộ không có màn danh sách biên bản)
     to: (v) => (v.thamChieuId != null ? `/supplier/${v.thamChieuId}?tab=tra-hang` : "/supplier"),
-    phu: (v) => t("{{kho}} · {{so}} cái chờ xuất trả", { kho: v.kho, so: nf.format(v.soPhu) }) },
+    phu: (v) => [t("{{n}} biên bản · {{so}} cái chờ xuất trả", { n: nf.format(v.so), so: nf.format(v.soPhu), count: v.so }), v.kho].filter(Boolean).join(" · ") },
 
   muaQuaHan: { nhom: "mua", ten: t("Đơn mua quá hạn giao"), donVi: (so) => t("đơn", { context: "viec", count: so }), gap: true, icon: "xeTai",
     to: () => "/purchase-orders?trangThai=dang-van-chuyen",
