@@ -9,30 +9,59 @@ import { t } from "../../i18n/t.js";
 export const DB_TRANG_THAI = { DANG_CHAY: "dang_chay", XONG: "xong", LOI: "loi", DA_DUNG: "da_dung" };
 
 const THU_TU_GIAI_DOAN = { doc_san_pham: 0, cap_nhat_san_pham: 1, day_ton: 2, lay_don: 3 };
-/** Bước lấy đơn thường mất vài giây: cộng vào thời gian còn lại khi đang đẩy tồn */
-const LAY_DON_UOC_TINH_MS = 2500;
+
+/** Màu chấm kết quả đợt theo `tone` của ketQuaDongBo (nút Đồng bộ ngay, ô tiến độ ở trang Kênh bán hàng). */
+export const MAU_CHAM = { ok: "bg-bo-success", canh: "bg-amber-500", loi: "bg-bo-danger", dung: "bg-slate-400" };
 
 export const dangChayDongBo = (p) => p?.trangThai === DB_TRANG_THAI.DANG_CHAY;
 
-/** Phần trăm cả đợt: kiểm tra kết nối 4%, cập nhật SP thay đổi 20%, đẩy tồn 68%, lấy đơn 8%. */
+/**
+ * Phần trăm của bước đang chạy, chỉ tính từ số đếm thật máy chủ trả về:
+ * - Cập nhật sản phẩm thay đổi: đã xử lý / tổng sản phẩm cần cập nhật.
+ * - Đẩy tồn kho: đã đẩy / tổng SKU cần đẩy.
+ * Bước không có số đếm (kiểm tra kết nối, tìm sản phẩm thay đổi, chờ đợt tự động của sàn nhả khóa, lấy đơn) và bước
+ * chưa biết tổng thì trả null: giao diện ghi tên bước và thời gian đã chạy, không tự đặt một con số.
+ * Đợt đã xong trả 100.
+ */
 export function phanTramDongBo(p) {
-  if (!p) return 0;
+  if (!p) return null;
   if (p.trangThai === DB_TRANG_THAI.XONG) return 100;
-  const giaiDoan = THU_TU_GIAI_DOAN[p.giaiDoan] ?? 0;
-  if (giaiDoan === 0) return 2;
-  if (giaiDoan === 1) {
-    const tongSp = Number(p.tongSpCapNhat);
-    if (!(tongSp > 0)) return 14;
-    return Math.round(4 + (20 * Math.min(Number(p.daXuLyCapNhat) || 0, tongSp)) / tongSp);
-  }
-  if (giaiDoan === 3) return 96;
-  const tong = Number(p.tongSku);
-  if (!(tong > 0)) return 92;
-  return Math.round(24 + (68 * Math.min(Number(p.daXuLy) || 0, tong)) / tong);
+  if (p.giaiDoan === "cap_nhat_san_pham") return tiLe(p.daXuLyCapNhat, p.tongSpCapNhat);
+  if (p.giaiDoan === "day_ton") return tiLe(p.daXuLy, p.tongSku);
+  return null;
+}
+
+function tiLe(da, tong) {
+  const t0 = Number(tong);
+  if (!(t0 > 0)) return null;
+  return Math.round((100 * Math.min(Math.max(Number(da) || 0, 0), t0)) / t0);
 }
 
 /**
- * Thời gian còn lại (ms) khi đang đẩy tồn, theo tốc độ trung bình mỗi SKU tới giờ.
+ * Bước đang chạy của đợt, cho ô tiến độ và nút: { ten, pct, dem }.
+ * `dem`: số đếm thật của bước ("34/78 SKU", "2/5 sản phẩm"); null khi bước không có số đếm.
+ */
+export function buocDangChay(p, tenSan = "") {
+  const pct = phanTramDongBo(p);
+  if (p?.giaiDoan === "cap_nhat_san_pham") {
+    const tong = Number(p.tongSpCapNhat);
+    return {
+      ten: t("Cập nhật sản phẩm thay đổi"),
+      pct,
+      dem: tong > 0 ? t("{{daXuLy}}/{{tong}} sản phẩm", { daXuLy: formatNumber(p.daXuLyCapNhat || 0), tong: formatNumber(tong), count: tong }) : null,
+    };
+  }
+  if (p?.giaiDoan === "day_ton") {
+    const tong = Number(p.tongSku);
+    return { ten: t("Đẩy tồn kho"), pct, dem: tong > 0 ? `${formatNumber(p.daXuLy || 0)}/${formatNumber(tong)} SKU` : null };
+  }
+  if (p?.giaiDoan === "lay_don") return { ten: t("Lấy đơn mới"), pct: null, dem: null };
+  return { ten: tenSan ? t("Kiểm tra kết nối {{tenSan}}", { tenSan }) : t("Kiểm tra kết nối"), pct: null, dem: null };
+}
+
+/**
+ * Thời gian còn lại (ms) của riêng bước đẩy tồn: số SKU còn lại nhân thời gian trung bình mỗi SKU đã đẩy (số máy
+ * chủ đo). Không cộng thêm thời gian đoán cho bước lấy đơn vì máy chủ không đo bước đó.
  * null khi chưa đủ số liệu (dưới 3 SKU) hoặc không ở bước đẩy tồn.
  */
 export function uocTinhConLaiMs(p) {
@@ -41,24 +70,30 @@ export function uocTinhConLaiMs(p) {
   const daXuLy = Number(p.daXuLy) || 0;
   if (!(tong > 0) || daXuLy < 3 || p.dayTonDaChayMs == null) return null;
   const moiSku = Number(p.dayTonDaChayMs) / daXuLy;
-  return Math.max(0, tong - daXuLy) * moiSku + LAY_DON_UOC_TINH_MS;
+  return Math.max(0, tong - daXuLy) * moiSku;
 }
 
-/** "Còn vài giây" / "Còn khoảng 25 giây" / "Còn khoảng 3 phút". */
+/** "Đẩy tồn còn vài giây" / "Đẩy tồn còn khoảng 25 giây" / "Đẩy tồn còn khoảng 3 phút". */
 export function moTaConLai(ms) {
   if (ms == null || Number.isNaN(ms)) return null;
   const giay = ms / 1000;
-  if (giay < 10) return t("Còn vài giây");
+  if (giay < 10) return t("Đẩy tồn còn vài giây");
   const lam = Math.round(giay / 5) * 5;
-  if (lam < 60) return t("Còn khoảng {{lam}} giây", { lam });
-  return t("Còn khoảng {{phut}} phút", { phut: Math.round(giay / 60) });
+  if (lam < 60) return t("Đẩy tồn còn khoảng {{lam}} giây", { lam });
+  return t("Đẩy tồn còn khoảng {{phut}} phút", { phut: Math.round(giay / 60) });
 }
 
-/** Câu thời gian còn lại cho chân bảng lúc đang chạy. */
+/**
+ * Câu ở chân bảng tiến độ lúc đang chạy, chỉ nói điều máy chủ đo được:
+ * - đẩy tồn: thời gian còn lại của bước này (chưa đủ 3 SKU thì "đang đo tốc độ");
+ * - lấy đơn: tên việc đang làm, không hứa "sắp xong" vì máy chủ không đo bước này;
+ * - các bước khác: không ghi gì (bảng đã có tên bước và thời gian đã chạy).
+ */
 export function cauConLai(p, conLaiMs) {
   if (!dangChayDongBo(p)) return null;
-  if (p.giaiDoan === "lay_don") return t("Sắp xong");
-  return moTaConLai(conLaiMs) ?? t("Đang ước tính thời gian");
+  if (p.giaiDoan === "lay_don") return t("Đang lấy đơn mới");
+  if (p.giaiDoan === "day_ton") return moTaConLai(conLaiMs) ?? t("Đang đo tốc độ đẩy tồn");
+  return null;
 }
 
 /** Đồng hồ đã chạy: "0:07", "2:45". */

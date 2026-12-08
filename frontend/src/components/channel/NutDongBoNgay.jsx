@@ -5,6 +5,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { toast } from "@/lib/thongBaoNhanh";
 import { cn } from "@/lib/utils";
 import {
+  MAU_CHAM,
+  buocDangChay,
   cacBuocDongBo,
   cauConLai,
   dangChayDongBo,
@@ -34,7 +36,6 @@ const PHIEN_DANG_BAT_DAU = {
 };
 const SO_LOI_HIEN = 3;
 const NUT = "h-9 gap-2 rounded-lg border-bo-border bg-white px-3.5 text-bo-foreground hover:bg-bo-surface-subtle max-sm:h-11";
-const MAU_CHAM = { ok: "bg-bo-success", canh: "bg-amber-500", loi: "bg-bo-danger", dung: "bg-slate-400" };
 // Điện thoại (dưới 640 px): nút và liên kết trong bảng cao 44 px cho dễ chạm
 const NUT_NHO =
   "inline-flex h-7 items-center gap-1.5 rounded-md border border-bo-border bg-white px-2.5 text-[12.5px] font-medium text-bo-foreground transition-colors hover:bg-bo-surface-subtle disabled:cursor-default disabled:text-bo-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bo-primary/30 max-sm:h-11 max-sm:px-3.5";
@@ -146,9 +147,14 @@ export default function NutDongBoNgay({ tienDo, tenSan, onDen, viecPhu = null, l
     noiDungNut = (
       <>
         <VongTienDo pct={pct} />
-        <span>
-          {t("Đang đồng bộ ·")} <span className="inline-block min-w-[3.5ch] tabular-nums">{pct}%</span>
-        </span>
+        {/* % chỉ khi bước đang chạy có số đếm thật (cập nhật sản phẩm, đẩy tồn); còn lại không ghi số */}
+        {pct == null ? (
+          <span>{t("Đang đồng bộ…")}</span>
+        ) : (
+          <span>
+            {t("{{ten}} ·", { ten: buocDangChay(hien, tenSan).ten })} <span className="inline-block min-w-[3.5ch] tabular-nums">{pct}%</span>
+          </span>
+        )}
         {mo ? <ChevronUp className="size-3.5 text-bo-muted" /> : <ChevronDown className="size-3.5 text-bo-muted" />}
       </>
     );
@@ -184,7 +190,7 @@ export default function NutDongBoNgay({ tienDo, tenSan, onDen, viecPhu = null, l
             type="button"
             variant="outline"
             aria-haspopup="dialog"
-            aria-label={dangChay ? (mo ? t("Đang đồng bộ {{pct}}%, ẩn tiến độ", { pct }) : t("Đang đồng bộ {{pct}}%, xem tiến độ", { pct })) : undefined}
+            aria-label={dangChay ? (pct == null ? (mo ? t("Đang đồng bộ, ẩn tiến độ") : t("Đang đồng bộ, xem tiến độ")) : mo ? t("Đang đồng bộ {{pct}}%, ẩn tiến độ", { pct }) : t("Đang đồng bộ {{pct}}%, xem tiến độ", { pct })) : undefined}
             aria-busy={banViecKhac || dangGui || choTai || undefined}
             aria-disabled={khoaBatDau || undefined}
             aria-describedby={khoaBatDau ? idLyDo : undefined}
@@ -234,7 +240,9 @@ export default function NutDongBoNgay({ tienDo, tenSan, onDen, viecPhu = null, l
   );
 }
 
-function VongTienDo({ pct }) {
+/** Vòng tiến độ theo % thật; chưa có số đếm (pct null) thì là vòng xoay, không tô một phần giả. */
+export function VongTienDo({ pct, className }) {
+  if (pct == null) return <Loader2 aria-hidden="true" className={cn("size-4 shrink-0 animate-spin", className)} />;
   return (
     <span
       aria-hidden="true"
@@ -248,7 +256,10 @@ function VongTienDo({ pct }) {
   );
 }
 
-function BangTienDo({ phien: p, pct, conLaiMs, tenSan, onDong, onDung, onBatDauLai, onEpDayToanBo, lyDoKhoa, dangGui, onDen }) {
+/**
+ * Bảng tiến độ / kết quả của một đợt đồng bộ: dùng trong nút Đồng bộ ngay và ô Lần chạy gần nhất của trang Kênh bán hàng.
+ */
+export function BangTienDo({ phien: p, pct, conLaiMs, tenSan, onDong, onDung, onBatDauLai, onEpDayToanBo, lyDoKhoa, dangGui, onDen }) {
   const chay = dangChayDongBo(p);
   const kq = chay ? null : ketQuaDongBo(p);
   const buoc = cacBuocDongBo(p, tenSan);
@@ -285,7 +296,7 @@ function BangTienDo({ phien: p, pct, conLaiMs, tenSan, onDong, onDung, onBatDauL
         </button>
       </div>
 
-      {chay ? (
+      {chay && pct != null ? (
         <div className="flex items-center gap-2.5 px-3.5 pb-2.5">
           <div
             role="progressbar"
