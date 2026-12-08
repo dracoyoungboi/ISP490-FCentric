@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  apDungBuNgayGiao,
   boDong,
   canChuY,
   canhBao,
@@ -319,4 +320,21 @@ test("docOSoLuong: chỉ số nguyên dương, ký tự lạ thì giữ số cũ
   assert.equal(docOSoLuong("2a"), undefined);
   assert.equal(docOSoLuong("0"), 0);
   assert.equal(docOSoLuong("1000000"), SO_LUONG_TOI_DA);
+});
+
+test("apDungBuNgayGiao: áp dụng, đổi ngày không cộng dồn và bỏ phần bù", () => {
+  const dongGoc = [{ bienTheId: 1, soLuong: 20 }, { bienTheId: 2, soLuong: 15 }];
+  const lan1 = apDungBuNgayGiao(dongGoc, new Map([["1", { soLuongThem: 6 }], ["2", { soLuongThem: 4 }]]), {});
+  assert.deepEqual(lan1.dong, [{ bienTheId: 1, soLuong: 26 }, { bienTheId: 2, soLuong: 19 }]);
+  assert.deepEqual(lan1.buMoiTheoId, { "1": 6, "2": 4 });
+
+  // Chọn ngày xa hơn: cộng từ base bằng cách trừ phần bù cũ rồi cộng phần bù mới (không bị cộng đồn!)
+  const lan2 = apDungBuNgayGiao(lan1.dong, new Map([["1", { soLuongThem: 10 }], ["2", { soLuongThem: 4 }]]), lan1.buMoiTheoId);
+  assert.deepEqual(lan2.dong, [{ bienTheId: 1, soLuong: 30 }, { bienTheId: 2, soLuong: 19 }]);
+  assert.equal(lan2.daCapNhat, 1);
+
+  // Bỏ phần bù: quay lại đúng số gốc
+  const boBu = apDungBuNgayGiao(lan2.dong, new Map(), lan2.buMoiTheoId);
+  assert.deepEqual(boBu.dong, dongGoc);
+  assert.deepEqual(boBu.buMoiTheoId, {});
 });
