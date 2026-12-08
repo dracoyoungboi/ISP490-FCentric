@@ -462,7 +462,9 @@ public class DssReplenishmentRepository {
                         GROUP BY x.bien_the_id
                         """,
                 params,
-                rs -> map.put(rs.getInt("bien_the_id"), Math.max(0L, roundLong(rs.getBigDecimal("outgoing")))));
+                rs -> {
+                    map.put(rs.getInt("bien_the_id"), Math.max(0L, roundLong(rs.getBigDecimal("outgoing"))));
+                });
         return map;
     }
 
