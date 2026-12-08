@@ -1399,5 +1399,19 @@
   "Số cái ít nhất nên có sẵn ở kho này. Còn bằng hoặc ít hơn mức này là Sắp hết. Là mức đặt ở sản phẩm; sản phẩm để trống thì dùng mức mặc định ({{nguong}} cái).": "The fewest units this warehouse should keep. At or below this level counts as Low. It is the level set on the product; if the product leaves it blank, the default ({{nguong}} units) applies.",
   "sắp hết hàng": "low stock",
   " (hết hàng)": " (out of stock)",
-  " (sắp hết hàng)": " (low stock)"
+  " (sắp hết hàng)": " (low stock)",
+  "đơn_viec_one": "order",
+  "đơn_viec_other": "orders",
+  "phiếu_viec_one": "document",
+  "phiếu_viec_other": "documents",
+  "lệnh_viec_one": "task",
+  "lệnh_viec_other": "tasks",
+  "lô_viec_one": "lot",
+  "lô_viec_other": "lots",
+  "mã_viec_one": "SKU",
+  "mã_viec_other": "SKUs",
+  "đợt_viec_one": "count",
+  "đợt_viec_other": "counts",
+  "biên bản_viec_one": "return slip",
+  "biên bản_viec_other": "return slips"
 }
