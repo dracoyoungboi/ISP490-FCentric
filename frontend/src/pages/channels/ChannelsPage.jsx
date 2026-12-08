@@ -52,9 +52,6 @@ function DauCach() {
   );
 }
 
-// Tên sàn theo mã kênh, để thông báo kết quả Đồng bộ tất cả ghi tên sàn
-const TEN_THEO_KENH = Object.fromEntries(SAN_BAN_HANG.map((san) => [String(san.maKenh).toUpperCase(), san.ten]));
-
 /** Nút "i" cạnh tiêu đề trang: Đồng bộ tất cả chỉ chạy cho kênh online, dòng Bán hàng tại quầy không có gì để đồng bộ. */
 function GiaiThichDongBoTatCa() {
   return (
@@ -73,7 +70,7 @@ export default function ChannelsPage() {
   // Đồng bộ chỉ dành cho quản trị viên (API cùng quyền); chưa kết nối sàn nào thì không có nút
   const laQuanTriVien = hasAnyRole([ROLES.QUAN_TRI_VIEN]);
   const kenhDaKetNoi = useKenhDaKetNoi();
-  const dongBoTatCa = useDongBoTatCa({ enabled: laQuanTriVien, tenTheoKenh: TEN_THEO_KENH });
+  const dongBoTatCa = useDongBoTatCa({ enabled: laQuanTriVien });
   const hienNutDongBo = laQuanTriVien && (kenhDaKetNoi.length > 0 || dongBoTatCa.dangChay);
   const boQua = new Set(dongBoTatCa.dangChay ? dongBoTatCa.boQua : []);
 
