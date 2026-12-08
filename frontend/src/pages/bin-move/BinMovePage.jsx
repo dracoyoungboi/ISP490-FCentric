@@ -18,17 +18,23 @@ import BienNhanChuyenKe from "@/components/chuyen-ke/BienNhanChuyenKe";
 import { SoDoKeDich, TheSoDoNguon } from "@/components/chuyen-ke/SoDoKeChuyen";
 import {
   capNhatKeDich,
+  catTheoChon,
+  chuaCoKe,
   conLaiTheoLo,
+  conNhanThemCua,
   conTrongCua,
+  daXepTheoLo,
   dongDaChon,
+  dongGuiTuKe,
   dongTheoMaQuet,
   ghepGhiChu,
   gomTheoKeDich,
   lyDoKhongDung,
-  phanBoKeDich,
+  phanTheoKe,
   soNguyen,
-  taoDongGui,
   themKeGanDay,
+  themVaoKe,
+  toiDaVuotCua,
   tongSoLuong,
 } from "@/components/chuyen-ke/chuyenKe";
 import useTaiDuLieu from "@/hooks/useTaiDuLieu";
@@ -191,14 +197,28 @@ export default function BinMovePage() {
   const khoLuotDoRef = useRef(khoId);
   const coViTriKho = hasAnyRole(VAI_TRO_KHO);
 
-  const dsChon = useMemo(() => dongDaChon(nguon?.dong, chon), [nguon, chon]);
+  // Mỗi kệ đích giữ đúng số của từng lô đã chốt lúc thêm kệ (không chia lại khi đổi số lượng). Phần đã xếp kệ không
+  // bớt được: ô số đang gõ dở số nhỏ hơn thì vẫn tính phần đã xếp, rời ô thì trả về số đó
+  const xepTheoLo = useMemo(() => daXepTheoLo(dsDich), [dsDich]);
+  const chonHieuLuc = useMemo(() => {
+    const kq = { ...chon };
+    for (const [id, x] of Object.entries(xepTheoLo)) if (soNguyen(kq[id]) < x) kq[id] = String(x);
+    return kq;
+  }, [chon, xepTheoLo]);
+  const dsChon = useMemo(() => dongDaChon(nguon?.dong, chonHieuLuc), [nguon, chonHieuLuc]);
   const tong = tongSoLuong(dsChon);
-  const { phan, conLai } = useMemo(() => phanBoKeDich(tong, dsDich), [tong, dsDich]);
+  // Khả dụng của lô giảm (tải lại kệ nguồn) thì phần đã xếp vượt số chọn được: bớt ở kệ thêm sau cùng
+  const dsDichHL = useMemo(() => catTheoChon(dsDich, dsChon), [dsDich, dsChon]);
+  const phan = useMemo(() => phanTheoKe(dsDichHL), [dsDichHL]);
+  const chuaCo = useMemo(() => chuaCoKe(dsChon, dsDichHL), [dsChon, dsDichHL]);
+  const conLai = chuaCo.reduce((s, d) => s + d.con, 0);
   const coVuot = phan.some((p) => p.vuot && p.nhan > conTrongCua(p.ke));
+  // Có kệ cất vượt sức chứa thì phiếu phải có lý do (chọn lý do hoặc ghi chú), máy chủ cũng kiểm
+  const canLyDo = coVuot && !ghepGhiChu(lyDo, ghiChu);
   const buoc = !nguon ? 0 : tong <= 0 ? 1 : conLai > 0 ? 2 : 3;
   // Số mới nhất cho các bước chạy sau khi chờ máy chủ (người dùng có thể đổi số lượng trong lúc tra mã)
-  const moiNhat = useRef({ nguon, tong, conLai, dsDich, chon, khoId });
-  moiNhat.current = { nguon, tong, conLai, dsDich, chon, khoId };
+  const moiNhat = useRef({ nguon, tong, conLai, dsDich: dsDichHL, dsChon, xep: xepTheoLo, chon, khoId });
+  moiNhat.current = { nguon, tong, conLai, dsDich: dsDichHL, dsChon, xep: xepTheoLo, chon, khoId };
 
   // Đưa tiêu điểm về ô quét cho máy quét; màn cảm ứng (html[data-cam-ung]) thì không, để bàn phím ảo khỏi bật liên tục
   const veOQuet = () => {
@@ -227,18 +247,28 @@ export default function BinMovePage() {
     return m;
   }, [dsChon]);
 
-  // Lô nào sẽ đặt lên kệ đích nào (cùng phép chia gửi máy chủ), để người cầm xe đẩy đặt đúng chỗ
+  // Lô nào đặt lên kệ đích nào (đúng dòng gửi máy chủ), xếp theo thứ tự lô trên kệ nguồn, để người cầm xe đẩy đặt đúng chỗ
+  const thuTuLo = useMemo(() => new Map((nguon?.dong ?? []).map((d, i) => [String(d.loHangId), i])), [nguon]);
   const loTheoKe = useMemo(() => {
     const theoLo = Object.fromEntries((nguon?.dong ?? []).map((d) => [d.loHangId, d]));
     const m = new Map();
-    for (const g of gomTheoKeDich(taoDongGui(dsChon, phan.filter((p) => p.nhan > 0)))) {
+    for (const p of phan) {
       m.set(
-        g.keDichId,
-        g.dong.map((d) => ({ loHangId: d.loHangId, ten: tenLo(theoLo[d.loHangId]), maLo: theoLo[d.loHangId]?.maLo, soLuong: d.soLuong })),
+        p.ke.id,
+        Object.entries(p.lo)
+          .filter(([, x]) => x > 0)
+          .sort(([a], [b]) => (thuTuLo.get(a) ?? 0) - (thuTuLo.get(b) ?? 0))
+          .map(([id, x]) => ({ loHangId: id, ten: tenLo(theoLo[id]), maLo: theoLo[id]?.maLo, mau: theoLo[id]?.mau, kichCo: theoLo[id]?.kichCo, soLuong: x })),
       );
     }
     return m;
-  }, [nguon, dsChon, phan]);
+  }, [nguon, phan, thuTuLo]);
+  // Lô đã xếp vào kệ nào (bảng lô nguồn ghi ↳ kệ ×số dưới mỗi lô)
+  const keTheoLo = useMemo(() => {
+    const m = {};
+    for (const p of phan) for (const [id, x] of Object.entries(p.lo)) if (x > 0) (m[id] ??= []).push({ ma: p.ke.maViTri, so: x });
+    return m;
+  }, [phan]);
 
   // Gợi ý kệ: chỉ tải lại khi đổi kệ nguồn / tập mã hàng (không theo từng lần +1); "đủ chỗ" và thứ tự tính lại ở đây theo
   // số còn phải cất, cùng thứ tự máy chủ: cùng mã hàng → đủ chỗ → cùng khu → ít chỗ trống trước → mã kệ
@@ -306,14 +336,14 @@ export default function BinMovePage() {
     }
     ghiLuotDo(khoId, {
       ma: nguon.maViTri,
-      chon,
-      dich: dsDich.map((d) => ({ ma: d.ke.maViTri, vuot: Boolean(d.vuot), toiDa: d.toiDa ?? null })),
+      chon: chonHieuLuc,
+      dich: dsDichHL.map((d) => ({ ma: d.ke.maViTri, vuot: Boolean(d.vuot), lo: d.lo })),
       lyDo,
       ghiChu,
       tong,
       luc: Date.now(),
     });
-  }, [khoId, nguon, chon, dsDich, lyDo, ghiChu, tong]);
+  }, [khoId, nguon, chonHieuLuc, dsDichHL, dsDich.length, lyDo, ghiChu, tong]);
 
   // Đổi số lượng hoặc bỏ một kệ đích: khối "kệ thiếu chỗ" tính theo số cũ, bỏ để quét / chọn lại
   useEffect(() => {
@@ -386,7 +416,23 @@ export default function BinMovePage() {
       return;
     }
     setChon((c) => ({ ...c, [dong.loHangId]: raw === "" ? "" : String(so) }));
-    setLoiDong((l) => (l[dong.loHangId] ? { ...l, [dong.loHangId]: null } : l));
+    // Phần đã xếp kệ không bớt được: báo ngay dưới lô, rời ô thì số tự về phần đã xếp
+    const xep = moiNhat.current.xep[dong.loHangId] ?? 0;
+    if (so >= xep) {
+      setLoiDong((l) => (l[dong.loHangId] ? { ...l, [dong.loHangId]: null } : l));
+      return;
+    }
+    const noi = phan.filter((p) => p.lo[dong.loHangId] > 0).map((p) => `${p.ke.maViTri} ×${soVN(p.lo[dong.loHangId])}`).join(", ");
+    setLoiDong((l) => ({
+      ...l,
+      [dong.loHangId]: t("{{so}} sản phẩm của lô này đã xếp kệ ({{noi}}). Bỏ kệ ở cột Kệ đích trước nếu muốn bớt.", { so: soVN(xep), noi, count: xep }),
+    }));
+  };
+
+  /** Rời ô số lượng: số nhỏ hơn phần đã xếp kệ thì trả về phần đã xếp (lỗi dưới lô vẫn để đọc). */
+  const chotSo = (dong) => {
+    const xep = moiNhat.current.xep[dong.loHangId] ?? 0;
+    if (xep > 0 && soNguyen(moiNhat.current.chon[dong.loHangId]) < xep) setChon((c) => ({ ...c, [dong.loHangId]: String(xep) }));
   };
 
   const congHang = (dong) => {
@@ -449,20 +495,28 @@ export default function BinMovePage() {
   };
 
   // ── Kệ đích ──
-  /** Thêm kệ đích; `toiDa`: quản lý kho cho cất vượt sức chứa đúng phần đang thiếu lúc duyệt. */
-  const themDich = (ke, toiDa) => {
-    const { tong: tongMoi, dsDich: dsCu } = moiNhat.current;
-    const muc = toiDa != null ? { ke, vuot: true, toiDa } : { ke };
-    setDsDich([...dsCu, muc]);
+  /**
+   * Thêm kệ đích và chốt luôn lô, số kệ nhận: lấy từ phần chưa có kệ, lô nhập trước lấy trước. `soVuot`: quản lý kho đã
+   * duyệt cất vượt sức chứa, kệ nhận đúng ngần này (không quá sức chứa + 10%); không có thì kệ nhận tới hết chỗ trống.
+   */
+  const themDich = (ke, soVuot) => {
+    const { dsDich: dsCu, dsChon: chonCu, conLai: clCu } = moiNhat.current;
+    const cat = Math.min(clCu, soVuot != null ? soVuot : conTrongCua(ke));
+    setDsDich(themVaoKe(chonCu, dsCu, ke, cat, soVuot != null));
+    setLoiDong({});
     setThieuCho(null);
-    // Câu dưới ô quét chỉ báo việc vừa làm; số còn thiếu chỗ đã có ở thanh tiến độ chân khối
-    const sau = phanBoKeDich(tongMoi, [...dsCu, muc]);
-    const cat = sau.phan.find((p) => p.ke.id === ke.id)?.nhan ?? 0;
-    // Kèm việc cần làm tiếp (người chỉ nhìn ô quét, nhất là trên điện thoại khi chân khối còn ở dưới)
-    const tiep = sau.conLai > 0 ? t("Quét kệ đích tiếp theo.") : t("Đủ chỗ, bấm Xác nhận chuyển kệ.");
+    // Câu dưới ô quét chỉ báo việc vừa làm và việc tiếp theo (người chỉ nhìn ô quét, nhất là trên điện thoại)
+    const tiep = clCu - cat > 0
+      ? t("Còn {{so}} chưa có kệ: quét kệ tiếp theo.", { so: soVN(clCu - cat), count: clCu - cat })
+      : t("Đủ chỗ, bấm Xác nhận chuyển kệ.");
     setPhanHoi(
-      toiDa != null
-        ? { kieu: "canhBao", chu: `${t("Đã thêm kệ {{ma}}: cất {{so}} sản phẩm, vượt sức chứa.", { ma: ke.maViTri, so: soVN(cat), count: cat })} ${tiep}` }
+      soVuot != null
+        ? {
+            kieu: "canhBao",
+            chu: `${t("Đã thêm kệ {{ma}}: cất {{so}} sản phẩm, vượt sức chứa.", { ma: ke.maViTri, so: soVN(cat), count: cat })} ${
+              clCu - cat > 0 || ghepGhiChu(lyDo, ghiChu) ? tiep : t("Chọn lý do rồi bấm Xác nhận chuyển kệ.")
+            }`,
+          }
         : { kieu: "ok", chu: `${t("Đã thêm kệ {{ma}}: cất {{so}} sản phẩm.", { ma: ke.maViTri, so: soVN(cat), count: cat })} ${tiep}` },
     );
     veOQuet();
@@ -476,9 +530,29 @@ export default function BinMovePage() {
       setPhanHoi({ kieu: "loi", chu: t("Kệ đích phải khác kệ nguồn.") });
       return;
     }
-    if (ds.some((d) => d.ke.id === ke.id)) {
-      baoLoi();
-      setPhanHoi({ kieu: "canhBao", chu: t("Kệ {{ma}} đã có trong danh sách kệ đích.", { ma: ke.maViTri }) });
+    const daCo = ds.find((d) => d.ke.id === ke.id);
+    if (daCo) {
+      // Kệ đã chọn còn chỗ (vừa tăng số lượng): cất thêm phần chưa có kệ vào chính kệ đó
+      const them = Math.min(cl, conNhanThemCua({ ...daCo, ke }));
+      if (them <= 0) {
+        baoLoi();
+        setPhanHoi({
+          kieu: "canhBao",
+          chu: cl > 0
+            ? t("Kệ {{ma}} đã nhận đủ chỗ trong lượt này. Quét kệ khác.", { ma: ke.maViTri })
+            : t("Kệ {{ma}} đã có trong danh sách kệ đích.", { ma: ke.maViTri }),
+        });
+        return;
+      }
+      playScanBeep(true);
+      setDsDich(themVaoKe(moiNhat.current.dsChon, ds, ke, them));
+      setThieuCho(null);
+      setPhanHoi({
+        kieu: "ok",
+        chu: `${t("Cất thêm {{so}} vào kệ {{ma}}.", { so: soVN(them), ma: ke.maViTri, count: them })} ${
+          cl - them > 0 ? t("Còn {{so}} chưa có kệ: quét kệ tiếp theo.", { so: soVN(cl - them), count: cl - them }) : t("Đủ chỗ, bấm Xác nhận chuyển kệ.")
+        }`,
+      });
       return;
     }
     const lyDoKhoa = lyDoKhongDung(ke, "dich");
@@ -521,9 +595,14 @@ export default function BinMovePage() {
     }
   };
 
+  /** Bỏ một kệ đích: số của kệ đó quay về phần chưa có kệ, lô trên kệ đó bớt được trở lại. */
   const boDich = (id) => {
-    setDsDich((ds) => ds.filter((d) => d.ke.id !== id));
-    setPhanHoi(null);
+    const p = phan.find((x) => x.ke.id === id);
+    setDsDich(moiNhat.current.dsDich.filter((d) => d.ke.id !== id));
+    setLoiDong({});
+    setPhanHoi(
+      p ? { kieu: "thongTin", chu: t("Đã bỏ kệ {{ma}}: {{so}} sản phẩm quay về phần chưa có kệ.", { ma: p.ke.maViTri, so: soVN(p.nhan), count: p.nhan }) } : null,
+    );
     veOQuet();
   };
 
@@ -610,6 +689,20 @@ export default function BinMovePage() {
     }
   };
 
+  // ── Dòng Kệ tiếp theo ──
+  const dsChuaCo = useMemo(
+    () => chuaCo.map((d) => ({ loHangId: d.loHangId, maLo: d.maLo, ten: tenLo(d), mau: d.mau, kichCo: d.kichCo, soLuong: d.con })),
+    [chuaCo],
+  );
+  // Kệ đã chọn còn chỗ nhận thêm (vừa tăng số lượng): gợi ý cất thêm vào chính kệ đó trước khi tìm kệ mới
+  const catThem = useMemo(() => {
+    if (conLai <= 0) return null;
+    const p = phan.find((x) => conNhanThemCua(x) > 0);
+    return p ? { ke: p.ke, con: conNhanThemCua(p) } : null;
+  }, [phan, conLai]);
+  // Kho hết kệ nhận được phần chưa có kệ: lúc này mới cho "Chỉ chuyển phần đã có chỗ" (còn kệ thì cứ xếp tiếp)
+  const khoHetCho = conLai > 0 && !catThem && Array.isArray(goiY) && !goiY.some((k) => !phan.some((p) => p.ke.id === k.id) && (k.conTrong == null || k.conTrong > 0));
+
   // ── Xác nhận ──
   const coCho = tong - conLai;
   const duocGui = Boolean(nguon) && tong > 0 && conLai === 0 && !dangGui;
@@ -621,11 +714,17 @@ export default function BinMovePage() {
     // Lần gửi trước chưa rõ kết quả: chỉ "Gửi lại" đúng nội dung đó (gửi nội dung khác sẽ ra khóa khác, có thể chuyển đôi)
     if (dangGui || chuaRo || !nguon || tong <= 0 || (chiPhanCoCho ? coCho <= 0 : conLai !== 0)) return;
     const phanCo = phan.filter((p) => p.nhan > 0);
-    const dong = taoDongGui(dsChon, phanCo);
-    const coVuotGui = phanCo.some((p) => p.vuot && p.nhan > conTrongCua(p.ke));
+    const dong = dongGuiTuKe(phanCo);
+    // Chỉ các kệ thật sự cất quá chỗ trống mới xin vượt; kệ khác máy chủ vẫn kiểm sức chứa như thường
+    const keVuot = phanCo.filter((p) => p.vuot && p.nhan > conTrongCua(p.ke)).map((p) => p.ke.id);
     const ghi = ghepGhiChu(lyDo, ghiChu);
+    if (keVuot.length && !ghi) {
+      baoLoi();
+      setPhanHoi({ kieu: "loi", chu: t("Cất vượt sức chứa cần ghi lý do. Chọn lý do hoặc nhập ghi chú rồi xác nhận lại.") });
+      return;
+    }
     const keNguon = nguon;
-    const yeuCau = { keNguonId: keNguon.id, dong, ghiChu: ghi, vuotSucChua: coVuotGui || undefined };
+    const yeuCau = { keNguonId: keNguon.id, dong, ghiChu: ghi, keVuot: keVuot.length ? keVuot : undefined };
     // Cùng nội dung → cùng khóa (bấm lại sau lỗi không chuyển hai lần); đổi nội dung → khóa mới
     const noiDung = JSON.stringify(yeuCau);
     if (khoaLenhRef.current?.noiDung !== noiDung) khoaLenhRef.current = { noiDung, khoa: taoKhoaLenh() };
@@ -755,7 +854,7 @@ export default function BinMovePage() {
         setThieuCho(null);
         if (dsMoi) {
           const { dsDich: giu, bo } = capNhatKeDich(moiNhat.current.dsDich, dsMoi);
-          setDsDich(giu);
+          setDsDich(catTheoChon(giu, dongDaChon(moi.dong, kep)));
           dsKeQ.setData?.(() => dsMoi);
           const daDoi = bo.length > 0 || giu.some((d) => d.vuaDoi) || Object.keys(loiMoi).length > 0;
           // Lỗi không do số liệu (mạng, quyền…): thông báo của máy chủ đã hiện, không báo nhầm "số vừa thay đổi"
@@ -804,13 +903,37 @@ export default function BinMovePage() {
         if (so > 0) chonMoi[d.loHangId] = String(so);
       }
       setChon(chonMoi);
-      const giu = [];
+      const dsChonMoi = dongDaChon(ke.dong, chonMoi);
+      let giu = [];
       const bo = [];
       for (const d of luu.dich ?? []) {
         try {
           const k = await traKe(khoLuc, d.ma);
-          if (k.id === ke.id || lyDoKhongDung(k, "dich") || (!d.vuot && conTrongCua(k) <= 0)) bo.push(d.ma);
-          else giu.push(d.vuot ? { ke: k, vuot: true, toiDa: d.toiDa ?? undefined } : { ke: k });
+          // Kệ cất vượt chỉ giữ cho quản lý kho và khi còn được vượt (tối đa sức chứa + 10%)
+          const vuot = Boolean(d.vuot) && duocVuot;
+          const suc = vuot ? Math.max(conTrongCua(k), toiDaVuotCua(k)) : conTrongCua(k);
+          if (k.id === ke.id || lyDoKhongDung(k, "dich") || suc <= 0) {
+            bo.push(d.ma);
+            continue;
+          }
+          if (d.lo && typeof d.lo === "object") {
+            // Bản lưu chốt số theo lô: giữ đúng lô, kẹp theo phần còn chưa có kệ và chỗ của kệ lúc này
+            const con = Object.fromEntries(chuaCoKe(dsChonMoi, giu).map((x) => [String(x.loHangId), x.con]));
+            let conCho = suc;
+            const lo = {};
+            for (const [id, x] of Object.entries(d.lo)) {
+              const lay = Math.min(soNguyen(x), con[id] ?? 0, conCho);
+              if (lay > 0) {
+                lo[id] = lay;
+                conCho -= lay;
+              }
+            }
+            const nhan = Object.values(lo).reduce((a, x) => a + x, 0);
+            if (nhan > 0) giu.push({ ke: k, ...(vuot && nhan > conTrongCua(k) ? { vuot: true } : {}), lo });
+          } else {
+            // Bản lưu cũ (chưa chốt theo lô): kệ nhận tới hết chỗ, như lúc chọn
+            giu = themVaoKe(dsChonMoi, giu, k, Math.min(suc, d.toiDa ?? Infinity), vuot);
+          }
         } catch {
           bo.push(d.ma);
         }
@@ -961,11 +1084,16 @@ export default function BinMovePage() {
                   chon={chon}
                   loiDong={loiDong}
                   noiBat={noiBat}
+                  keTheoLo={keTheoLo}
+                  coDich={phan.length > 0}
                   onDatSo={datSo}
+                  onChotSo={chotSo}
                   onXong={veOQuet}
                   onChonTatCa={() => chonTatCa()}
                   onBoChon={() => {
                     setChon({});
+                    setDsDich([]);
+                    setThieuCho(null);
                     setLoiDong({});
                     setPhanHoi(null);
                     veOQuet();
@@ -984,6 +1112,8 @@ export default function BinMovePage() {
                   conLai={conLai}
                   phan={phan}
                   loTheoKe={loTheoKe}
+                  chuaCo={dsChuaCo}
+                  catThem={catThem}
                   tenMa={tenMa}
                   soMa={tenMa.size}
                   goiY={goiY}
@@ -1009,7 +1139,7 @@ export default function BinMovePage() {
                     setThieuCho(null);
                     veOQuet();
                   }}
-                  onVuot={() => themDich(thieuCho.ke, thieuCho.can)}
+                  onVuot={(soCat) => themDich(thieuCho.ke, soCat)}
                   className="border-t border-bo-border xl:border-l xl:border-t-0"
                 />
               </div>
@@ -1033,16 +1163,18 @@ export default function BinMovePage() {
               <ThanhXacNhan
                 tong={tong}
                 coCho={coCho}
-                san={duocGui && !chuaRo}
+                san={duocGui && !chuaRo && !canLyDo}
                 dangGui={dangGui}
                 coVuot={coVuot}
+                canLyDo={canLyDo}
                 lyDo={lyDo}
                 onLyDo={setLyDo}
                 ghiChu={ghiChu}
                 onGhiChu={setGhiChu}
                 onDongLyDo={veOQuet}
                 onXacNhan={() => xacNhan()}
-                onChuyenPhan={chuaRo ? undefined : () => xacNhan(true)}
+                onChuyenPhan={chuaRo || !khoHetCho ? undefined : () => xacNhan(true)}
+                khoaChuyenPhan={canLyDo}
               />
             </section>
           ) : (

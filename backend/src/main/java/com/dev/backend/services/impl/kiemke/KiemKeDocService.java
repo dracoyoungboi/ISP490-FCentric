@@ -31,6 +31,10 @@ public class KiemKeDocService {
     @PersistenceContext
     private EntityManager em;
 
+    /** Hàng chờ nhập đã giữ chỗ trên kệ (sơ đồ kệ ở hộp Xếp kệ trừ khi tính chỗ trống); null khi unit test dựng tay. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private ChiTietPhieuNhapKhoRepository ctNhapRepo;
+
     private final DotKiemKeRepository dotRepo;
     private final ChiTietKiemKeRepository dongRepo;
     private final DotKiemKeViTriRepository dotViTriRepo;
@@ -449,6 +453,12 @@ public class KiemKeDocService {
             loCuaKe.computeIfAbsent(v, k -> new ArrayList<>()).add(new KiemKeDto.LoTrenKe(lo, (String) r[2], (String) r[3],
                     (String) r[4], ((Number) r[5]).intValue(), khoa));
         }
+        Map<Integer, Integer> choNhap = new HashMap<>();
+        if (ctNhapRepo != null) {
+            for (Object[] r : ctNhapRepo.sumChoNhapTheoKho(khoId)) {
+                if (r[0] != null) choNhap.put(((Number) r[0]).intValue(), r[1] == null ? 0 : ((Number) r[1]).intValue());
+            }
+        }
         Map<Integer, List<KiemKeDto.KeSoDo>> theoKhu = new LinkedHashMap<>();
         int toan = 0, min = 0, baoTri = 0;
         for (ViTriKho v : ke) {
@@ -460,7 +470,8 @@ public class KiemKeDocService {
             else if (IKiemKe.KE_BAO_TRI.equals(v.getTrangThai())) baoTri++;
             Integer khu = v.getKhuVucKho() == null ? 0 : v.getKhuVucKho().getId();
             theoKhu.computeIfAbsent(khu, k -> new ArrayList<>()).add(new KiemKeDto.KeSoDo(v.getId(), v.getMaViTri(),
-                    v.getTrangThai(), v.getSucChuaToiDa(), dangChua, c, dotCuaKe.getOrDefault(v.getId(), List.of()), lo));
+                    v.getTrangThai(), v.getSucChuaToiDa(), dangChua, choNhap.getOrDefault(v.getId(), 0), c,
+                    dotCuaKe.getOrDefault(v.getId(), List.of()), lo));
         }
         Map<Integer, KhuVucKho> khuVuc = khuVucRepo.findByKho_IdOrderByMaKhuVucAsc(khoId).stream()
                 .collect(Collectors.toMap(KhuVucKho::getId, k -> k, (a, b) -> a, LinkedHashMap::new));

@@ -215,11 +215,14 @@ export function tongChuaCoKe(ds) {
   return { soLo: (ds ?? []).length, soLuong: (ds ?? []).reduce((s, h) => s + so(h.chuaCoKe), 0) };
 }
 
-/** Số kệ còn nhận được theo sơ đồ kệ; null = không giới hạn, hoặc kệ chưa có trong sơ đồ (đang tải) nên không chặn. */
+/**
+ * Số kệ còn nhận được theo sơ đồ kệ, đã trừ hàng chờ nhập (`choNhap`: lô đã khóa vào kệ ở phiếu nhập chưa nhập kho, giữ
+ * chỗ từ lúc khóa lô — máy chủ kiểm cùng luật); null = không giới hạn, hoặc kệ chưa có trong sơ đồ (đang tải) nên không chặn.
+ */
 export function conChoKe(ke) {
   if (!ke) return null;
   const suc = so(ke.sucChua);
-  return suc > 0 ? Math.max(0, suc - so(ke.dangChua)) : null;
+  return suc > 0 ? Math.max(0, suc - so(ke.dangChua) - so(ke.choNhap)) : null;
 }
 
 /**

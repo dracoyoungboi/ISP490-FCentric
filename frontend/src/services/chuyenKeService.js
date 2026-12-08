@@ -29,17 +29,17 @@ export function taoKhoaLenh() {
 export const layDsKe = async (khoId) => du(await apiClient.get(`${GOC}/ds-ke`, { params: { khoId } })) ?? [];
 
 /**
- * Xác nhận chuyển kệ. `dong`: `[{ loHangId, keDichId, soLuong }]` cùng một kệ nguồn; `vuotSucChua` chỉ quản lý kho.
- * `khoaLenh` (header Idempotency-Key): gửi lại cùng khóa, cùng nội dung thì máy chủ trả lại phiếu đã tạo, không chuyển
+ * Xác nhận chuyển kệ. `dong`: `[{ loHangId, keDichId, soLuong }]` cùng một kệ nguồn; `keVuot`: id các kệ đích quản lý
+ * kho cho cất vượt sức chứa (tối đa 10%, phiếu phải có ghi chú lý do). `khoaLenh` (header Idempotency-Key): gửi lại cùng khóa, cùng nội dung thì máy chủ trả lại phiếu đã tạo, không chuyển
  * lần nữa. Trả `{ id, maPhieu, soDong, tongSoLuong }`. Chờ quá {@link CHO_XAC_NHAN_MS} thì bỏ chờ (màn hình coi là chưa rõ
  * kết quả và cho gửi lại cùng khóa), không treo nút Xác nhận mãi.
  */
 export const CHO_XAC_NHAN_MS = 40000;
-export const xacNhanChuyenKe = async (khoId, { keNguonId, dong, ghiChu, vuotSucChua }, khoaLenh) =>
+export const xacNhanChuyenKe = async (khoId, { keNguonId, dong, ghiChu, keVuot }, khoaLenh) =>
   du(
     await apiClient.post(
       GOC,
-      { keNguonId, dong, ghiChu, vuotSucChua },
+      { keNguonId, dong, ghiChu, keVuot },
       { params: { khoId }, timeout: CHO_XAC_NHAN_MS, ...(khoaLenh ? { headers: { "Idempotency-Key": khoaLenh } } : {}) },
     ),
   );

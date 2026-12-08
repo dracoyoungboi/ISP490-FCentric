@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Minus, Plus } from "lucide-react";
+import { ArrowLeftRight, CircleCheck, CornerDownRight, Lock, Minus, Plus } from "lucide-react";
 import AnhBienThe from "@/components/chung-tu/AnhBienThe";
 import MauKichCo from "@/components/chung-tu/MauKichCo";
 import { NutChu } from "@/components/chung-tu/DongThongBao";
@@ -13,10 +13,14 @@ import { chuSucChua, viTriKe } from "./nhanKe";
 const TH = "flex min-h-10 items-center py-1.5 text-[11px] font-semibold uppercase leading-3.5 tracking-wide text-bo-muted [&.text-right]:justify-end [&.text-right]:text-right";
 const NUT_BUOC = "grid h-full w-7 place-items-center text-slate-500 hover:text-bo-foreground disabled:cursor-not-allowed disabled:opacity-40";
 
-/** Ô số lượng chuyển của một lô: − / ô số / +, viền xanh khi đã chọn, đỏ khi vừa nhập quá khả dụng. */
-function OSoLuong({ dong, giaTri, onDoi, onXong, loi }) {
+/**
+ * Ô số lượng chuyển của một lô: − / ô số / +, viền xanh khi đã chọn, đỏ khi vừa nhập sai. `xep`: số của lô đã xếp kệ đích
+ * — không bớt dưới số này (nút − thành ổ khóa); rời ô khi đang gõ số nhỏ hơn thì `onChot` trả về số đã xếp.
+ */
+function OSoLuong({ dong, giaTri, xep = 0, onDoi, onChot, onXong, loi }) {
   const so = soNguyen(giaTri);
   const id = `ck-so-${dong.loHangId}`;
+  const khoa = xep > 0 && so <= xep;
   return (
     <span
       className={cn(
@@ -24,11 +28,18 @@ function OSoLuong({ dong, giaTri, onDoi, onXong, loi }) {
         loi ? "border-bo-danger ring-2 ring-bo-danger/10" : so ? "border-bo-primary ring-2 ring-bo-primary/15" : "border-bo-input-border",
       )}
     >
-      <button type="button" className={NUT_BUOC} disabled={so <= 0} onClick={() => {
+      <button
+        type="button"
+        className={NUT_BUOC}
+        disabled={so <= 0 || khoa}
+        onClick={() => {
           onDoi(so - 1);
           onXong?.();
-        }} aria-label={t("Bớt 1")}>
-        <Minus className="size-3.5" aria-hidden="true" />
+        }}
+        aria-label={t("Bớt 1")}
+        title={khoa ? t("{{so}} đã xếp kệ. Bỏ kệ ở cột Kệ đích nếu muốn bớt.", { so: soVN(xep) }) : undefined}
+      >
+        {khoa ? <Lock className="size-3.5" aria-hidden="true" /> : <Minus className="size-3.5" aria-hidden="true" />}
       </button>
       <label htmlFor={id} className="sr-only">
         {t("Số lượng chuyển lô {{ma}}", { ma: dong.maLo })}
@@ -41,6 +52,7 @@ function OSoLuong({ dong, giaTri, onDoi, onXong, loi }) {
         placeholder="0"
         onChange={(e) => onDoi(e.target.value.replace(/[^\d]/g, ""))}
         onFocus={(e) => e.target.select()}
+        onBlur={onChot}
         aria-invalid={loi ? true : undefined}
         aria-describedby={loi ? `${id}-loi` : undefined}
         className="h-full w-11 border-x border-bo-border text-center text-sm font-semibold tabular-nums text-bo-heading outline-none"
@@ -60,10 +72,42 @@ function OSoLuong({ dong, giaTri, onDoi, onXong, loi }) {
  * dụng" và bảng lô trên kệ, lô nhập trước xếp trên. Khả dụng = tồn ở kệ − chờ nhặt (BR-BIN-02): bảng chỉ hiện một cột
  * Khả dụng, số chờ nhặt ghi phụ bên dưới khi có. Lô đang kiểm kê ở kệ này không chuyển được.
  */
-export default function CotTuKe({ ke, chon, loiDong, noiBat, onDatSo, onXong, onChonTatCa, onBoChon, onDoiKe }) {
+/**
+ * Dòng phụ dưới một lô khi lượt đã có kệ đích: lô đã xếp vào kệ nào bao nhiêu (↳ B-03-02 ×4) và phần chưa có kệ (cam)
+ * hoặc "Đủ kệ" (xanh).
+ */
+function NoiXep({ ds, chua }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+      {ds.map((x) => (
+        <span key={x.ma} className="inline-flex h-5 items-center gap-1 whitespace-nowrap rounded bg-slate-100 px-1.5 text-[11px] text-slate-600">
+          <CornerDownRight className="size-3" aria-hidden="true" />
+          <span className="font-mono font-semibold text-bo-foreground">{x.ma}</span>×{soVN(x.so)}
+        </span>
+      ))}
+      {chua > 0 ? (
+        <span className="inline-flex h-5 items-center whitespace-nowrap rounded bg-bo-warning-soft px-1.5 text-[11px] font-semibold text-bo-warning ring-1 ring-amber-200">
+          {t("Chưa có kệ {{so}}", { so: soVN(chua) })}
+        </span>
+      ) : (
+        <span className="inline-flex h-5 items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-bo-success">
+          <CircleCheck className="size-3" aria-hidden="true" />
+          {t("Đủ kệ")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * `keTheoLo`: `{ [loHangId]: [{ ma, so }] }` lô đã xếp vào kệ đích nào; `coDich`: lượt đã có kệ đích (hiện dòng phụ
+ * dưới các lô đang chọn). `onChotSo(dong)`: rời ô số lượng.
+ */
+export default function CotTuKe({ ke, chon, loiDong, noiBat, keTheoLo = {}, coDich = false, onDatSo, onChotSo, onXong, onChonTatCa, onBoChon, onDoiKe }) {
   const coChon = Object.values(chon).some((v) => soNguyen(v) > 0);
   const chonDuoc = ke.dong.some((d) => d.khaDung > 0 && !d.khoaKiemKe);
-  const daChon = ke.dong.reduce((s, d) => s + soNguyen(chon[d.loHangId]), 0);
+  const daXep = (id) => (keTheoLo[id] ?? []).reduce((s, x) => s + x.so, 0);
+  const daChon = ke.dong.reduce((s, d) => s + Math.max(soNguyen(chon[d.loHangId]), daXep(d.loHangId)), 0);
   const khaDung = ke.dong.reduce((s, d) => s + (d.khoaKiemKe ? 0 : Math.max(0, d.khaDung)), 0);
   return (
     <div className="min-w-0" role="group" aria-labelledby="ck-tu-ke">
@@ -98,7 +142,7 @@ export default function CotTuKe({ ke, chon, loiDong, noiBat, onDatSo, onXong, on
           </button>
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-bo-border bg-bo-surface-subtle px-4 py-2 text-[13px] text-bo-muted">
+      <div className="flex min-h-10 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-bo-border bg-bo-surface-subtle px-4 py-1.5 text-[13px] text-bo-muted">
         <span>
           {t("Đã chọn")} <b className="font-semibold tabular-nums text-bo-heading">{soVN(daChon)}</b>
           {" / "}
@@ -118,7 +162,9 @@ export default function CotTuKe({ ke, chon, loiDong, noiBat, onDatSo, onXong, on
           <span role="columnheader" className={`${TH} text-right`}>{t("Chuyển")}</span>
         </div>
         {ke.dong.map((d) => {
-          const so = soNguyen(chon[d.loHangId]);
+          const noi = keTheoLo[d.loHangId] ?? [];
+          const xep = noi.reduce((s, x) => s + x.so, 0);
+          const so = Math.max(soNguyen(chon[d.loHangId]), xep);
           const loi = loiDong[d.loHangId];
           const khoa = d.khoaKiemKe;
           const oChuyen = khoa ? (
@@ -126,7 +172,15 @@ export default function CotTuKe({ ke, chon, loiDong, noiBat, onDatSo, onXong, on
           ) : d.khaDung <= 0 ? (
             <span className="text-xs text-bo-muted">{t("Chờ nhặt hết")}</span>
           ) : (
-            <OSoLuong dong={d} giaTri={chon[d.loHangId] ?? ""} onDoi={(v) => onDatSo(d, v)} onXong={onXong} loi={Boolean(loi)} />
+            <OSoLuong
+              dong={d}
+              giaTri={chon[d.loHangId] ?? ""}
+              xep={xep}
+              onDoi={(v) => onDatSo(d, v)}
+              onChot={() => onChotSo?.(d)}
+              onXong={onXong}
+              loi={Boolean(loi)}
+            />
           );
           return (
             <div
@@ -148,6 +202,7 @@ export default function CotTuKe({ ke, chon, loiDong, noiBat, onDatSo, onXong, on
                     <span className="font-mono">{d.maSku}</span> · {t("Lô")} <span className="font-mono text-bo-foreground">{d.maLo}</span>
                     {d.ngayNhap ? <> · {t("nhập {{ngay}}", { ngay: new Date(d.ngayNhap).toLocaleDateString("vi-VN") })}</> : null}
                   </p>
+                  {coDich && so > 0 ? <NoiXep ds={noi} chua={so - xep} /> : null}
                 </div>
               </div>
               {/* Điện thoại: số khả dụng (kèm chờ nhặt nếu có) bên trái, ô chuyển bên phải */}

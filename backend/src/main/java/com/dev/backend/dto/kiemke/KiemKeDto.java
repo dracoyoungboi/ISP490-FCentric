@@ -102,9 +102,10 @@ public final class KiemKeDto {
 
     /**
      * Một kệ ở sơ đồ khóa. {@code khoa}: toan_ke · theo_lo · null. {@code trangThai}: trạng thái vận hành lưu ở kệ
-     * (HOAT_DONG, DAY_HANG, BAO_TRI, KHOA_KIEM_KE).
+     * (HOAT_DONG, DAY_HANG, BAO_TRI, KHOA_KIEM_KE). {@code choNhap}: số đạt của lô đã khóa vào kệ ở phiếu nhập chưa
+     * nhập kho — đã giữ chỗ trên kệ, chỗ trống = sucChua − dangChua − choNhap.
      */
-    public record KeSoDo(Integer id, String ma, String trangThai, Integer sucChua, int dangChua, String khoa,
+    public record KeSoDo(Integer id, String ma, String trangThai, Integer sucChua, int dangChua, int choNhap, String khoa,
                          List<Ma> dot, List<LoTrenKe> lo) {
     }
 

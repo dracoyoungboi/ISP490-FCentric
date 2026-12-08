@@ -13,7 +13,7 @@ import { t, tDuLieu } from "@/i18n";
 import ChuGiaiMucDay from "@/components/mat-bang/ChuGiaiMucDay";
 import { mucDay, toneMucDay } from "@/constants/nhapKho";
 import { viTriKe } from "./nhanKe";
-import { KE_NGUON_KHONG_CHON, conTrongCua, keCanXuLy, khopLocNguon, layDuocCua, loaiKeDich, loaiKeNguon, tomTatKhu, xepSoDoKe } from "./chuyenKe";
+import { KE_NGUON_KHONG_CHON, PHAN_TRAM_VUOT, toiDaVuotCua, conTrongCua, keCanXuLy, khopLocNguon, layDuocCua, loaiKeDich, loaiKeNguon, tomTatKhu, xepSoDoKe } from "./chuyenKe";
 
 /*
  * Sơ đồ kệ của màn Chuyển kệ nội bộ: khu → dãy → lưới hàng × tầng (tầng cao ở trên), cùng dáng ô với sơ đồ ở trang Vị
@@ -722,9 +722,9 @@ function ODich({ ke, loai, goiY, daChon, ban, onChon, nav }) {
       aria-pressed={daChon ? true : undefined}
       title={
         loai === "day"
-          ? t("{{ma}} đã đầy: quản lý kho vẫn cất vượt được", {
-              ma: ke.maViTri,
-            })
+          ? toiDaVuotCua(ke) > 0
+            ? t("{{ma}} đã đầy: quản lý kho cất vượt được tối đa {{so}}", { ma: ke.maViTri, so: soVN(toiDaVuotCua(ke)), count: toiDaVuotCua(ke) })
+            : t("{{ma}} đã đầy, đã vượt tối đa {{pt}}% sức chứa", { ma: ke.maViTri, pt: PHAN_TRAM_VUOT })
           : ke.maViTri
       }
       onMouseDown={giuOQuet}
@@ -808,8 +808,9 @@ export function SoDoKeDich({ ds, keNguonId, can, goiY, phan, ban, capNhatLuc, da
         {dem.day ? (
           <span className="flex items-center gap-1.5">
             <span className="size-3 rounded-[3px] border border-bo-border bg-bo-surface-subtle" aria-hidden="true" />
-            {t("{{so}} kệ đầy · quản lý kho cất vượt được", {
+            {t("{{so}} kệ đầy · quản lý kho cất vượt tối đa {{pt}}%", {
               so: soVN(dem.day),
+              pt: PHAN_TRAM_VUOT,
               count: dem.day,
             })}
           </span>

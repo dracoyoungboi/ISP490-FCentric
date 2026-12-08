@@ -12,7 +12,7 @@ import { LY_DO_CHUYEN_KE, TOI_DA_GHI_CHU } from "./chuyenKe";
  * Nút "Lý do": mở danh sách lý do chọn nhanh (BA: dồn kệ, đón hàng mới, bảo trì) và ô ghi chú thêm. Lý do lưu bằng
  * tiếng Việt (ghép "Lý do · ghi chú" khi gửi), dịch lúc hiện. Đóng hộp thì trả tiêu điểm về ô quét (`onDong`).
  */
-function NutLyDo({ lyDo, onLyDo, ghiChu, onGhiChu, onDong }) {
+function NutLyDo({ lyDo, onLyDo, ghiChu, onGhiChu, onDong, canLyDo }) {
   const [mo, setMo] = useState(false);
   // Đóng do bấm ra ngoài (vd. vào ô số lượng): để tiêu điểm ở chỗ vừa bấm, không kéo về ô quét
   const bamNgoai = useRef(false);
@@ -25,14 +25,16 @@ function NutLyDo({ lyDo, onLyDo, ghiChu, onGhiChu, onDong }) {
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          aria-label={lyDo ? t("Lý do: {{lyDo}}", { lyDo: t(lyDo) }) : t("Thêm lý do")}
+          aria-label={lyDo ? t("Lý do: {{lyDo}}", { lyDo: t(lyDo) }) : canLyDo ? t("Cần lý do cất vượt") : t("Thêm lý do")}
+          aria-invalid={canLyDo || undefined}
           className={cn(
             "h-10 max-w-[240px] gap-2 border-bo-border bg-bo-surface px-3 hover:bg-bo-surface-subtle",
             lyDo || coGhiChu ? "text-bo-foreground" : "text-bo-muted",
+            canLyDo && "border-bo-danger text-bo-danger hover:bg-red-50",
             mo && "border-bo-primary",
           )}
         >
-          <Tag className="size-4 shrink-0 text-bo-muted" aria-hidden="true" />
+          <Tag className={cn("size-4 shrink-0", canLyDo ? "text-bo-danger" : "text-bo-muted")} aria-hidden="true" />
           <span className="min-w-0 truncate">
             {lyDo ? (
               <>
@@ -41,6 +43,8 @@ function NutLyDo({ lyDo, onLyDo, ghiChu, onGhiChu, onDong }) {
               </>
             ) : coGhiChu ? (
               t("Có ghi chú")
+            ) : canLyDo ? (
+              t("Cần lý do cất vượt")
             ) : (
               t("Thêm lý do")
             )}
@@ -105,7 +109,7 @@ function NutLyDo({ lyDo, onLyDo, ghiChu, onGhiChu, onDong }) {
             value={ghiChu}
             maxLength={toiDa}
             onChange={(e) => onGhiChu(e.target.value)}
-            placeholder={t("Không bắt buộc")}
+            placeholder={canLyDo ? t("Chọn lý do ở trên hoặc ghi lý do cất vượt") : t("Không bắt buộc")}
             className={cn(O_NHAP_NHIEU_DONG, "min-h-[60px]")}
           />
           {ghiChu.length > toiDa - 40 ? (
@@ -121,10 +125,12 @@ function NutLyDo({ lyDo, onLyDo, ghiChu, onGhiChu, onDong }) {
 
 /**
  * Chân khối lượt chuyển (dính đáy khi khối dài hơn màn hình): tiến độ "đã có kệ đích", nút Lý do và nút
- * "Xác nhận chuyển kệ". `tong`: số đang chọn; `coCho`: số đã có kệ đích; `coVuot`: có kệ cất vượt sức chứa.
- * `onChuyenPhan`: khi chỉ một phần có chỗ (kho không đủ chỗ cho cả giỏ), chuyển phần đó trước, phần còn lại ở lại kệ.
+ * "Xác nhận chuyển kệ". `tong`: số đang chọn; `coCho`: số đã có kệ đích; `coVuot`: có kệ cất vượt sức chứa;
+ * `canLyDo`: có kệ cất vượt mà chưa có lý do — nút Lý do tô đỏ, hai nút chuyển khóa tới khi chọn lý do / ghi chú.
+ * `onChuyenPhan`: khi chỉ một phần có chỗ (kho không đủ chỗ cho cả giỏ), chuyển phần đó trước, phần còn lại ở lại kệ
+ * (`khoaChuyenPhan`: khóa nút này).
  */
-export default function ThanhXacNhan({ tong, coCho, san, dangGui, coVuot, lyDo, onLyDo, ghiChu, onGhiChu, onDongLyDo, onXacNhan, onChuyenPhan }) {
+export default function ThanhXacNhan({ tong, coCho, san, dangGui, coVuot, canLyDo, lyDo, onLyDo, ghiChu, onGhiChu, onDongLyDo, onXacNhan, onChuyenPhan, khoaChuyenPhan }) {
   const du = tong > 0 && coCho >= tong;
   const phanTram = tong > 0 ? Math.min(100, (coCho / tong) * 100) : 0;
   const { mocRef, dinh } = useDinhDay();
@@ -149,9 +155,10 @@ export default function ThanhXacNhan({ tong, coCho, san, dangGui, coVuot, lyDo, 
                 <span className={du && !coVuot ? "text-bo-success" : "text-bo-muted"}>{t("sản phẩm đã có kệ đích", { count: tong })}</span>
                 {du ? (
                   coVuot ? (
-                    <span className="inline-flex items-center gap-1 text-bo-warning">
+                    // Nút Lý do đỏ "Cần lý do cất vượt" đã nói việc phải làm: ở đây chỉ đánh dấu, đọc được bằng trình đọc màn hình
+                    <span className={cn("inline-flex", canLyDo ? "text-bo-danger" : "text-bo-warning")} title={t("có kệ cất vượt sức chứa")}>
                       <TriangleAlert className="size-4" aria-hidden="true" />
-                      {t("có kệ cất vượt sức chứa")}
+                      <span className="sr-only">{t("có kệ cất vượt sức chứa")}</span>
                     </span>
                   ) : (
                     <CircleCheck className="size-4 text-bo-success" aria-hidden="true" />
@@ -177,12 +184,12 @@ export default function ThanhXacNhan({ tong, coCho, san, dangGui, coVuot, lyDo, 
           )}
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
-          {tong > 0 ? <NutLyDo lyDo={lyDo} onLyDo={onLyDo} ghiChu={ghiChu} onGhiChu={onGhiChu} onDong={onDongLyDo} /> : null}
+          {tong > 0 ? <NutLyDo lyDo={lyDo} onLyDo={onLyDo} ghiChu={ghiChu} onGhiChu={onGhiChu} onDong={onDongLyDo} canLyDo={canLyDo} /> : null}
           {onChuyenPhan && coCho > 0 && coCho < tong ? (
             <Button
               variant="outline"
               onClick={onChuyenPhan}
-              disabled={dangGui}
+              disabled={dangGui || khoaChuyenPhan}
               className="h-10 gap-2 border-bo-border bg-bo-surface px-3 text-bo-foreground hover:bg-bo-surface-subtle max-sm:h-11"
             >
               {t("Chỉ chuyển {{so}} đã có chỗ", { so: soVN(coCho), count: coCho })}

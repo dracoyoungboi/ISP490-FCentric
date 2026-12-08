@@ -417,11 +417,33 @@ public class ViTriKhoServiceImpl implements ViTriKhoService {
             viTri.setKhuVucKho(khuMoi);
         }
 
+        // Sức chứa mới không nhỏ hơn số đã chiếm kệ: đang chứa + hàng chờ nhập (lô đã khóa vào kệ ở phiếu chưa nhập kho).
+        // Hạ thấp hơn thì kệ thành vượt sức chứa mà không ai cất vượt
+        if (request.getSucChua() != null && request.getSucChua() > 0
+                && !request.getSucChua().equals(viTri.getSucChuaToiDa())) {
+            Integer dangCo = tonKhoViTriRepository.sumDangChuaByViTriId(viTri.getId());
+            Long choCo = chiTietPhieuNhapKhoRepository.sumChoNhapTheoViTri(viTri.getId(), null);
+            int dang = Math.max(0, dangCo == null ? 0 : dangCo);
+            int cho = choCo == null ? 0 : choCo.intValue();
+            if (request.getSucChua() < dang + cho) {
+                throw new CommonException(HttpStatus.BAD_REQUEST, ThongDiep.of("chungTuKho.sucChuaNhoHonDangChua",
+                        viTri.getMaViTri(), dang, cho, dang + cho));
+            }
+        }
         if (request.getSucChua() != null && request.getSucChua() > 0) {
             viTri.setSucChuaToiDa(request.getSucChua());
         }
         if (request.getTrangThai() != null && !request.getTrangThai().isBlank()) {
             viTri.setTrangThai(request.getTrangThai());
+        }
+        // Đầy hàng / Hoạt động đi theo số đang chứa so với sức chứa (như sau chuyển kệ): tăng sức chứa kệ đang đầy thì kệ
+        // về Hoạt động, hạ sức chứa xuống đúng bằng số đang chứa thì kệ thành Đầy hàng. Bảo trì giữ nguyên
+        String ttSau = viTri.getTrangThai();
+        Integer sucSau = viTri.getSucChuaToiDa();
+        if (sucSau != null && sucSau > 0
+                && (ttSau == null || IKiemKe.KE_HOAT_DONG.equals(ttSau) || IKiemKe.KE_DAY_HANG.equals(ttSau))) {
+            Integer dangSau = tonKhoViTriRepository.sumDangChuaByViTriId(viTri.getId());
+            viTri.setTrangThai(dangSau != null && dangSau >= sucSau ? IKiemKe.KE_DAY_HANG : IKiemKe.KE_HOAT_DONG);
         }
 
         ViTriKho saved = viTriKhoRepository.save(viTri);
