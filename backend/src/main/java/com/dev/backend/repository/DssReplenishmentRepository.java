@@ -1,5 +1,6 @@
 package com.dev.backend.repository;
 
+import com.dev.backend.constant.variables.ITrangThaiDonBanHang;
 import com.dev.backend.services.impl.dss.DssPolicyEngine.SkuRawInput;
 import com.dev.backend.utils.PublicAssetUrl;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -55,8 +56,6 @@ public class DssReplenishmentRepository {
             String tenDanhMuc,
             String anh,
             long onHand,
-            long outgoing,
-            long ftu,
             boolean daTungNhap,
             BigDecimal donGiaNhapGanNhat
     ) {}
@@ -102,7 +101,7 @@ public class DssReplenishmentRepository {
      * tổng hợp trên toàn bộ các kho đang hoạt động ({@code trang_thai = 1} và loại trừ {@code KHO_TRANSIT}).
      */
     public List<SkuRawInput> loadRawInputsAllWarehouses(int observationDaysN, int leadTimeSampleM, LocalDate todayVn) {
-        // Cụm SQL 1: Lấy toàn bộ biến thể đang bán kèm tồn tổng hợp (onHand, outgoing, ftu) trên mọi kho active
+        // Cụm SQL 1: Lấy toàn bộ biến thể đang bán kèm tồn thực (onHand) trên mọi kho active
         List<VariantStockRow> variants = loadVariantsWithStockAllWarehouses();
         if (variants.isEmpty()) {
             return List.of();
@@ -111,6 +110,8 @@ public class DssReplenishmentRepository {
         List<Integer> bienTheIds = variants.stream().map(VariantStockRow::bienTheId).toList();
         // Cụm SQL 2: Tổng hợp hàng đang về từ đơn mua hàng (don_mua_hang trang_thai 3, 5)
         Map<Integer, Long> incomingMap = loadIncomingAllWarehouses();
+        // Cụm SQL 2b: Tổng hợp hàng đang giữ cho đơn bán chưa xuất kho hết (khớp công thức Báo cáo tồn kho)
+        Map<Integer, Long> outgoingMap = loadOutgoingAllWarehouses();
         // Cụm SQL 3: Lấy số yêu cầu mua hàng đang mở (yeu_cau_mua_hang) để tránh tạo PR trùng
         Map<Integer, TongQuanVaiTroRepository.YeuCauMo> openPrMap = vaiTroRepo.yeuCauMoTheoBienThe(bienTheIds);
         // Cụm SQL 4: Đo Lead Time giao hàng thực tế (ngay_nhap - ngay_dat_hang) qua M phiếu nhập gần nhất
@@ -195,6 +196,10 @@ public class DssReplenishmentRepository {
         List<SkuRawInput> results = new ArrayList<>(variants.size());
         for (VariantStockRow v : variants) {
             TongQuanVaiTroRepository.YeuCauMo pr = openPrMap.get(v.bienTheId());
+            long onHand = v.onHand();
+            long outgoing = Math.max(0L, outgoingMap.getOrDefault(v.bienTheId(), 0L));
+            long incoming = incomingMap.getOrDefault(v.bienTheId(), 0L);
+            long ftu = onHand + incoming - outgoing;
             results.add(new SkuRawInput(
                     v.sanPhamId(),
                     v.bienTheId(),
@@ -207,10 +212,10 @@ public class DssReplenishmentRepository {
                     v.tenChatLieu(),
                     v.tenDanhMuc(),
                     v.anh(),
-                    v.onHand(),
-                    v.outgoing(),
-                    incomingMap.getOrDefault(v.bienTheId(), 0L),
-                    v.ftu(),
+                    onHand,
+                    outgoing,
+                    incoming,
+                    ftu,
                     v.daTungNhap(),
                     dailySeriesMap.getOrDefault(v.bienTheId(), new double[n]),
                     revenueNMap.getOrDefault(v.bienTheId(), 0L),
@@ -342,7 +347,7 @@ public class DssReplenishmentRepository {
     }
 
     /**
-     * SQL 1: Lấy toàn bộ biến thể đang kinh doanh (trang_thai = 1, sp 0/1) kèm tổng tồn OnHand / Đã đặt / Khả dụng FTU
+     * SQL 1: Lấy toàn bộ biến thể đang kinh doanh (trang_thai = 1, sp 0/1) kèm tổng tồn thực (OnHand)
      * cộng gộp từ tất cả kho đang hoạt động (trừ KHO_TRANSIT) và đơn giá nhập gần nhất làm dữ liệu gốc cho DSS.
      */
     private List<VariantStockRow> loadVariantsWithStockAllWarehouses() {
@@ -358,8 +363,6 @@ public class DssReplenishmentRepository {
                                      ORDER BY COALESCE(a.anh_chinh, 0) = 1 DESC, a.id LIMIT 1)
                                ) AS anh,
                                COALESCE(t.on_hand, 0) AS on_hand,
-                               COALESCE(t.outgoing, 0) AS outgoing,
-                               COALESCE(t.ftu, 0) AS ftu,
                                CASE WHEN t.bien_the_id IS NULL THEN 0 ELSE 1 END AS da_tung_nhap,
                                COALESCE(
                                    (SELECT lh.gia_von FROM lo_hang lh
@@ -376,9 +379,7 @@ public class DssReplenishmentRepository {
                         LEFT JOIN chat_lieu cl        ON cl.id = bt.chat_lieu_id
                         LEFT JOIN (
                             SELECT lh.bien_the_san_pham_id AS bien_the_id,
-                                   SUM(tk.so_luong_ton) AS on_hand,
-                                   SUM(COALESCE(tk.so_luong_da_dat, 0)) AS outgoing,
-                                   SUM(tk.so_luong_kha_dung) AS ftu
+                                   SUM(tk.so_luong_ton) AS on_hand
                             FROM ton_kho_theo_lo tk
                             JOIN lo_hang lh ON lh.id = tk.lo_hang_id
                             JOIN kho k      ON k.id = tk.kho_id AND k.trang_thai = 1 AND k.ma_kho <> 'KHO_TRANSIT'
@@ -400,15 +401,13 @@ public class DssReplenishmentRepository {
                         rs.getString("ten_danh_muc"),
                         PublicAssetUrl.toHttps(rs.getString("anh")),
                         roundLong(rs.getBigDecimal("on_hand")),
-                        roundLong(rs.getBigDecimal("outgoing")),
-                        roundLong(rs.getBigDecimal("ftu")),
                         rs.getInt("da_tung_nhap") == 1,
                         rs.getBigDecimal("don_gia_nhap")));
     }
 
     /**
      * SQL 2: Cộng tổng số lượng hàng đang trên đường về (Incoming = đã đặt - đã nhận) từ bảng don_mua_hang
-     * ở trạng thái đang xử lý/đã duyệt (3, 5) để công thức DSS trừ ra, tránh đặt trùng hàng đang về.
+     * ở trạng thái đang xử lý/đã duyệt (3, 5) để đưa vào công thức Khả dụng {@code FTU = OnHand + Incoming - Outgoing}.
      */
     private Map<Integer, Long> loadIncomingAllWarehouses() {
         Map<Integer, Long> map = new HashMap<>();
@@ -425,6 +424,45 @@ public class DssReplenishmentRepository {
                 rs -> {
                     map.put(rs.getInt("bien_the_san_pham_id"), roundLong(rs.getBigDecimal("dang_ve")));
                 });
+        return map;
+    }
+
+    /**
+     * SQL 2b: Tính số lượng đang giữ cho đơn bán hàng (Outgoing) khớp Báo cáo tồn kho:
+     * tổng {@code so_luong_dat} của đơn ở trạng thái {@link ITrangThaiDonBanHang#DANG_GIU_HANG}
+     * trừ đi phần {@code so_luong_xuat} đã xuất kho thực tế trên các phiếu xuất hoàn tất ({@code trang_thai = 3}).
+     */
+    private Map<Integer, Long> loadOutgoingAllWarehouses() {
+        Map<Integer, Long> map = new HashMap<>();
+        MapSqlParameterSource params = new MapSqlParameterSource("giuHang", ITrangThaiDonBanHang.DANG_GIU_HANG);
+        jdbc.query("""
+                        SELECT x.bien_the_id, COALESCE(SUM(x.delta), 0) AS outgoing
+                        FROM (
+                            SELECT ct.bien_the_san_pham_id AS bien_the_id,
+                                   COALESCE(SUM(ct.so_luong_dat), 0) AS delta
+                            FROM chi_tiet_don_ban_hang ct
+                            JOIN don_ban_hang d ON d.id = ct.don_ban_hang_id
+                            JOIN kho kx ON kx.id = d.kho_xuat_id AND kx.trang_thai = 1 AND kx.ma_kho <> 'KHO_TRANSIT'
+                            WHERE d.loai_chung_tu = 'don_ban_hang'
+                              AND d.trang_thai IN (:giuHang)
+                            GROUP BY ct.bien_the_san_pham_id
+                            UNION ALL
+                            SELECT ctpx.bien_the_san_pham_id AS bien_the_id,
+                                   -COALESCE(SUM(ctpx.so_luong_xuat), 0) AS delta
+                            FROM chi_tiet_phieu_xuat_kho ctpx
+                            JOIN phieu_xuat_kho px ON px.id = ctpx.phieu_xuat_kho_id
+                            JOIN don_ban_hang d ON d.id = px.don_ban_hang_id
+                            JOIN kho kx ON kx.id = d.kho_xuat_id AND kx.trang_thai = 1 AND kx.ma_kho <> 'KHO_TRANSIT'
+                            WHERE ctpx.lo_hang_id IS NOT NULL
+                              AND px.trang_thai = 3
+                              AND d.loai_chung_tu = 'don_ban_hang'
+                              AND d.trang_thai IN (:giuHang)
+                            GROUP BY ctpx.bien_the_san_pham_id
+                        ) x
+                        GROUP BY x.bien_the_id
+                        """,
+                params,
+                rs -> map.put(rs.getInt("bien_the_id"), Math.max(0L, roundLong(rs.getBigDecimal("outgoing")))));
         return map;
     }
 
