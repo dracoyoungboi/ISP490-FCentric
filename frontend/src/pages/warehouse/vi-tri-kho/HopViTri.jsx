@@ -97,7 +97,17 @@ function NoiDung({ khoId, khuVucs, viTris, viTriSua, khuMacDinh, onDong, onDaLuu
     }
   }
   if (!Number.isInteger(sc) || sc < 1) loi.sucChua = t("Sức chứa là số nguyên từ 1.");
-  else if (sua && sc < dangChua) loi.sucChua = t("Kệ đang chứa {{dangChua}} sản phẩm, sức chứa không được nhỏ hơn.", { count: Number(dangChua) || 0, dangChua: dinhDangSo(dangChua) });
+  // Sức chứa mới không nhỏ hơn số đã chiếm kệ (đang chứa + chờ nhập), cùng luật máy chủ. Giữ nguyên sức chứa thì không
+  // kiểm: kệ đang vượt (kiểm kê đếm dư, quản lý kho cất vượt) vẫn sửa được khu vực, trạng thái
+  else if (sua && sc !== Number(viTriSua?.sucChua) && sc < dangChua + choNhap) {
+    loi.sucChua = choNhap > 0
+      ? t("Kệ đang chứa {{dangChua}} và chờ nhập {{choNhap}} sản phẩm, sức chứa tối thiểu {{toiThieu}}.", {
+          dangChua: dinhDangSo(dangChua),
+          choNhap: dinhDangSo(choNhap),
+          toiThieu: dinhDangSo(dangChua + choNhap),
+        })
+      : t("Kệ đang chứa {{dangChua}} sản phẩm, sức chứa không được nhỏ hơn.", { count: Number(dangChua) || 0, dangChua: dinhDangSo(dangChua) });
+  }
   const hopLe = Object.keys(loi).length === 0;
 
   const luu = async () => {
@@ -231,7 +241,13 @@ function NoiDung({ khoId, khuVucs, viTris, viTriSua, khuMacDinh, onDong, onDaLuu
           nhan={t("Sức chứa tối đa")}
           htmlFor="vt-suc-chua"
           loi={loiHien.sucChua}
-          goiY={sua ? t("Đang chứa {{dangChua}} sản phẩm", { count: Number(dangChua) || 0, dangChua: dinhDangSo(dangChua) }) : t("Số sản phẩm tối đa trên một vị trí")}
+          goiY={
+            !sua
+              ? t("Số sản phẩm tối đa trên một vị trí")
+              : choNhap > 0
+                ? t("Đang chứa {{dangChua}} · chờ nhập {{choNhap}}", { dangChua: dinhDangSo(dangChua), choNhap: dinhDangSo(choNhap) })
+                : t("Đang chứa {{dangChua}} sản phẩm", { count: Number(dangChua) || 0, dangChua: dinhDangSo(dangChua) })
+          }
         >
           <input
             id="vt-suc-chua"
