@@ -1120,12 +1120,10 @@
   "{{ma}} · {{den}} nhận {{nhan}}/{{gui}} cái": "{{ma}} · {{den}} received {{nhan}}/{{gui}} units",
   "Hàng trả chờ cất lên kệ": "Returns waiting to be shelved",
   "lệnh": "tasks",
-  "{{so}} cái chưa bán được · lâu nhất chờ {{lau}}": "{{so}} units not sellable yet · oldest waiting {{lau}}",
   "Đợt kiểm kê chờ duyệt": "Stock takes awaiting approval",
   "{{ma}} · {{kho}}, đếm xong {{ngay}}": "{{ma}} · {{kho}}, counted {{ngay}}",
   "{{ma}} · {{kho}}": "{{ma}} · {{kho}}",
   "Hàng lỗi chờ trả nhà cung cấp": "Defective goods to return to suppliers",
-  "{{kho}} · {{so}} cái chờ xuất trả": "{{kho}} · {{so}} units waiting to go back",
   "trễ {{lau}}": "{{lau}} late",
   "{{ma}} và {{con}} phiếu khác": "{{ma}} and {{con}} more",
   "lâu nhất chờ {{lau}}": "oldest waiting {{lau}}",
@@ -1399,5 +1397,11 @@
   "Số cái ít nhất nên có sẵn ở kho này. Còn bằng hoặc ít hơn mức này là Sắp hết. Là mức đặt ở sản phẩm; sản phẩm để trống thì dùng mức mặc định ({{nguong}} cái).": "The fewest units this warehouse should keep. At or below this level counts as Low. It is the level set on the product; if the product leaves it blank, the default ({{nguong}} units) applies.",
   "sắp hết hàng": "low stock",
   " (hết hàng)": " (out of stock)",
-  " (sắp hết hàng)": " (low stock)"
+  " (sắp hết hàng)": " (low stock)",
+  "{{n}} lệnh · {{so}} cái chưa bán được · lâu nhất chờ {{lau}}_one": "{{n}} task · {{so}} units not sellable yet · oldest waiting {{lau}}",
+  "{{n}} lệnh · {{so}} cái chưa bán được · lâu nhất chờ {{lau}}_other": "{{n}} tasks · {{so}} units not sellable yet · oldest waiting {{lau}}",
+  "{{n}} lô · {{so}} cái_one": "{{n}} lot · {{so}} units",
+  "{{n}} lô · {{so}} cái_other": "{{n}} lots · {{so}} units",
+  "{{n}} biên bản · {{so}} cái chờ xuất trả_one": "{{n}} return slip · {{so}} units waiting to go back",
+  "{{n}} biên bản · {{so}} cái chờ xuất trả_other": "{{n}} return slips · {{so}} units waiting to go back"
 }
