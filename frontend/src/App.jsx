@@ -122,6 +122,8 @@ const QuotationRequestCreate = taiTrang(() => import("./pages/order/QuotationReq
 const PurchaseOrderCreateManual = taiTrang(() => import("./pages/order/PurchaseOrderCreateManual"));
 const PurchaseRequestList = taiTrang(() => import("./pages/order/PurchaseRequestList"));
 const DssReplenishmentPage = taiTrang(() => import("./pages/order/DssReplenishmentPage"));
+// Màn Gợi ý nhập hàng bản cũ: chỉ vào bằng tay qua /purchase-requests/dss1 (không có trên menu), giữ để đối chiếu màn mới
+const DssReplenishmentPageCu = taiTrang(() => import("./pages/order/DssReplenishmentPageCu"));
 const CreatePurchaseRequestPage = taiTrang(() => import("./pages/order/CreatePurchaseRequestPage"));
 const SendQuotationRequestPage = taiTrang(() => import("./pages/order/SendQuotationRequestPage"));
 const PurchaseRequestDetail = taiTrang(() => import("./pages/order/PurchaseRequestDetail"));
@@ -317,6 +319,7 @@ const CAY_DUONG_DAN = (
       <Route element={<RequireRole roles={VAI_TRO_XEM_YEU_CAU_NHAP} />}>
         <Route path="/purchase-requests" element={<PurchaseRequestList />} />
         <Route path="/purchase-requests/dss" element={<DssReplenishmentPage />} />
+        <Route path="/purchase-requests/dss1" element={<DssReplenishmentPageCu />} />
       </Route>
       {/* Yêu cầu báo giá (danh sách, chi tiết): nhân viên mua hàng; quản lý kho xem để so báo giá trước khi chốt đơn mua.
           Máy chủ bỏ giá mua với vai trò không xem đơn mua và màn tự ẩn cột giá */}

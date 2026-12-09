@@ -360,6 +360,11 @@ export default function BackofficeLayout({ metaCoDinh = null }) {
             title: t("Gợi ý nhập hàng"),
         },
         {
+            key: "PURCHASE_REQUESTS_DSS_CU",
+            match: (path) => path === "/purchase-requests/dss1",
+            title: t("Gợi ý nhập hàng (bản cũ)"),
+        },
+        {
             key: "PURCHASE_ORDER_CREATE",
             match: (path) => path === "/purchase-orders/create",
             title: t("Tạo đơn mua hàng"),
