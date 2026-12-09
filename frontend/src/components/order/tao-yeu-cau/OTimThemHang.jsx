@@ -197,7 +197,7 @@ export default function OTimThemHang({ dsHang, chiMuc, dong, khoa = false, onThe
                       <span className="block break-all font-mono text-xs leading-4 text-bo-muted">{bt.maSku}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-3.5 text-xs leading-4 tabular-nums">
-                      <span className="text-bo-muted">{t("Khả dụng {{khaDung}}", { khaDung: soVN(bt.khaDung) })}</span>
+                      <span className="text-bo-muted">{t("Tồn khả dụng {{khaDung}}", { khaDung: soVN(bt.khaDung) })}</span>
                       <span className={cn("min-w-11 text-right", daCo != null ? "text-bo-muted" : "font-medium text-bo-primary")}>
                         {daCo != null ? t("Đang có {{daCo}} · +1", { daCo: soVN(daCo) }) : t("Thêm")}
                       </span>

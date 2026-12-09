@@ -86,7 +86,7 @@ export default function LuoiNhapSoLuong({ sanPham, dong, onDoiO, onBoSanPham, ph
                                 disabled={khoa}
                                 onChange={(e) => onDoiO?.(o.bienThe.bienTheId, e.target.value)}
                                 aria-label={t("Số lượng nhập {{tenSanPham}}, màu {{tenMau}}, cỡ {{kichCo}}", { tenSanPham: dau?.tenSanPham, tenMau: h.tenMau, kichCo: o.kichCo })}
-                                title={[o.bienThe.maSku, o.bienThe.soLuongDeXuat > 0 ? t("đề xuất {{soLuongDeXuat}}", { soLuongDeXuat: soVN(o.bienThe.soLuongDeXuat) }) : ""].filter(Boolean).join(" · ")}
+                                title={[o.bienThe.maSku, o.bienThe.soLuongDeXuat > 0 ? t("số đặt {{soLuongDeXuat}}", { soLuongDeXuat: soVN(o.bienThe.soLuongDeXuat) }) : ""].filter(Boolean).join(" · ")}
                                 className={cn(O_NHAP, "ml-auto block h-8 w-16 px-2 text-right tabular-nums", o.soLuong === "" ? "bg-bo-surface-subtle/60" : "font-semibold")}
                               />
                               <span className={cn("mt-0.5 block text-[11px] leading-[14px]", o.bienThe.soLuongDeXuat > 0 ? "font-medium text-bo-warning" : "text-bo-muted")}>

@@ -268,13 +268,13 @@ export default function CreatePurchaseRequestPage() {
       if (caSp[0]) toast.info(t("Đã có đủ {{soBienThe}} biến thể của {{tenSanPham}} trong yêu cầu", { count: caSp.length, soBienThe: soVN(caSp.length), tenSanPham: caSp[0].tenSanPham }));
       return;
     }
-    // Mã sắp hết lấy theo số đề xuất, mã còn hàng để 1 cho người lập sửa (số đề xuất đang là của kho cũ thì để 1 cả)
+    // Mã cần đặt lấy theo số đặt, mã còn hàng để 1 cho người lập sửa (số đặt đang là của kho cũ thì để 1 cả)
     const theoDeXuat = (bt) => !duLieuCu && bt.soLuongDeXuat > 0;
     setDong((cu) => themNhieu(cu, ds.map((bt) => ({ bienTheId: bt.bienTheId, soLuong: theoDeXuat(bt) ? bt.soLuongDeXuat : 1 })), "giu").dong);
     toSang(ds[0].bienTheId);
     if (cheDo === "luoi") denTrangLuoi(ds[0].bienTheId);
     toast.success(t("Đã thêm {{soBienThe}} biến thể của {{tenSanPham}}", { count: ds.length, soBienThe: soVN(ds.length), tenSanPham: ds[0].tenSanPham }), {
-      description: duLieuCu ? t("Mỗi mã 1 (đang tải số liệu của kho vừa chọn).") : t("Mã sắp hết lấy theo số đề xuất, còn lại mỗi mã 1."),
+      description: duLieuCu ? t("Mỗi mã 1 (đang tải số liệu của kho vừa chọn).") : t("Mã cần đặt lấy theo số đặt, còn lại mỗi mã 1."),
       ...(cheDo === "luoi" ? {} : { action: { label: t("Nhập theo lưới"), onClick: () => doiCheDo("luoi") } }),
     });
   };
@@ -290,7 +290,7 @@ export default function CreatePurchaseRequestPage() {
     setHop("");
     if (cheDo !== "danhSach") doiCheDo("danhSach");
     if (ds[0]) toSang(ds[0].bienTheId);
-    toast.success(t("Đã thêm {{moi}} mã theo số đề xuất", { count: kq.moi, moi: soVN(kq.moi) }), {
+    toast.success(t("Đã thêm {{moi}} mã theo số đặt", { count: kq.moi, moi: soVN(kq.moi) }), {
       description: t("Tổng {{tong}}. Sửa từng dòng, hoặc chọn nhiều dòng để đặt số lượng một lần.", { tong: soVN(ds.reduce((s, bt) => s + Number(bt.soLuongDeXuat || 0), 0)) }),
     });
   };
@@ -353,8 +353,8 @@ export default function CreatePurchaseRequestPage() {
     const kq = theoSoDeXuat(dong, ids, chiMuc.theoId);
     setDong(kq.dong);
     xoaBuChoIds(ids);
-    toast.success(t("Đã đưa {{dat}} dòng về số đề xuất", { count: kq.dat, dat: soVN(kq.dat) }), {
-      description: kq.khong ? t("Giữ nguyên {{khong}} dòng chưa có số đề xuất.", { count: kq.khong, khong: soVN(kq.khong) }) : undefined,
+    toast.success(t("Đã đưa {{dat}} dòng về số đặt", { count: kq.dat, dat: soVN(kq.dat) }), {
+      description: kq.khong ? t("Giữ nguyên {{khong}} dòng chưa có số đặt.", { count: kq.khong, khong: soVN(kq.khong) }) : undefined,
     });
   };
 
@@ -525,12 +525,12 @@ export default function CreatePurchaseRequestPage() {
           <>
             {" "}
             {Number(btDienSan.soLuongDeXuat) > 0
-              ? t("Số đề xuất hiện tại cho mã này là {{deXuat}}.", { deXuat: soVN(btDienSan.soLuongDeXuat) })
+              ? t("Số đặt gợi ý hiện tại cho mã này là {{deXuat}}.", { deXuat: soVN(btDienSan.soLuongDeXuat) })
               : t("Theo gợi ý hiện tại, mã này chưa cần nhập thêm.")}
           </>
         ) : null}{" "}
         {t("Kiểm tra lại, chọn ngày giao dự kiến rồi gửi duyệt.")}
-        {soGoiYMoi ? <> {t("Còn {{soMa}} mã sắp hết khác ở", { count: soGoiYMoi, soMa: soVN(soGoiYMoi) })} <NutChu onClick={() => setHop("goiY")}>{t("Gợi ý cần nhập")}</NutChu>.</> : null}
+        {soGoiYMoi ? <> {t("Còn {{soMa}} mã cần đặt khác ở", { count: soGoiYMoi, soMa: soVN(soGoiYMoi) })} <NutChu onClick={() => setHop("goiY")}>{t("Gợi ý cần nhập")}</NutChu>.</> : null}
       </DongThongBao>
     ) : null,
     dienSan?.khongThay ? (
@@ -608,7 +608,7 @@ export default function CreatePurchaseRequestPage() {
           icon={PackagePlus}
           title={t("Chưa có sản phẩm nào")}
           description={soGoiYMoi
-            ? t("Toàn hệ thống đang có {{soGoiYMoi}} mã cần bổ sung theo gợi ý nhập hàng. Lấy cả loạt theo số đề xuất, hoặc tìm và quét từng mã ở ô phía trên.", { count: soGoiYMoi, soGoiYMoi: soVN(soGoiYMoi) })
+            ? t("Toàn hệ thống đang có {{soGoiYMoi}} mã cần đặt theo Gợi ý nhập hàng. Lấy cả loạt theo số đặt, hoặc tìm và quét từng mã ở ô phía trên.", { count: soGoiYMoi, soGoiYMoi: soVN(soGoiYMoi) })
             : t("Tìm hoặc quét từng mã ở ô phía trên. Quét lại cùng mã thì cộng thêm 1.")}
           action={soGoiYMoi && !khoa && !duLieuCu ? (
             <Button type="button" onClick={() => setHop("goiY")} className="gap-1.5 bg-bo-primary text-white hover:bg-bo-primary-hover">

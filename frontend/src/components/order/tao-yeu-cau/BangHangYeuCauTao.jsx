@@ -31,28 +31,22 @@ const chuBienThe = (n) => (n.soBienThe !== n.soBienTheCaNhom
   ? t("{{soBienThe}}/{{soBienTheCaNhom}} biến thể", { count: Number(n.soBienTheCaNhom) || 0, soBienThe: soVN(n.soBienThe), soBienTheCaNhom: soVN(n.soBienTheCaNhom) })
   : t("{{soBienThe}} biến thể", { count: n.soBienThe, soBienThe: soVN(n.soBienThe) }));
 
-/** Ô "Đề xuất" của một dòng: số đề xuất DSS, "Ngừng nhập" khi khóa ngừng nhập, "—" khi chưa chạm ROP. */
+/** Ô "Số đặt" của một dòng: số đặt gợi ý của màn Gợi ý nhập hàng, "Ngừng nhập" khi khóa ngừng nhập, "—" khi chưa cần đặt. */
 function ODeXuat({ d }) {
   if (d.khongConBan) return <span className="text-bo-muted">—</span>;
   if (d.khoaTaoYeuCau) {
     return (
       <span
         className="text-xs text-bo-muted"
-        title={t("Mã đang ở kịch bản Ngừng nhập nên không có đề xuất nhập")}
+        title={t("Mã đang ở kịch bản Ngừng nhập nên không có số đặt")}
       >
         {t("Ngừng nhập")}
       </span>
     );
   }
-  if (d.deXuat > 0) {
-    return (
-      <span title={t("ROP {{rop}} · tồn an toàn {{ss}}", { rop: soVN(d.nguong), ss: soVN(d.tonAnToan) })}>
-        {soVN(d.deXuat)}
-      </span>
-    );
-  }
+  if (d.deXuat > 0) return <span>{soVN(d.deXuat)}</span>;
   return (
-    <span className="text-bo-muted" title={t("Chưa chạm điểm đặt hàng lại (ROP)")}>
+    <span className="text-bo-muted" title={t("Chưa cần đặt")}>
       —
     </span>
   );
@@ -62,13 +56,26 @@ function ODeXuat({ d }) {
  * Bảng "Hàng cần nhập" của màn Tạo yêu cầu nhập hàng: cùng kiểu bảng chứng từ (BangHangTaoPhieu: gom theo sản phẩm, quá
  * NGUONG_CONG_CU dòng thì có ô tìm, lọc nhanh, mở / thu gọn tất cả, phân trang theo sản phẩm), thêm:
  * - cột chọn (từng dòng, cả sản phẩm, mọi dòng đang lọc) và thanh thao tác hàng loạt thay thanh công cụ khi đang chọn:
- *   đặt cùng số lượng, đưa về số đề xuất, bỏ khỏi yêu cầu;
- * - cột Khả dụng / Đang về / Đề xuất ở Kho tổng (khối hẹp: ghi dưới SKU), nhãn "Đang trong PR…" và "Kho tổng còn dư".
+ *   đặt cùng số lượng, đưa về số đặt, bỏ khỏi yêu cầu;
+ * - cột Tồn khả dụng (có hàng đang về thì ghi dòng phụ "gồm N đang về") và Số đặt, cùng tên với màn Gợi ý nhập hàng
+ *   (khối hẹp: ghi dưới SKU); nhãn "Đang trong PR…" và "Kho tổng còn dư".
  *
  * `bang`: useBangChungTu(dongBang, { boLoc: BO_LOC_BANG, ... }); `dongTatCa`: mọi dòng (để chọn hết dòng đang lọc);
  * `nutXem`: nút đổi Danh sách / Lưới; `chon` (Set id chuỗi) + `onDoiChon(ids, co)`. `soLieuCu`: số Kho tổng đang hiện là của
- * kho trước (vừa đổi kho, chưa tải xong hoặc tải lỗi) → khóa "Theo số đề xuất".
+ * kho trước (vừa đổi kho, chưa tải xong hoặc tải lỗi) → khóa "Theo số đặt".
  */
+/** Ô Tồn khả dụng: số, có hàng đang về thì dòng phụ "gồm N đang về" (hàng đang về đã nằm trong tồn khả dụng). */
+function OKhaDung({ khaDung, dangVe }) {
+  return (
+    <>
+      <span className="block">{soVN(khaDung)}</span>
+      {Number(dangVe) > 0 ? (
+        <span className="block whitespace-nowrap text-[11px] font-normal leading-4 text-bo-muted">{t("gồm {{dangVe}} đang về", { dangVe: soVN(dangVe) })}</span>
+      ) : null}
+    </>
+  );
+}
+
 export default function BangHangYeuCauTao({
   bang,
   dongTatCa,
@@ -147,9 +154,9 @@ export default function BangHangYeuCauTao({
           </Button>
           <span className="flex flex-wrap gap-2 sm:ml-auto">
             <Button type="button" variant="outline" size="sm" disabled={!coDeXuat || soLieuCu} onClick={() => onTheoDeXuat?.(idsChon)}
-              title={soLieuCu ? t("Đang tải số liệu của kho vừa chọn") : coDeXuat ? undefined : t("Các dòng đã chọn chưa có số đề xuất")}
+              title={soLieuCu ? t("Đang tải số liệu của kho vừa chọn") : coDeXuat ? undefined : t("Các dòng đã chọn chưa có số đặt")}
               className="h-8 border-bo-border bg-bo-surface text-[13px] shadow-none hover:bg-bo-surface-subtle">
-              {t("Theo số đề xuất")}
+              {t("Theo số đặt")}
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => onBoNhieu?.(idsChon)}
               className="h-8 border-bo-border bg-bo-surface text-[13px] text-bo-danger shadow-none hover:bg-bo-danger-soft">
@@ -199,9 +206,8 @@ export default function BangHangYeuCauTao({
                   />
                 </th>
                 <th scope="col" className={O_TIEU_DE}>{t("Sản phẩm")}</th>
-                <th scope="col" className={cn(O_TIEU_DE, "w-24 text-right", AN_DIEN_THOAI)} title={t("Tổng khả dụng trên toàn bộ kho đang hoạt động")}>{t("Khả dụng")}</th>
-                <th scope="col" className={cn(O_TIEU_DE, "w-20 text-right", AN_DIEN_THOAI)} title={t("Tổng phần chưa nhận của đơn mua đã chốt trên toàn hệ thống")}>{t("Đang về")}</th>
-                <th scope="col" className={cn(O_TIEU_DE, "w-24 text-right", AN_DIEN_THOAI)} title={t("Số lượng đặt gợi ý (tính từ sức bán, thời gian giao hàng và tồn an toàn)")}>{t("Đề xuất")}</th>
+                <th scope="col" className={cn(O_TIEU_DE, "w-28 whitespace-nowrap text-right", AN_DIEN_THOAI)} title={t("Tồn thực tế cộng đang về, trừ hàng giữ cho đơn chưa xuất, trên mọi kho đang hoạt động")}>{t("Tồn khả dụng")}</th>
+                <th scope="col" className={cn(O_TIEU_DE, "w-24 whitespace-nowrap text-right", AN_DIEN_THOAI)} title={t("Số lượng đặt gợi ý (tính từ sức bán, thời gian giao hàng và tồn an toàn)")}>{t("Số đặt")}</th>
                 <th scope="col" className={cn(O_TIEU_DE, O_SO_LUONG, "text-right")}>{t("Số lượng nhập")}</th>
                 <th scope="col" className={cn(O_TIEU_DE, O_BO, O_CUOI)}><span className="sr-only">{t("Bỏ dòng")}</span></th>
               </tr>
@@ -237,8 +243,7 @@ export default function BangHangYeuCauTao({
                       </td>
                     )}
                   >
-                    <td className={cn(O, "text-right font-semibold", AN_DIEN_THOAI)}>{soVN(n.tong.khaDung)}</td>
-                    <td className={cn(O, "text-right font-semibold", AN_DIEN_THOAI)}>{soVN(n.tong.dangVe)}</td>
+                    <td className={cn(O, "text-right font-semibold", AN_DIEN_THOAI)}><OKhaDung khaDung={n.tong.khaDung} dangVe={n.tong.dangVe} /></td>
                     <td className={cn(O, "text-right font-semibold", AN_DIEN_THOAI)}>{n.tong.deXuat ? soVN(n.tong.deXuat) : "—"}</td>
                     <td className={cn(O, "text-right font-semibold")}>{soVN(n.tong.soLuong)}</td>
                     <td className={cn(O, O_BO, O_CUOI, "text-right")}>
@@ -313,11 +318,10 @@ export default function BangHangYeuCauTao({
                             </span>
                           ) : null}
                           <div className={cn("mt-0.5 text-xs text-bo-muted", CHI_DIEN_THOAI)}>
-                            {t("Khả dụng {{khaDung}} · Đang về {{dangVe}} · Đề xuất {{deXuat}}", { khaDung: soVN(d.khaDung), dangVe: soVN(d.dangVe), deXuat: d.deXuat > 0 ? soVN(d.deXuat) : "—" })}
+                            {t("Tồn khả dụng {{khaDung}} · Số đặt {{soDat}}", { khaDung: soVN(d.khaDung), soDat: d.deXuat > 0 ? soVN(d.deXuat) : "—" })}
                           </div>
                         </td>
-                        <td className={cn(O, "text-right", AN_DIEN_THOAI)}>{soVN(d.khaDung)}</td>
-                        <td className={cn(O, "text-right", AN_DIEN_THOAI)}>{soVN(d.dangVe)}</td>
+                        <td className={cn(O, "text-right", AN_DIEN_THOAI)}><OKhaDung khaDung={d.khaDung} dangVe={d.dangVe} /></td>
                         <td className={cn(O, "text-right", AN_DIEN_THOAI)}><ODeXuat d={d} /></td>
                         <td className={cn(O, "text-right")}>
                           <input
