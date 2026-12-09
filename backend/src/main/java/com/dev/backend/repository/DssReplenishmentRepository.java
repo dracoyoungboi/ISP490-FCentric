@@ -224,6 +224,7 @@ public class DssReplenishmentRepository {
                     leadTimeMap.getOrDefault(v.bienTheId(), List.of()),
                     pr != null ? pr.ma() : null,
                     pr != null ? (int) pr.soYeuCau() : null,
+                    pr != null ? pr.id() : null,
                     v.donGiaNhapGanNhat()
             ));
         }

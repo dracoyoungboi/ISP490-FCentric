@@ -66,6 +66,8 @@ public class DssRecommendationItemDto {
     // Operational metadata
     private String openPrCode;
     private Integer openPrCount;
+    // Id yêu cầu nhập mới nhất còn mở (mã ở openPrCode), để màn Gợi ý nhập hàng mở trang chi tiết
+    private Integer openPrId;
     private BigDecimal donGiaNhapGanNhat;
 }
 

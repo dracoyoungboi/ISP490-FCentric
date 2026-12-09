@@ -56,8 +56,21 @@ public final class DssPolicyEngine {
             List<Double> leadTimeSamples,
             String openPrCode,
             Integer openPrCount,
+            Integer openPrId,
             BigDecimal donGiaNhapGanNhat
-    ) {}
+    ) {
+        /** Dạng cũ không có id yêu cầu nhập đang mở (giữ cho nơi gọi chưa cần mở chứng từ). */
+        public SkuRawInput(Integer sanPhamId, Integer bienTheSanPhamId, String maSanPham, String maSku, String tenSanPham,
+                           String tenMau, String maMauHex, String tenSize, String tenChatLieu, String tenDanhMuc, String anh,
+                           long onHand, long outgoing, long incoming, long ftu, boolean daTungNhap, double[] dailySoldN,
+                           long revenueN, long totalSold30Days, Map<String, Long> soldByChannel,
+                           List<Double> leadTimeSamples, String openPrCode, Integer openPrCount,
+                           BigDecimal donGiaNhapGanNhat) {
+            this(sanPhamId, bienTheSanPhamId, maSanPham, maSku, tenSanPham, tenMau, maMauHex, tenSize, tenChatLieu,
+                    tenDanhMuc, anh, onHand, outgoing, incoming, ftu, daTungNhap, dailySoldN, revenueN, totalSold30Days,
+                    soldByChannel, leadTimeSamples, openPrCode, openPrCount, null, donGiaNhapGanNhat);
+        }
+    }
 
     public record CalculationOutput(
             List<DssRecommendationItemDto> items,
@@ -302,6 +315,7 @@ public final class DssPolicyEngine {
                     .prCreationLocked(isPhaseOut)
                     .openPrCode(in.openPrCode())
                     .openPrCount(in.openPrCount())
+                    .openPrId(in.openPrId())
                     .donGiaNhapGanNhat(in.donGiaNhapGanNhat())
                     .build());
         }
