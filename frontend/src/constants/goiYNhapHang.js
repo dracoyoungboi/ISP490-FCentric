@@ -29,7 +29,7 @@ export const TAB_GOI_Y_NHAP = [
 
 /** Hộp "Cách đọc màn này": ý nghĩa từng cột. `ngu`: context i18n khi tên cột trùng chữ có nghĩa khác ("Tình trạng" của hàng hóa). */
 export const DOC_COT_GOI_Y_NHAP = [
-  { cot: "Tình trạng", ngu: "ton_kho", y: "Mức gấp của mã, từ Hết hàng, Thiếu hàng, Sắp hết hàng tới Còn hàng. Dòng dưới là hàng trong kho còn đủ bán bao lâu, chưa tính hàng đang về." },
+  { cot: "Tình trạng", ngu: "ton_kho", y: "Mức gấp của mã, từ Hết hàng, Thiếu hàng, Sắp hết hàng tới Còn hàng, tính theo sức bán và thời gian giao, gộp mọi kho. Khác tình trạng ở Báo cáo tồn kho, vốn so với tồn tối thiểu của từng kho. Dòng dưới là hàng trong kho còn đủ bán bao lâu, chưa tính hàng đang về." },
   { cot: "Hạn đặt", y: "Ngày muộn nhất nên đặt để hàng về kịp trước khi kho hết." },
   { cot: "Tồn thực tế", y: "Hàng đang nằm trong các kho." },
   { cot: "Đang về", y: "Đơn mua đã chốt, nhà cung cấp chưa giao. Yêu cầu nhập chưa thành đơn mua chưa tính." },

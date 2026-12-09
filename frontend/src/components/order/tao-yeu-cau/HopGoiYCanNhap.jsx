@@ -170,7 +170,13 @@ function NoiDung({ dsHang, dong, tenKho, cauHinhDss, onThem, onDong }) {
               />
             </span>
             <span role="columnheader" className="px-3 py-2.5">{t("Sản phẩm")}</span>
-            <span role="columnheader" className={cn("whitespace-nowrap px-3 py-2.5", CHI_MAY_TINH)}>{t("Tình trạng", { context: "ton_kho" })}</span>
+            <span
+              role="columnheader"
+              className={cn("whitespace-nowrap px-3 py-2.5", CHI_MAY_TINH)}
+              title={t("Tính theo sức bán và thời gian giao, gộp mọi kho. Khác tình trạng ở Báo cáo tồn kho, vốn so với tồn tối thiểu của từng kho.")}
+            >
+              {t("Tình trạng", { context: "ton_kho" })}
+            </span>
             <span
               role="columnheader"
               className={cn("whitespace-nowrap px-3 py-2.5 text-right", CHI_MAY_TINH)}
