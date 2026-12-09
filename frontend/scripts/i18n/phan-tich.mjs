@@ -13,7 +13,29 @@ export const SRC = path.join(GOC, "src");
 export const THU_MUC_EN = path.join(SRC, "i18n", "en");
 
 export const CO_DAU = /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
-export const HAM_DICH = new Set(["t", "tNeuChuoi", "dichNhanTrangThai"]);
+export const HAM_DICH = new Set(["t", "tCoPhanTu", "tNeuChuoi", "dichNhanTrangThai"]);
+
+/**
+ * Tên các tham số của t() là phần tử React (viết thẳng `{ ten: <b/> }` hoặc biến khai báo `const ten = (<span>…)`).
+ * t() chỉ ghép chuỗi nên chỗ đó hiện "[object Object]": phải dùng tCoPhanTu().
+ */
+export function thamSoLaPhanTu(p) {
+  const tuyChon = p.node.arguments[1];
+  if (tuyChon?.type !== "ObjectExpression") return [];
+  const laJsx = (n) => n?.type === "JSXElement" || n?.type === "JSXFragment";
+  const ten = [];
+  for (const x of tuyChon.properties) {
+    if (x.type !== "ObjectProperty") continue;
+    const v = x.value;
+    let phanTu = laJsx(v);
+    if (!phanTu && v.type === "Identifier") {
+      const rang = p.scope.getBinding(v.name);
+      phanTu = rang?.path.isVariableDeclarator() && laJsx(rang.path.node.init);
+    }
+    if (phanTu) ten.push(x.key?.name ?? x.key?.value ?? "?");
+  }
+  return ten;
+}
 const HAM_SO_KHOP = new Set([
   "includes", "startsWith", "endsWith", "indexOf", "lastIndexOf", "match", "matchAll", "test", "replace", "replaceAll",
   "split", "localeCompare", "has", "get", "set", "delete", "getItem", "setItem", "removeItem", "add", "normalize",

@@ -6,6 +6,7 @@
  *    Bỏ qua: chú thích, khóa object, so sánh/tra cứu (===, includes, switch case…), console.*, import,
  *    đối số đầu của t()/tNeuChuoi(); tệp test, thư mục ở BO_QUA_THU_MUC (phan-tich.mjs).
  *    Cố ý giữ tiếng Việt: chú thích `i18n-giu-nguyen` trên dòng đó hoặc dòng ngay trên; cả tệp: `i18n-giu-nguyen-ca-tep`.
+ *    Cũng báo ở đây: t() nhận phần tử React làm tham số (hiện "[object Object]") — phải dùng tCoPhanTu().
  * 2. THIẾU BẢN DỊCH: khóa t("…") viết thẳng mà không có trong src/i18n/en/*.json.
  * 3. LỆCH: một khóa có hai bản dịch khác nhau ở hai tệp en.
  * `--ghi-thieu <ten>`: thêm các khóa còn thiếu vào src/i18n/en/<ten>.json với giá trị rỗng để điền bản dịch.
@@ -14,7 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
-  CO_DAU, GOC, THU_MUC_EN, chonTep, chuJsx, coKhoa, coKhoaTaiChoGoi, docCay, dongGiuNguyen, giuNguyenCaTep, laNgoaiLe, laTenHam, napBanDich, traverse,
+  CO_DAU, GOC, THU_MUC_EN, chonTep, chuJsx, coKhoa, coKhoaTaiChoGoi, docCay, dongGiuNguyen, giuNguyenCaTep, laNgoaiLe, laTenHam, napBanDich, thamSoLaPhanTu, traverse,
 } from "./phan-tich.mjs";
 
 const thamSo = process.argv.slice(2);
@@ -25,7 +26,7 @@ const tepGhi = viTriGhi >= 0 ? thamSo[viTriGhi + 1] : null;
 const dsDuongDan = thamSo
   .filter((x, i) => !x.startsWith("--") && !(viTriGhi >= 0 && i === viTriGhi + 1))
   .map((x) => path.resolve(process.cwd(), x));
-const CHI_T = new Set(["t"]);
+const CHI_T = new Set(["t", "tCoPhanTu"]);
 
 /** context ở tham số thứ hai của t(): undefined = không có, chuỗi = viết thẳng, null = biến (không biết trước). */
 function contextCuaChoGoi(tuyChon) {
@@ -67,6 +68,12 @@ function kiemTep(tep, gop) {
     CallExpression(p) {
       if (!laTenHam(p.node.callee, CHI_T)) return;
       const a = p.node.arguments[0];
+      if (laTenHam(p.node.callee, new Set(["t"]))) {
+        for (const ten of thamSoLaPhanTu(p)) {
+          const so = p.node.loc?.start.line ?? 0;
+          if (!giuNguyen(so)) chuaBoc.push({ dong: so, chu: `t() nhận phần tử React ở {{${ten}}} nên hiện "[object Object]": dùng tCoPhanTu()` });
+        }
+      }
       // Mọi khóa viết thẳng đều phải có bản dịch, kể cả câu không dấu ("In tem", "STT"); có context thì tra đúng
       // khóa kèm context (context là biến thì không biết trước, chấp nhận mọi khóa `<khóa>_…`)
       if (a?.type === "StringLiteral" && /\p{L}/u.test(a.value) && !coKhoaTaiChoGoi(gop, a.value, contextCuaChoGoi(p.node.arguments[1]))) {
