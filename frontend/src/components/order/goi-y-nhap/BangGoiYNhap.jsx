@@ -327,7 +327,7 @@ export default function BangGoiYNhap({
             </th>
           ) : null}
           {th(t("Sản phẩm"), false, coCotChon ? "pl-0" : "pl-4")}
-          {th(t("Còn bán được"))}
+          {th(t("Tình trạng", { context: "ton_kho" }))}
           {th(t("Hạn đặt"))}
           {th(t("Tồn thực tế"), true)}
           {th(t("Đang về"), true)}

@@ -32,7 +32,7 @@ const VAI_TRO_SUA_CAU_HINH = [ROLES.QUAN_TRI_VIEN, ROLES.QUAN_LY_KHO, ROLES.NHAN
 
 /**
  * Màn Gợi ý nhập hàng (/purchase-requests/dss), làm lại 09/12/2026 theo góp ý hội đồng: ẩn công thức kỹ thuật (chỉ
- * còn ở mục Công thức tính trong hộp Cách tính), chỉ báo trực quan mức gấp ở cột Còn bán được. Dùng chung API và cấu
+ * còn ở mục Công thức tính trong hộp Cách tính), chỉ báo trực quan mức gấp ở cột Tình trạng. Dùng chung API và cấu
  * hình với màn cũ (/purchase-requests/dss1). Số liệu do máy chủ tính mỗi lần mở trang (GET, không ghi gì); xem trước
  * cách tính mới tính trên trình duyệt bằng simulateDssItem, bấm Lưu mới ghi.
  */
@@ -176,8 +176,8 @@ export default function DssReplenishmentPage() {
           onDong={onDong}
         >
           <dl className="mt-3 grid grid-cols-[104px_1fr] gap-x-3 gap-y-1.5 border-t border-bo-border pt-3 text-sm">
-            {DOC_COT_GOI_Y_NHAP.map(({ cot: a, y: b }) => [
-              <dt key={`a-${a}`} className="font-medium text-bo-heading">{t(a)}</dt>,
+            {DOC_COT_GOI_Y_NHAP.map(({ cot: a, ngu, y: b }) => [
+              <dt key={`a-${a}`} className="font-medium text-bo-heading">{t(a, { context: ngu })}</dt>,
               <dd key={`b-${a}`} className="text-bo-muted">{t(b)}</dd>,
             ])}
           </dl>

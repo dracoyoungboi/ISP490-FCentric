@@ -1161,7 +1161,6 @@
   "Tồn lâu": "Slow-moving",
   "Chưa cần": "Not yet",
   "Nên xả bớt": "Clear stock",
-  "Hàng trong kho còn đủ bán bao lâu, chưa tính hàng đang về.": "How long stock in the warehouse lasts, not counting incoming stock.",
   "Ngày muộn nhất nên đặt để hàng về kịp trước khi kho hết.": "The latest date to order so stock arrives before you run out.",
   "Hàng đang nằm trong các kho.": "Stock currently in the warehouses.",
   "Đơn mua đã chốt, nhà cung cấp chưa giao. Yêu cầu nhập chưa thành đơn mua chưa tính.": "Confirmed purchase orders the supplier hasn't delivered. Purchase requests not yet turned into orders aren't counted.",

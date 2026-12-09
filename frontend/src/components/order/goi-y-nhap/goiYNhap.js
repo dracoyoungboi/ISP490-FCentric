@@ -12,7 +12,7 @@ export const PRESET = {
 
 export const TAB = { CAN_DAT: "CAN_DAT", CHUA_CAN: "CHUA_CAN", XA: "XA" };
 
-/** Mã tình trạng ở cột Còn bán được, xếp theo mức gấp. */
+/** Mã tình trạng ở cột Tình trạng, xếp theo mức gấp. */
 export const TINH_TRANG = {
   HET_HANG: "hetHang", // đỏ: kho đã hết, đang bán được
   THIEU_HANG: "thieuHang", // hồng: còn hàng nhưng hết trước khi lô mới kịp về
@@ -67,7 +67,7 @@ export function soNgayConBan(it) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Phân loại một mã vào một trong các tình trạng của cột Còn bán được. */
+/** Phân loại một mã vào một trong các tình trạng của cột Tình trạng. */
 export function tinhTrang(it) {
   if (laNgungNhap(it)) return TINH_TRANG.NGUNG_NHAP;
   const ton = tonBanDuoc(it);
