@@ -106,6 +106,35 @@ export const BO_LOC_BANG = Object.freeze({ tatCa: null, chuY: canChuY });
 /** Mã Kho tổng cần bổ sung theo DSS (có số đề xuất đặt Q và chưa bị khóa ngừng nhập). */
 export const laGoiY = (bt) => !bt?.khoaTaoYeuCau && docSo(bt?.soLuongDeXuat) > 0;
 
+/**
+ * Đổi một mã của danh mục Kho tổng sang dạng dòng của màn Gợi ý nhập hàng (DssRecommendationItemDto) để dùng chung luật
+ * tình trạng / sắp xếp ở goi-y-nhap/goiYNhap.js. Số đề xuất chỉ > 0 khi máy chủ báo cần đặt (needsReorder).
+ */
+export function mucDssCua(bt) {
+  return {
+    bienTheSanPhamId: bt?.bienTheId,
+    tenSanPham: bt?.tenSanPham,
+    maSku: bt?.maSku,
+    tenMau: bt?.tenMau,
+    tenSize: bt?.tenSize,
+    prCreationLocked: Boolean(bt?.khoaTaoYeuCau),
+    appliedPreset: bt?.kichBanApDung || null,
+    urgencyLevel: bt?.mucDoKhanCap || null,
+    needsReorder: docSo(bt?.soLuongDeXuat) > 0,
+    suggestedOrderQty: docSo(bt?.soLuongDeXuat),
+    onHand: docSo(bt?.tonThuc),
+    outgoing: docSo(bt?.dangXuat),
+    availableOnHand: docSo(bt?.khaDungTaiKho),
+    incoming: docSo(bt?.dangVe),
+    ftu: docSo(bt?.khaDung),
+    daysOfInventory: bt?.soNgayTonKho ?? null,
+    leadTimeAvg: bt?.leadTimeAvg,
+    leadTimeMax: bt?.leadTimeMax,
+    excessStock: docSo(bt?.tonDuXaHang),
+    deadStock: Boolean(bt?.tonCham),
+  };
+}
+
 const THU_TU_KHAN_CAP = Object.freeze({ CRITICAL: 0, HIGH: 1, NORMAL: 2, EXCESS_OR_PHASE_OUT: 3 });
 
 /** Thứ tự ưu tiên theo mức độ khẩn cấp DSS (Cần nhập gấp → Chạm ngưỡng ROP → An toàn → Ngừng nhập / Xả tồn). */

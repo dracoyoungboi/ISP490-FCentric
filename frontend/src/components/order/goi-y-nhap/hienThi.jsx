@@ -1,9 +1,9 @@
 import { Ban, Clock, PackageCheck, PackageMinus, PackageOpen, PackageX, TrendingDown, Truck } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { TINH_TRANG, tinhTrang } from "./goiYNhap";
+import { TINH_TRANG, soNgayConBan, tinhTrang } from "./goiYNhap";
 import { TEN_TINH_TRANG } from "@/constants/goiYNhapHang";
-import { cauPhuTinhTrang } from "./dinhDang";
+import { cauPhuTinhTrang, soNgay } from "./dinhDang";
 
 /* Màu từng tình trạng: chốt 09/12 — Hết hàng đỏ, Thiếu hàng hồng, Sắp hết hàng vàng; màu nằm ở biểu tượng và chữ, không khung. */
 const KIEU = {
@@ -17,16 +17,25 @@ const KIEU = {
   [TINH_TRANG.NGUNG_NHAP]: { icon: Ban, mauIcon: "text-slate-400", mauChu: "font-semibold text-bo-muted" },
 };
 
-/** Ô Còn bán được: biểu tượng + tên tình trạng, dòng phụ số ngày. */
-export function OTinhTrang({ item, soNgayQuanSat, className }) {
-  const kieu = KIEU[tinhTrang(item)];
+/**
+ * Ô Tình trạng: biểu tượng + tên tình trạng, dòng phụ số ngày còn bán được. `gon` (hộp Gợi ý cần nhập ở màn Tạo yêu cầu): dòng phụ
+ * chỉ còn "đủ ~N ngày" khi kho còn hàng, bỏ thời gian giao.
+ */
+export function OTinhTrang({ item, soNgayQuanSat, gon = false, className }) {
+  const ma = tinhTrang(item);
+  const kieu = KIEU[ma];
   const Icon = kieu.icon;
-  const phu = cauPhuTinhTrang(item, soNgayQuanSat);
+  const conNgay = soNgayConBan(item);
+  const phu = !gon
+    ? cauPhuTinhTrang(item, soNgayQuanSat)
+    : (ma === TINH_TRANG.THIEU_HANG || ma === TINH_TRANG.SAP_HET) && conNgay !== null
+      ? t("đủ ~{{n}} ngày", { n: soNgay(conNgay) })
+      : "";
   return (
     <span className={cn("flex flex-col items-start gap-0.5", className)}>
       <span className={cn("inline-flex items-center gap-[7px] whitespace-nowrap text-[13px] leading-5", kieu.mauChu)}>
         <Icon className={cn("size-[15px] shrink-0", kieu.mauIcon)} aria-hidden="true" />
-        {t(TEN_TINH_TRANG[tinhTrang(item)])}
+        {t(TEN_TINH_TRANG[ma])}
       </span>
       {phu ? <span className="pl-[22px] text-[11px] leading-4 tabular-nums text-bo-muted">{phu}</span> : null}
     </span>
