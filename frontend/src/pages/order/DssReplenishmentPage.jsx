@@ -1,425 +1,410 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshCw, ShoppingCart, Sparkles } from "lucide-react";
+import { ArrowRight, PackageSearch, RefreshCw, SearchX, Settings2, ShoppingCart, Sparkles, TriangleAlert } from "lucide-react";
 import PageContainer from "@/components/backoffice/PageContainer";
 import PageHeader from "@/components/backoffice/PageHeader";
-import MetricStrip from "@/components/shared/MetricStrip";
+import EmptyState from "@/components/shared/EmptyState";
+import ErrorState from "@/components/shared/ErrorState";
+import ListToolbar from "@/components/shared/ListToolbar";
+import LoadingState from "@/components/shared/LoadingState";
 import SearchInput from "@/components/shared/SearchInput";
 import StatusTabs from "@/components/shared/StatusTabs";
+import TableShell from "@/components/shared/TableShell";
 import { Button } from "@/components/ui/button";
+import { DOC_COT_GOI_Y_NHAP, TAB_GOI_Y_NHAP } from "@/constants/goiYNhapHang";
 import { VAI_TRO_TAO_YEU_CAU_NHAP } from "@/constants/vaiTroTheoNghiepVu";
 import { t } from "@/i18n";
 import { toast } from "@/lib/thongBaoNhanh";
 import dssService from "@/services/dssService";
 import { getApiErrorMessage } from "@/utils/apiError";
-import { formatNumber } from "@/utils/formatters";
 import { ROLES, hasAnyRole } from "@/utils/roles";
-import DssScenarioCards from "@/components/order/dss/DssScenarioCards";
-import DssParameterPanel from "@/components/order/dss/DssParameterPanel";
-import DssRecommendationTable from "@/components/order/dss/DssRecommendationTable";
-import DssCreatePrModal from "@/components/order/dss/DssCreatePrModal";
-import GiaiThichGoiYNhapHang from "@/components/order/dss/GiaiThichGoiYNhapHang";
 import { simulateDssItem } from "@/components/order/dss/dssFormula";
+import BangGoiYNhap from "@/components/order/goi-y-nhap/BangGoiYNhap";
+import HopCachTinh from "@/components/order/goi-y-nhap/HopCachTinh";
+import HopTaoYeuCauNhap from "@/components/order/goi-y-nhap/HopTaoYeuCauNhap";
+import { KhungGiaiThich, NutGiaiThichCot } from "@/components/order/goi-y-nhap/GiaiThichSo";
+import {
+  TAB, chonDuoc, chonSan, demTheoTab, docSoDat, homNayVn, khacCauHinh, locMa, sapXep, tomTat,
+} from "@/components/order/goi-y-nhap/goiYNhap";
+import { gioTinh, soVN } from "@/components/order/goi-y-nhap/dinhDang";
 
-const VAI_TRO_SUA_CAU_HINH_DSS = [
-  ROLES.QUAN_TRI_VIEN,
-  ROLES.QUAN_LY_KHO,
-  ROLES.NHAN_VIEN_MUA_HANG,
-];
-
-function summarizeItems(items) {
-  let criticalCount = 0;
-  let highCount = 0;
-  let normalCount = 0;
-  let phaseOutOrExcessCount = 0;
-  let needReorderCount = 0;
-  let totalSuggestedQty = 0;
-  let classACount = 0;
-  let classBCount = 0;
-  let classCCount = 0;
-
-  for (const it of items) {
-    if (it.abcClass === "A") classACount++;
-    else if (it.abcClass === "B") classBCount++;
-    else classCCount++;
-
-    if (it.urgencyLevel === "CRITICAL") criticalCount++;
-    else if (it.urgencyLevel === "HIGH") highCount++;
-    else if (it.urgencyLevel === "EXCESS_OR_PHASE_OUT") phaseOutOrExcessCount++;
-    else normalCount++;
-
-    if (it.needsReorder) {
-      needReorderCount++;
-      totalSuggestedQty += Number(it.suggestedOrderQty || 0);
-    }
-  }
-  return {
-    totalSkus: items.length,
-    criticalCount,
-    highCount,
-    normalCount,
-    phaseOutOrExcessCount,
-    needReorderCount,
-    totalSuggestedQty,
-    classACount,
-    classBCount,
-    classCCount,
-  };
-}
+/** Đổi cách tính (PUT /config) và bấm Tính lại (POST /recalculate) ghi ngưỡng cảnh báo: QTV, QLK, NVMH. */
+const VAI_TRO_SUA_CAU_HINH = [ROLES.QUAN_TRI_VIEN, ROLES.QUAN_LY_KHO, ROLES.NHAN_VIEN_MUA_HANG];
 
 /**
- * Màn 1 (DSS Gợi ý nhập hàng — Route /purchase-requests/dss).
- * - Gọi 2 GET lúc mở trang (`getWarehouses`, `getRecommendations`); What-If 0 API qua `simulateDssItem`.
- * - 3 nút hành động: "Lưu & Tính lại ROP" (`PUT /config`), "Tính lại ngay" (`POST /recalculate`), "Tạo yêu cầu nhập" (`DssCreatePrModal`).
+ * Màn Gợi ý nhập hàng (/purchase-requests/dss), làm lại 09/12/2026 theo góp ý hội đồng: ẩn công thức kỹ thuật (chỉ
+ * còn ở mục Công thức tính trong hộp Cách tính), chỉ báo trực quan mức gấp ở cột Còn bán được. Dùng chung API và cấu
+ * hình với màn cũ (/purchase-requests/dss1). Số liệu do máy chủ tính mỗi lần mở trang (GET, không ghi gì); xem trước
+ * cách tính mới tính trên trình duyệt bằng simulateDssItem, bấm Lưu mới ghi.
  */
 export default function DssReplenishmentPage() {
-  const userRole = localStorage.getItem("role") || "";
-  const canEditConfig = hasAnyRole([userRole], VAI_TRO_SUA_CAU_HINH_DSS);
-  const canCreatePr = hasAnyRole([userRole], VAI_TRO_TAO_YEU_CAU_NHAP);
+  const coTheSua = hasAnyRole(VAI_TRO_SUA_CAU_HINH);
+  const coTheTao = hasAnyRole(VAI_TRO_TAO_YEU_CAU_NHAP);
+  const homNay = useMemo(() => homNayVn(), []);
 
-  // 10 state của màn hình: dữ liệu kho, kết quả gợi ý từ BE, bản nháp tham số What-If, bộ lọc và map số lượng sửa tay
-  const [warehouses, setWarehouses] = useState([]);
-  const [data, setData] = useState(null);
-  const [draftConfig, setDraftConfig] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [duLieu, setDuLieu] = useState(null);
+  const [dangTai, setDangTai] = useState(true);
+  const [loiTai, setLoiTai] = useState(null);
+  const [dangTinh, setDangTinh] = useState(false);
+  const [nhap, setNhap] = useState(null);
+  const [tab, setTab] = useState(TAB.CAN_DAT);
+  const [tuKhoa, setTuKhoa] = useState("");
+  const [chon, setChon] = useState(() => new Set());
+  const [soDat, setSoDat] = useState({});
+  const [moCachTinh, setMoCachTinh] = useState(false);
+  const [moCongThuc, setMoCongThuc] = useState(false);
+  const [moTao, setMoTao] = useState(false);
 
-  const [tab, setTab] = useState("NEED_REORDER");
-  const [search, setSearch] = useState("");
-  const [selectedIds, setSelectedIds] = useState(() => new Set());
-  const [customQtyMap, setCustomQtyMap] = useState({});
-  const [modalOpen, setModalOpen] = useState(false);
-
-  // Mở trang: gọi song song 2 API GET lấy danh sách kho & bảng gợi ý tính sẵn từ Backend
-  const loadRecommendations = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [whRes, recRes] = await Promise.all([
-        dssService.getWarehouses(),
-        dssService.getRecommendations(),
-      ]);
-      const whList = whRes?.data?.data ?? [];
-      const payload = recRes?.data?.data ?? null;
-      setWarehouses(payload?.includedWarehouses?.length ? payload.includedWarehouses : whList);
-      if (payload) {
-        setData(payload);
-        setDraftConfig(payload.config);
-        // Mặc định tick sẵn các mã cần nhập (chưa bị khóa xả hàng phase-out)
-        const autoSelected = new Set();
-        for (const it of payload.items || []) {
-          if (it.needsReorder && !it.prCreationLocked) {
-            autoSelected.add(it.bienTheSanPhamId);
-          }
-        }
-        setSelectedIds(autoSelected);
-        setCustomQtyMap({});
-      }
-    } catch (err) {
-      toast.error(getApiErrorMessage(err, t("Không tải được gợi ý nhập hàng.")));
-    } finally {
-      setLoading(false);
-    }
+  // giuNhap: Tính lại khi đang xem trước cách tính chưa lưu thì giữ bản nháp, không âm thầm bỏ
+  const nhanKetQua = useCallback((payload, giuNhap = null) => {
+    setDuLieu(payload);
+    setNhap(giuNhap ? { ...giuNhap } : payload?.config ? { ...payload.config } : null);
+    setChon(chonSan(payload?.items));
+    setSoDat({});
   }, []);
 
-  useEffect(() => {
-    loadRecommendations();
-  }, [loadRecommendations]);
-
-  const hasConfigChanges = useMemo(() => {
-    if (!data?.config || !draftConfig) return false;
-    return JSON.stringify(data.config) !== JSON.stringify(draftConfig);
-  }, [data, draftConfig]);
-
-  // Kéo chỉnh 6 ô tham số What-If: mô phỏng lại SS/ROP/Q ngay trên RAM trình duyệt (0 API)
-  const displayItems = useMemo(() => {
-    const raw = data?.items ?? [];
-    if (!hasConfigChanges || !draftConfig) return raw;
-    return raw.map((it) => simulateDssItem(it, draftConfig));
-  }, [data, draftConfig, hasConfigChanges]);
-
-  const displaySummary = useMemo(() => summarizeItems(displayItems), [displayItems]);
-
-  const tabCounts = useMemo(() => {
-    let need = 0;
-    let crit = 0;
-    let high = 0;
-    let abcA = 0;
-    let phaseOut = 0;
-    for (const it of displayItems) {
-      if (it.needsReorder) need++;
-      if (it.urgencyLevel === "CRITICAL") crit++;
-      if (it.urgencyLevel === "HIGH") high++;
-      if (it.abcClass === "A") abcA++;
-      if (it.urgencyLevel === "EXCESS_OR_PHASE_OUT" || it.deadStock) phaseOut++;
-    }
-    return {
-      ALL: displayItems.length,
-      NEED_REORDER: need,
-      CRITICAL: crit,
-      HIGH: high,
-      ABC_A: abcA,
-      DEAD_OR_PHASE_OUT: phaseOut,
-    };
-  }, [displayItems]);
-
-  // Khối 2 (Lọc hiển thị trên FE): lọc theo Tab khẩn cấp/hạng ABC/hàng ế + từ khóa tìm SKU mà không cần gọi lại API
-  const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return displayItems.filter((it) => {
-      if (tab === "NEED_REORDER" && !it.needsReorder) return false;
-      if (tab === "CRITICAL" && it.urgencyLevel !== "CRITICAL") return false;
-      if (tab === "HIGH" && it.urgencyLevel !== "HIGH") return false;
-      if (tab === "ABC_A" && it.abcClass !== "A") return false;
-      if (tab === "DEAD_OR_PHASE_OUT" && it.urgencyLevel !== "EXCESS_OR_PHASE_OUT" && !it.deadStock) return false;
-      if (q) {
-        const hay = `${it.tenSanPham || ""} ${it.maSku || ""} ${it.maSanPham || ""}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [displayItems, tab, search]);
-
-  // Nút "Lưu & Tính lại ROP": gửi draftConfig -> BE lưu `cau_hinh_he_thong`, cập nhật `canh_bao` & trả bảng mới
-  async function handleSaveAndRecalc() {
-    if (!draftConfig) return;
-    setSaving(true);
+  const taiLai = useCallback(async () => {
+    setDangTai(true);
+    setLoiTai(null);
     try {
-      const res = await dssService.updateConfig({
-        ...draftConfig,
-        khoId: targetKhoTong?.id ?? null,
-        recalculateNow: true,
-      });
-      const payload = res?.data?.data ?? null;
-      if (payload) {
-        setData(payload);
-        setDraftConfig(payload.config);
-        setCustomQtyMap({});
-        const autoSelected = new Set();
-        for (const it of payload.items || []) {
-          if (it.needsReorder && !it.prCreationLocked) {
-            autoSelected.add(it.bienTheSanPhamId);
-          }
-        }
-        setSelectedIds(autoSelected);
-      }
-      toast.success(t("Đã lưu tham số và cập nhật ngưỡng cảnh báo tồn thấp."));
+      const res = await dssService.getRecommendations();
+      nhanKetQua(res?.data?.data ?? null);
     } catch (err) {
-      toast.error(getApiErrorMessage(err, t("Không lưu được tham số gợi ý nhập hàng.")));
+      setLoiTai(err);
     } finally {
-      setSaving(false);
+      setDangTai(false);
     }
-  }
+  }, [nhanKetQua]);
 
-  // Nút "Tính lại ngay": giữ nguyên tham số hiện có, ép BE đọc lại SQL tồn/bán mới nhất và cập nhật `canh_bao`
-  async function handleRecalculateOnly() {
-    setSaving(true);
+  useEffect(() => {
+    taiLai();
+  }, [taiLai]);
+
+  const cauHinhLuu = duLieu?.config ?? null;
+  const dsKhoTong = useMemo(() => (duLieu?.includedWarehouses ?? []).filter((k) => k.laKhoTong), [duLieu]);
+  const khoNeo = dsKhoTong[0]?.id ?? duLieu?.khoId ?? null;
+  const soKho = duLieu?.includedWarehouseCount || duLieu?.includedWarehouses?.length || 0;
+  const soNgayQuanSat = cauHinhLuu?.observationDaysN ?? 14;
+  const xemTruoc = khacCauHinh(nhap, cauHinhLuu);
+
+  // Xem trước cách tính chưa lưu: tính lại SS / ROP / Q trên trình duyệt (không gọi máy chủ)
+  const items = useMemo(() => {
+    const goc = duLieu?.items ?? [];
+    return xemTruoc ? goc.map((it) => simulateDssItem(it, nhap)) : goc;
+  }, [duLieu, nhap, xemTruoc]);
+
+  const daSapXep = useMemo(() => sapXep(items), [items]);
+  const dem = useMemo(() => demTheoTab(items), [items]);
+  const tt = useMemo(() => tomTat(items), [items]);
+  const hienThi = useMemo(() => locMa(daSapXep, tab, tuKhoa), [daSapXep, tab, tuKhoa]);
+  const daChon = useMemo(() => daSapXep.filter((it) => chon.has(it.bienTheSanPhamId) && chonDuoc(it)), [daSapXep, chon]);
+  const tongDaChon = daChon.reduce((s, it) => s + (docSoDat(soDat[it.bienTheSanPhamId] ?? String(it.suggestedOrderQty)).giaTri || 0), 0);
+  const daChonCoYeuCau = daChon.filter((it) => it.openPrCode).length;
+
+  const doiChon = (ids, bat) => setChon((cu) => {
+    const moi = new Set(cu);
+    for (const id of ids) {
+      if (bat) moi.add(id);
+      else moi.delete(id);
+    }
+    return moi;
+  });
+
+  async function tinhLai() {
+    setDangTinh(true);
     try {
-      const res = await dssService.recalculate(targetKhoTong?.id ?? null);
-      const payload = res?.data?.data ?? null;
-      if (payload) {
-        setData(payload);
-        setDraftConfig(payload.config);
-      }
-      toast.success(t("Đã tính toán lại tồn an toàn và ngưỡng đặt hàng từ dữ liệu mới nhất."));
+      const res = await dssService.recalculate(khoNeo);
+      nhanKetQua(res?.data?.data ?? null, xemTruoc ? nhap : null);
+      toast.success(t("Đã tính lại theo tồn và đơn mới nhất."));
     } catch (err) {
       toast.error(getApiErrorMessage(err, t("Không tính lại được gợi ý nhập hàng.")));
     } finally {
-      setSaving(false);
+      setDangTinh(false);
     }
   }
 
-  function handleToggleSelect(id) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  async function luuCachTinh() {
+    if (!nhap) return;
+    setDangTinh(true);
+    try {
+      const res = await dssService.updateConfig({ ...nhap, khoId: khoNeo, recalculateNow: true });
+      nhanKetQua(res?.data?.data ?? null);
+      setMoCachTinh(false);
+      toast.success(t("Đã lưu cách tính và tính lại gợi ý."));
+    } catch (err) {
+      toast.error(getApiErrorMessage(err, t("Không lưu được cách tính gợi ý.")));
+    } finally {
+      setDangTinh(false);
+    }
   }
 
-  function handleToggleAll(checked, visibleSelectable) {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      for (const it of visibleSelectable) {
-        if (checked) next.add(it.bienTheSanPhamId);
-        else next.delete(it.bienTheSanPhamId);
-      }
-      return next;
-    });
+  function moTaoYeuCau() {
+    if (xemTruoc) {
+      toast.error(t("Lưu hoặc hoàn tác cách tính đang xem trước rồi mới tạo yêu cầu nhập."));
+      return;
+    }
+    const sai = daChon.find((it) => docSoDat(soDat[it.bienTheSanPhamId] ?? String(it.suggestedOrderQty)).loi);
+    if (sai) {
+      toast.error(t("Sửa ô Số đặt của {{sku}} trước khi tạo yêu cầu nhập.", { sku: sai.maSku }));
+      return;
+    }
+    setMoTao(true);
   }
 
-  // Khối 3 (Chuẩn bị lập PR): chỉ giữ SKU đang tick & không bị khóa phase-out, luôn neo kho đích về Kho tổng đầu tiên
-  const selectedItems = useMemo(
-    () => displayItems.filter((it) => selectedIds.has(it.bienTheSanPhamId) && !it.prCreationLocked),
-    [displayItems, selectedIds],
+  const moHopCachTinh = (congThuc = false) => {
+    setMoCongThuc(congThuc);
+    setMoCachTinh(true);
+  };
+
+  const gio = gioTinh(duLieu?.calculatedAt);
+  const tabs = TAB_GOI_Y_NHAP.map(({ ma, label }) => ({
+    value: ma,
+    label: t(label),
+    count: dangTai || loiTai ? null : dem[ma],
+    tone: ma === TAB.CAN_DAT && tt.gap > 0 ? "danger" : undefined,
+  }));
+
+  const giaiThichTrang = (
+    <NutGiaiThichCot
+      lon
+      align="start"
+      rong={460}
+      nhan={t("Cách đọc màn này")}
+      noiDung={(onDong) => (
+        <KhungGiaiThich
+          tieuDe={t("Cách đọc màn này")}
+          moTa={t("Số liệu tính lại mỗi lần mở trang hoặc bấm Tính lại. Sức bán lấy {{n}} ngày gần nhất, tồn gộp {{k}} kho đang hoạt động, hàng đặt về Kho tổng. Bấm vào một số hoặc ô Số đặt để xem số đó tính ra sao.", { n: soNgayQuanSat, k: soKho })}
+          onDong={onDong}
+        >
+          <dl className="mt-3 grid grid-cols-[104px_1fr] gap-x-3 gap-y-1.5 border-t border-bo-border pt-3 text-sm">
+            {DOC_COT_GOI_Y_NHAP.map(({ cot: a, y: b }) => [
+              <dt key={`a-${a}`} className="font-medium text-bo-heading">{t(a)}</dt>,
+              <dd key={`b-${a}`} className="text-bo-muted">{t(b)}</dd>,
+            ])}
+          </dl>
+          <div className="mt-3 border-t border-bo-border pt-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                onDong();
+                moHopCachTinh(true);
+              }}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-sm font-medium text-bo-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-bo-primary/30"
+            >
+              {t("Xem công thức tính")}
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </KhungGiaiThich>
+      )}
+    />
   );
 
-  // Yêu cầu nhập hàng luôn gửi về Kho tổng
-  const centralWarehouses = useMemo(
-    () => warehouses.filter((w) => w.laKhoTong),
-    [warehouses],
+  const dongTomTat = (
+    <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 border-b border-bo-border px-4 py-1.5 text-sm">
+      {tab === TAB.CAN_DAT ? (
+        <>
+          {tt.gap > 0 ? (
+            <>
+              <span className="inline-flex items-center gap-1.5 font-medium text-red-700">
+                <TriangleAlert className="size-4" aria-hidden="true" />
+                {t("{{count}} mã có thể hết trước khi hàng về", { count: tt.gap })}
+              </span>
+              <span className="hidden h-4 w-px bg-bo-border sm:block" />
+            </>
+          ) : null}
+          {tt.canDat > 0 ? (
+            <span className="text-bo-muted">
+              {t("Cần đặt {{count}} mã, tổng", { count: tt.canDat })}{" "}
+              <b className="tabular-nums text-bo-heading">{t("{{n}} cái", { n: soVN(tt.tongGoiY) })}</b>
+            </span>
+          ) : (
+            <span className="text-bo-muted">{t("Không mã nào cần đặt")}</span>
+          )}
+        </>
+      ) : (
+        <span className="text-bo-muted">
+          {tab === TAB.CHUA_CAN
+            ? t("{{count}} mã chưa cần đặt", { count: dem[TAB.CHUA_CAN] })
+            : t("{{count}} mã bán chậm hoặc đang ngừng nhập", { count: dem[TAB.XA] })}
+        </span>
+      )}
+      <span className="ml-auto inline-flex items-center gap-2 text-xs text-bo-muted">
+        {gio ? (
+          <span>
+            {t("Số liệu lúc")} <b className="font-medium tabular-nums text-bo-foreground">{gio}</b>
+          </span>
+        ) : null}
+        {coTheSua ? (
+          <button
+            type="button"
+            onClick={tinhLai}
+            disabled={dangTinh}
+            title={t("Tính lại theo tồn và đơn mới nhất, đồng thời cập nhật cảnh báo tồn thấp")}
+            className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-bo-border bg-white px-2 text-xs font-medium text-bo-heading hover:bg-slate-50 disabled:cursor-default disabled:opacity-60"
+          >
+            <RefreshCw className={dangTinh ? "size-3.5 animate-spin" : "size-3.5"} aria-hidden="true" />
+            {dangTinh ? t("Đang tính…") : t("Tính lại")}
+          </button>
+        ) : null}
+      </span>
+    </div>
   );
-  const targetKhoTong = useMemo(
-    () => centralWarehouses[0] || null,
-    [centralWarehouses],
-  );
-  const includedWarehouses = data?.includedWarehouses ?? warehouses;
-  const soKhoHoatDong = data?.includedWarehouseCount || includedWarehouses.length;
-  const tenCacKho = includedWarehouses.map((w) => w.tenKho).filter(Boolean).join(", ");
 
-  // Khối 4 (Dải KPI đầu trang): cập nhật động theo cả kết quả BE lẫn dữ liệu mô phỏng What-If trên trình duyệt
-  const metricItems = [
-    {
-      label: t("Tổng SKU đang bán"),
-      value: formatNumber(displaySummary.totalSkus),
-      hint: t("A: {{a}} · B: {{b}} · C: {{c}}", {
-        a: displaySummary.classACount,
-        b: displaySummary.classBCount,
-        c: displaySummary.classCCount,
-      }),
-    },
-    {
-      label: t("Cần nhập gấp"),
-      value: formatNumber(displaySummary.criticalCount),
-      tone: displaySummary.criticalCount > 0 ? "danger" : undefined,
-      hint: t("DOI nhỏ hơn Lead Time nhà cung cấp"),
-    },
-    {
-      label: t("Chạm ngưỡng ROP"),
-      value: formatNumber(displaySummary.highCount),
-      tone: displaySummary.highCount > 0 ? "warning" : undefined,
-      hint: t("Tổng tồn khả dụng toàn hệ thống thấp hơn hoặc bằng ROP"),
-    },
-    {
-      label: t("Tổng đề xuất đặt Q"),
-      value: formatNumber(displaySummary.totalSuggestedQty),
-      hint: t("{{n}} mã cần bổ sung hàng", { n: displaySummary.needReorderCount }),
-    },
-    {
-      label: t("Ngừng nhập / Xả tồn"),
-      value: formatNumber(displaySummary.phaseOutOrExcessCount),
-      hint: t("SKU chậm bán trên 30 ngày hoặc đang xả hàng"),
-    },
-  ];
-
-  const tabs = [
-    { value: "NEED_REORDER", label: t("Cần đặt hàng"), count: tabCounts.NEED_REORDER, tone: "warning" },
-    { value: "CRITICAL", label: t("Nhập gấp"), count: tabCounts.CRITICAL, tone: "danger" },
-    { value: "HIGH", label: t("Chạm ngưỡng ROP"), count: tabCounts.HIGH, tone: "warning" },
-    { value: "ABC_A", label: t("Nhóm A (70%)"), count: tabCounts.ABC_A },
-    { value: "DEAD_OR_PHASE_OUT", label: t("Tồn chậm / Ngừng nhập"), count: tabCounts.DEAD_OR_PHASE_OUT },
-    { value: "ALL", label: t("Tất cả SKU"), count: tabCounts.ALL },
-  ];
+  let than;
+  if (dangTai) {
+    than = <LoadingState label={t("Đang tính gợi ý nhập hàng")} />;
+  } else if (loiTai) {
+    than = <ErrorState description={t("Không tải được gợi ý nhập hàng. Vui lòng thử lại.")} error={loiTai} onRetry={taiLai} />;
+  } else if (!hienThi.length) {
+    than = tuKhoa.trim() ? (
+      <EmptyState
+        icon={SearchX}
+        title={t("Không có mã nào khớp từ khóa")}
+        description={t("Thử tìm theo tên, mã sản phẩm hoặc SKU khác.")}
+        action={<Button variant="outline" onClick={() => setTuKhoa("")} className="border-bo-border bg-bo-surface text-bo-foreground">{t("Xóa tìm kiếm")}</Button>}
+      />
+    ) : (
+      <EmptyState
+        icon={PackageSearch}
+        title={tab === TAB.CAN_DAT ? t("Chưa mã nào cần đặt") : t("Không có mã nào ở mục này")}
+        description={tab === TAB.CAN_DAT
+          ? t("Tồn khả dụng của các mã còn trên điểm đặt hàng lại, hoặc mã chưa có sức bán. Số liệu tính lại mỗi lần mở trang hoặc bấm Tính lại.")
+          : t("Số liệu tính lại mỗi lần mở trang hoặc bấm Tính lại.")}
+      />
+    );
+  } else {
+    than = (
+      <BangGoiYNhap
+        items={hienThi}
+        cauHinh={nhap ?? cauHinhLuu}
+        homNay={homNay}
+        soNgayQuanSat={soNgayQuanSat}
+        coTheChon={coTheTao}
+        chon={chon}
+        onChon={doiChon}
+        soDat={soDat}
+        onDoiSoDat={(id, v) => setSoDat((cu) => ({ ...cu, [id]: v }))}
+      />
+    );
+  }
 
   return (
-    <PageContainer className="space-y-4">
+    <PageContainer fill className="space-y-4">
       <PageHeader
         title={t("Gợi ý nhập hàng")}
-        giaiThich={<GiaiThichGoiYNhapHang />}
+        giaiThich={giaiThichTrang}
         actions={
-          <>
-            {soKhoHoatDong > 0 ? (
-              <span
-                title={tenCacKho || undefined}
-                aria-label={t("Phạm vi tính gợi ý")}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-bo-border bg-bo-surface-subtle px-3 text-xs font-medium text-bo-heading"
-              >
-                {t("Toàn hệ thống ({{count}} kho)", { count: soKhoHoatDong })}
-              </span>
-            ) : null}
-
-            {canEditConfig ? (
-              <Button type="button" variant="outline" onClick={handleRecalculateOnly} disabled={loading || saving}>
-                <RefreshCw className={saving ? "mr-1.5 size-4 animate-spin" : "mr-1.5 size-4"} aria-hidden="true" />
-                {t("Tính toán lại")}
-              </Button>
-            ) : null}
-
-            {canCreatePr ? (
-              <Button
-                type="button"
-                disabled={selectedItems.length === 0 || !targetKhoTong}
-                onClick={() => setModalOpen(true)}
-              >
-                <ShoppingCart className="mr-1.5 size-4" aria-hidden="true" />
-                {t("Tạo yêu cầu nhập ({{n}})", { n: selectedItems.length })}
-              </Button>
-            ) : null}
-          </>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => moHopCachTinh(false)}
+            disabled={!nhap}
+            className="gap-1.5 border-bo-border bg-white text-bo-heading hover:bg-slate-50"
+          >
+            <Settings2 className="size-4" aria-hidden="true" />
+            {t("Cách tính")}
+            {!coTheSua ? <span className="ml-0.5 text-xs font-normal text-bo-muted">· {t("chỉ xem")}</span> : null}
+          </Button>
         }
       />
 
-      {hasConfigChanges ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs text-amber-900"
-        >
+      {xemTruoc && !moCachTinh ? (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
           <span className="inline-flex items-center gap-1.5">
             <Sparkles className="size-4 shrink-0 text-amber-700" aria-hidden="true" />
-            {t("Đang xem trước mô phỏng theo kịch bản mới. Bấm Lưu & Tính lại ROP để cập nhật ngưỡng cảnh báo hệ thống.")}
+            {t("Bảng đang xem trước cách tính mới, chưa lưu.")}
           </span>
-          {canEditConfig ? (
-            <Button type="button" size="sm" onClick={handleSaveAndRecalc} disabled={saving}>
-              {t("Lưu & Tính lại ROP")}
+          <span className="flex gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => setNhap({ ...cauHinhLuu })} className="border-amber-300 bg-white text-amber-900">
+              {t("Hoàn tác")}
             </Button>
-          ) : null}
+            <Button type="button" size="sm" onClick={() => moHopCachTinh(false)} className="bg-bo-primary text-white hover:bg-bo-primary-hover">
+              {t("Mở Cách tính")}
+            </Button>
+          </span>
         </div>
       ) : null}
 
-      <MetricStrip items={metricItems} loading={loading} label={t("Tổng quan gợi ý nhập hàng")} />
+      <TableShell
+        fill
+        toolbar={
+          <>
+            <ListToolbar
+              tabs={<StatusTabs label={t("Lọc gợi ý nhập hàng")} tabs={tabs} value={tab} onChange={setTab} />}
+            >
+              <SearchInput
+                value={tuKhoa}
+                onChange={(e) => setTuKhoa(e.target.value)}
+                onClear={() => setTuKhoa("")}
+                placeholder={t("Tên, mã sản phẩm hoặc SKU")}
+                label={t("Tìm sản phẩm")}
+                className="sm:w-72"
+              />
+            </ListToolbar>
+            {!dangTai && !loiTai ? dongTomTat : null}
+          </>
+        }
+        footer={
+          coTheTao && !dangTai && !loiTai ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <span className="text-sm text-bo-muted">
+                {daChon.length ? (
+                  <>
+                    {t("Đã chọn")} <b className="text-bo-heading">{t("{{count}} mã", { count: daChon.length })}</b>
+                    {" · "}
+                    <b className="tabular-nums text-bo-heading">{t("{{n}} cái", { n: soVN(tongDaChon) })}</b>
+                    {daChonCoYeuCau ? (
+                      <span className="text-amber-700"> · {t("{{count}} mã đã có yêu cầu nhập đang xử lý", { count: daChonCoYeuCau })}</span>
+                    ) : null}
+                    {" · "}
+                    <button type="button" onClick={() => setChon(new Set())} className="cursor-pointer text-bo-primary hover:underline">
+                      {t("Bỏ chọn")}
+                    </button>
+                  </>
+                ) : (
+                  t("Chọn mã cần đặt để tạo yêu cầu nhập.")
+                )}
+              </span>
+              <Button
+                type="button"
+                onClick={moTaoYeuCau}
+                disabled={!daChon.length}
+                className="gap-1.5 bg-bo-primary text-white hover:bg-bo-primary-hover"
+              >
+                <ShoppingCart className="size-4" aria-hidden="true" />
+                {daChon.length ? t("Tạo yêu cầu nhập ({{n}})", { n: daChon.length }) : t("Tạo yêu cầu nhập")}
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        {than}
+      </TableShell>
 
-      <DssScenarioCards
-        mode={draftConfig?.mode || "BY_ABC_CLASS"}
-        globalPresetCode={draftConfig?.globalPresetCode || "PRESET_01_STANDARD"}
-        disabled={!canEditConfig || saving || loading}
-        onSelectMode={(nextMode) => setDraftConfig((prev) => ({ ...(prev || {}), mode: nextMode }))}
-        onSelectPreset={(code) => setDraftConfig((prev) => ({ ...(prev || {}), globalPresetCode: code }))}
+      <HopCachTinh
+        open={moCachTinh}
+        onOpenChange={setMoCachTinh}
+        cauHinhLuu={cauHinhLuu}
+        nhap={nhap}
+        onDoiNhap={setNhap}
+        coTheSua={coTheSua}
+        dangLuu={dangTinh}
+        onLuu={luuCachTinh}
+        moCongThuc={moCongThuc}
       />
 
-      <DssParameterPanel
-        draftConfig={draftConfig}
-        onChange={setDraftConfig}
-        onSaveAndRecalc={handleSaveAndRecalc}
-        onReset={() => setDraftConfig(data?.config || null)}
-        saving={saving}
-        canEdit={canEditConfig}
-        hasChanges={hasConfigChanges}
-      />
-
-      <div className="rounded-lg border border-bo-border bg-bo-surface shadow-xs">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bo-border px-4">
-          <StatusTabs tabs={tabs} value={tab} onChange={setTab} />
-          <div className="py-2 sm:w-72">
-            <SearchInput
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onClear={() => setSearch("")}
-              placeholder={t("Tên, mã sản phẩm hoặc SKU")}
-            />
-          </div>
-        </div>
-
-        <DssRecommendationTable
-          items={filteredItems}
-          loading={loading}
-          selectedIds={selectedIds}
-          customQtyMap={customQtyMap}
-          onToggleSelect={handleToggleSelect}
-          onToggleAll={handleToggleAll}
-          onChangeQty={(id, nextQty) => setCustomQtyMap((prev) => ({ ...prev, [id]: nextQty }))}
-          canCreatePr={canCreatePr}
+      {coTheTao ? (
+        <HopTaoYeuCauNhap
+          open={moTao}
+          onOpenChange={setMoTao}
+          dsMa={daChon}
+          soDat={soDat}
+          cauHinh={nhap ?? cauHinhLuu}
+          dsKhoTong={dsKhoTong}
+          homNay={homNay}
+          onDaTao={(daTao) => (daTao?.id ? null : taiLai())}
         />
-      </div>
-
-      <DssCreatePrModal
-        open={modalOpen}
-        onOpenChange={setModalOpen}
-        khoTong={targetKhoTong}
-        dsKhoTong={centralWarehouses}
-        selectedItems={selectedItems}
-        qtyMap={customQtyMap}
-        config={draftConfig || data?.config || null}
-        onSuccess={() => loadRecommendations()}
-      />
+      ) : null}
     </PageContainer>
   );
 }
