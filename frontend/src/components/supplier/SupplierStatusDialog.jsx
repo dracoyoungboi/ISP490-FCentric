@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { updateSupplierStatus } from "@/services/supplierService";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { TRANG_THAI_NCC, laHoatDong } from "./quyTacNhaCungCap";
-import { t } from "@/i18n";
+import { t, tCoPhanTu } from "@/i18n";
 
 /**
  * Câu về việc đang dở trong hộp Ngừng hoạt động (bản chốt 17/10/2026).
@@ -137,14 +137,14 @@ function StatusContent({ supplier: supplierLucMo, onClose, onChanged, viecDangDo
                     <div className="space-y-2 text-sm leading-6 text-bo-muted">
                         {dangHoatDong ? (
                             <>
-                                <p>{t("{{ten}} sẽ không được chọn khi gửi yêu cầu báo giá mới.", { ten })}</p>
+                                <p>{tCoPhanTu("{{ten}} sẽ không được chọn khi gửi yêu cầu báo giá mới.", { ten })}</p>
                                 <ul className="list-disc space-y-1 pl-5">
                                     <CauViecDangDo viecDangDo={viecDangDo} />
                                     <li>{t("Thông tin và lịch sử giao dịch được giữ nguyên; có thể cho phép hoạt động lại bất cứ lúc nào.")}</li>
                                 </ul>
                             </>
                         ) : (
-                            <p>{t("{{ten}} sẽ lại được chọn khi gửi yêu cầu báo giá.", { ten })}</p>
+                            <p>{tCoPhanTu("{{ten}} sẽ lại được chọn khi gửi yêu cầu báo giá.", { ten })}</p>
                         )}
                     </div>
                 </AlertDialogDescription>

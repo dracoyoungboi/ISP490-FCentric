@@ -1,13 +1,14 @@
 /**
  * Đa ngôn ngữ (tiếng Việt mặc định + tiếng Anh) — phần lõi, không dùng tính năng riêng của Vite để chạy được bằng `node --test`.
  *
- * Khóa dịch CHÍNH LÀ câu tiếng Việt: t("Lưu"), t("Đã xóa {{ten}}", { ten }).
+ * Khóa dịch CHÍNH LÀ câu tiếng Việt: t("Lưu"), t("Đã xóa {{ten}}", { ten }). Tham số là phần tử React: tCoPhanTu().
  *   - Tiếng Việt không cần tệp dịch: chưa khởi tạo hay thiếu khóa thì trả nguyên câu (đã điền tham số).
  *   - Tiếng Anh: src/i18n/en/*.json (mỗi module một tệp, gộp lại khi tải).
  * Ngôn ngữ cố định trong một lần tải trang (đổi ngôn ngữ = lưu lựa chọn rồi tải lại trang), nên gọi t() ở đâu cũng được,
  * kể cả hằng số cấp module — nhưng KHÔNG dịch giá trị dùng làm khóa tra cứu, so sánh, gửi máy chủ, hay chứng từ in.
  */
 import i18next from "i18next";
+import { Fragment, createElement, isValidElement } from "react";
 
 export const KHOA_LUU_NGON_NGU = "fcentric_ngon_ngu";
 export const NGON_NGU = { vi: "vi", en: "en" };
@@ -53,6 +54,34 @@ export function tDuLieu(giaTri) {
   if (typeof giaTri !== "string" || giaTri === "" || !i18next.isInitialized) return giaTri;
   if (!i18next.exists(giaTri)) return giaTri;
   return i18next.t(giaTri, { nest: false, skipInterpolation: true });
+}
+
+const MOC_PHAN_TU = "\u0001";
+
+/**
+ * Như t() nhưng tham số được là phần tử React (tên in đậm giữa câu): t() chỉ ghép chuỗi nên phần tử React thành
+ * "[object Object]". Câu được dịch với chỗ giữ tạm rồi cắt ra để chèn đúng phần tử, nên thứ tự từ của bản tiếng Anh
+ * vẫn theo bản dịch. Khóa dịch giữ nguyên dạng t("{{ten}} …", { ten }).
+ *   tCoPhanTu("{{ten}} sẽ không chọn được khi bán tại quầy.", { ten: <b>{tenKhach}</b> })
+ * Trả chuỗi nếu không có tham số nào là phần tử, ngược lại trả mảng chuỗi + phần tử để đặt trong JSX.
+ */
+export function tCoPhanTu(khoa, thamSo) {
+  const phanTu = {};
+  const thamSoChuoi = {};
+  for (const [ten, giaTri] of Object.entries(thamSo ?? {})) {
+    if (isValidElement(giaTri)) {
+      phanTu[ten] = giaTri;
+      thamSoChuoi[ten] = `${MOC_PHAN_TU}${ten}${MOC_PHAN_TU}`;
+    } else {
+      thamSoChuoi[ten] = giaTri;
+    }
+  }
+  const cau = t(khoa, thamSoChuoi);
+  if (!Object.keys(phanTu).length || typeof cau !== "string") return cau;
+  return cau
+    .split(MOC_PHAN_TU)
+    .map((manh, i) => (i % 2 === 1 && Object.hasOwn(phanTu, manh) ? createElement(Fragment, { key: `${manh}-${i}` }, phanTu[manh]) : manh))
+    .filter((manh) => manh !== "");
 }
 
 /** Dịch nếu là chuỗi, giữ nguyên nếu không (nhãn tùy chọn có thể là phần tử React). */

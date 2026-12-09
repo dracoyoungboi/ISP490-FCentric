@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { checkSupplierDelete, deleteSupplier, updateSupplierStatus } from "@/services/supplierService";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { TRANG_THAI_NCC, laHoatDong } from "./quyTacNhaCungCap";
-import { t } from "@/i18n";
+import { t, tCoPhanTu } from "@/i18n";
 
 /** "3 đơn mua hàng, 1 phiếu nhập kho" — chỉ kể loại chứng từ có phát sinh. */
 function moTaGiaoDich(kiemTra) {
@@ -142,7 +142,7 @@ function DeleteContent({ supplier, onClose, onDeleted, onStatusChanged, onChecke
         body = (
             <>
                 <p>
-                    {t("{{ten}} đã có {{giaoDich}}. Xóa sẽ làm mất lịch sử giao dịch nên hệ thống không cho xóa.", { ten, giaoDich: moTaGiaoDich(kiemTra) })}
+                    {tCoPhanTu("{{ten}} đã có {{giaoDich}}. Xóa sẽ làm mất lịch sử giao dịch nên hệ thống không cho xóa.", { ten, giaoDich: moTaGiaoDich(kiemTra) })}
                 </p>
                 {coTheNgung ? (
                     <p>
@@ -157,7 +157,7 @@ function DeleteContent({ supplier, onClose, onDeleted, onStatusChanged, onChecke
         title = t("Xóa nhà cung cấp?");
         body = (
             <p>
-                {t("{{ten}} chưa có giao dịch nào. Xóa xong sẽ không khôi phục được.", { ten })}
+                {tCoPhanTu("{{ten}} chưa có giao dịch nào. Xóa xong sẽ không khôi phục được.", { ten })}
             </p>
         );
     }

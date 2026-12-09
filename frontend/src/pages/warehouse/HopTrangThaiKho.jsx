@@ -15,7 +15,7 @@ import { khoService } from "@/services/khoService";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { laKhoHoatDong } from "@/utils/kho";
 import { cauNgungHoatDong } from "./chiTietKho";
-import { t } from "@/i18n";
+import { t, tCoPhanTu } from "@/i18n";
 
 /**
  * Xác nhận Ngừng hoạt động / Cho phép hoạt động lại một kho (thay cho nút "Xóa kho" cũ:
@@ -88,7 +88,7 @@ function NoiDung({ kho: khoLucMo, onClose, onChanged }) {
                     <div className="space-y-2 text-sm leading-6 text-bo-muted">
                         {dangHoatDong ? (
                             <>
-                                <p>{t("{{ten}} sẽ không chọn được khi tạo chứng từ mới: nhập kho, xuất kho, chuyển kho, bán tại quầy.", { ten })}</p>
+                                <p>{tCoPhanTu("{{ten}} sẽ không chọn được khi tạo chứng từ mới: nhập kho, xuất kho, chuyển kho, bán tại quầy.", { ten })}</p>
                                 <ul className="list-disc space-y-1 pl-5">
                                     {cauNgungHoatDong(kho).map((cau) => {
                                         if (cau.loai === "ton") {
@@ -106,7 +106,7 @@ function NoiDung({ kho: khoLucMo, onClose, onChanged }) {
                                 </ul>
                             </>
                         ) : (
-                            <p>{t("{{ten}} sẽ lại chọn được khi tạo chứng từ mới.", { ten })}</p>
+                            <p>{tCoPhanTu("{{ten}} sẽ lại chọn được khi tạo chứng từ mới.", { ten })}</p>
                         )}
                     </div>
                 </AlertDialogDescription>

@@ -14,7 +14,7 @@ import { capNhatTrangThaiKhachHang } from "@/services/khachHangService";
 import { getApiErrorMessage } from "@/utils/apiError";
 import { TRANG_THAI_KHACH, laHoatDong } from "./tinhKhachHang";
 import { tenHienThi } from "../hienThiKhachHang";
-import { t } from "@/i18n";
+import { t, tCoPhanTu } from "@/i18n";
 
 /**
  * Xác nhận Ngừng hoạt động / Cho phép hoạt động lại một khách hàng — nói rõ hệ quả trước khi đổi
@@ -94,7 +94,7 @@ function NoiDung({ khachHang: khachLucMo, onClose, onChanged, soDonDangXuLy }) {
           <div className="space-y-2 text-sm leading-6 text-bo-muted">
             {dangHoatDong ? (
               <>
-                <p>{t("{{ten}} sẽ không chọn được khi bán tại quầy.", { ten })}</p>
+                <p>{tCoPhanTu("{{ten}} sẽ không chọn được khi bán tại quầy.", { ten })}</p>
                 <ul className="list-disc space-y-1 pl-5">
                   {soDonDangXuLy === undefined ? (
                     <li>{t("Đơn đang xử lý của khách vẫn nhặt hàng, giao hàng bình thường.")}</li>
@@ -107,7 +107,7 @@ function NoiDung({ khachHang: khachLucMo, onClose, onChanged, soDonDangXuLy }) {
                 </ul>
               </>
             ) : (
-              <p>{t("{{ten}} sẽ chọn lại được khi bán tại quầy.", { ten })}</p>
+              <p>{tCoPhanTu("{{ten}} sẽ chọn lại được khi bán tại quầy.", { ten })}</p>
             )}
           </div>
         </AlertDialogDescription>
