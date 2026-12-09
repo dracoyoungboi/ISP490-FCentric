@@ -126,9 +126,15 @@ function NoiDung({ dsHang, dong, tenKho, cauHinhDss, onThem, onDong }) {
           {t("Gợi ý cần nhập · {{tenKho}}", { tenKho: tenKho || t("Kho tổng") })}
         </DialogTitle>
         <DialogDescription className={MO_TA_HOP}>
-          {t("Các mã đang cần đặt ở Gợi ý nhập hàng, cộng mọi kho đang hoạt động.")}{" "}
-          <a href="/purchase-requests/dss?cachTinh=1" {...LIEN_KET_THE_MOI} className="font-medium text-bo-primary hover:underline">
-            {t("Xem cách tính")}
+          {t("Những mã nên nhập thêm, tính từ sức bán gần đây và tồn ở tất cả các kho.")}{" "}
+          <a
+            href="/purchase-requests/dss?cachTinh=1"
+            {...LIEN_KET_THE_MOI}
+            title={t("Mở màn Gợi ý nhập hàng ở thẻ mới")}
+            className="inline-flex items-center gap-0.5 whitespace-nowrap font-medium text-bo-primary hover:underline"
+          >
+            {t("Xem cách tính số đặt")}
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
           </a>
         </DialogDescription>
       </DialogHeader>

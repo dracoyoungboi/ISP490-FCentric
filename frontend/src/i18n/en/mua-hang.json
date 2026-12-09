@@ -1241,7 +1241,6 @@
   "Theo số đặt": "Use order qty",
   "Tồn thực tế cộng đang về, trừ hàng giữ cho đơn chưa xuất, trên mọi kho đang hoạt động": "On hand plus incoming, minus stock held for unshipped orders, across all active warehouses",
   "Tồn khả dụng {{khaDung}} · Số đặt {{soDat}}": "Available {{khaDung}} · Order qty {{soDat}}",
-  "Các mã đang cần đặt ở Gợi ý nhập hàng, cộng mọi kho đang hoạt động.": "SKUs that need ordering in Reorder suggestions, totaled across all active warehouses.",
   "Ẩn mã đã có yêu cầu nhập đang xử lý ({{soTrung}})": "Hide SKUs already in an open requisition ({{soTrung}})",
   "{{tinhTrang}} · Tồn khả dụng {{khaDung}}": "{{tinhTrang}} · Available {{khaDung}}",
   "Hiện thêm {{soThem}} mã (còn {{soCon}})_one": "Show {{soThem}} more SKU ({{soCon}} left)",
@@ -1266,5 +1265,8 @@
   "Toàn hệ thống đang có {{soGoiYMoi}} mã cần đặt theo Gợi ý nhập hàng. Lấy cả loạt theo số đặt, hoặc tìm và quét từng mã ở ô phía trên._other": "{{soGoiYMoi}} SKUs across the system need ordering in Reorder suggestions. Add them all at the order qty, or search and scan each SKU above.",
   "Tình trạng_ton_kho": "Stock status",
   "Mức gấp của mã, từ Hết hàng, Thiếu hàng, Sắp hết hàng tới Còn hàng, tính theo sức bán và thời gian giao, gộp mọi kho. Khác tình trạng ở Báo cáo tồn kho, vốn so với tồn tối thiểu của từng kho. Dòng dưới là hàng trong kho còn đủ bán bao lâu, chưa tính hàng đang về.": "How urgent the SKU is, from Out of stock, Insufficient stock and Low stock to In stock, based on sales and delivery time across all warehouses. This differs from the status in the Inventory report, which compares each warehouse with the product's minimum stock. The line below shows how long stock in the warehouse lasts, not counting incoming stock.",
-  "Tính theo sức bán và thời gian giao, gộp mọi kho. Khác tình trạng ở Báo cáo tồn kho, vốn so với tồn tối thiểu của từng kho.": "Based on sales and delivery time across all warehouses. This differs from the status in the Inventory report, which compares each warehouse with the product's minimum stock."
+  "Tính theo sức bán và thời gian giao, gộp mọi kho. Khác tình trạng ở Báo cáo tồn kho, vốn so với tồn tối thiểu của từng kho.": "Based on sales and delivery time across all warehouses. This differs from the status in the Inventory report, which compares each warehouse with the product's minimum stock.",
+  "Những mã nên nhập thêm, tính từ sức bán gần đây và tồn ở tất cả các kho.": "SKUs worth restocking, based on recent sales and stock across all warehouses.",
+  "Xem cách tính số đặt": "See how order qty is calculated",
+  "Mở màn Gợi ý nhập hàng ở thẻ mới": "Open Reorder suggestions in a new tab"
 }
