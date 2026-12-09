@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { ArrowRight, PackageSearch, RefreshCw, SearchX, Settings2, ShoppingCart, Sparkles, TriangleAlert } from "lucide-react";
 import PageContainer from "@/components/backoffice/PageContainer";
 import PageHeader from "@/components/backoffice/PageHeader";
@@ -78,6 +79,21 @@ export default function DssReplenishmentPage() {
   useEffect(() => {
     taiLai();
   }, [taiLai]);
+
+  // ?cachTinh=1 (link "Xem cách tính" ở hộp Gợi ý cần nhập của màn Tạo yêu cầu): mở sẵn hộp Cách tính khi số liệu đã về,
+  // rồi bỏ tham số để tải lại trang không mở lại
+  const [thamSo, setThamSo] = useSearchParams();
+  const moSanCachTinh = thamSo.get("cachTinh") === "1";
+  useEffect(() => {
+    if (!moSanCachTinh || !nhap) return;
+    setMoCongThuc(false);
+    setMoCachTinh(true);
+    setThamSo((cu) => {
+      const moi = new URLSearchParams(cu);
+      moi.delete("cachTinh");
+      return moi;
+    }, { replace: true });
+  }, [moSanCachTinh, nhap, setThamSo]);
 
   const cauHinhLuu = duLieu?.config ?? null;
   const dsKhoTong = useMemo(() => (duLieu?.includedWarehouses ?? []).filter((k) => k.laKhoTong), [duLieu]);
