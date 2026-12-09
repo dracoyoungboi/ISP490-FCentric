@@ -53,6 +53,14 @@ giữa câu. Không bọc cả đoạn JSX có thẻ con vào một khóa.
 <li><strong>{t("Đẩy tồn theo lô:")}</strong> {t("mọi biến thể của một sản phẩm gửi trong một lần.")}</li>
 ```
 
+Tham số là phần tử React (tên in đậm giữa câu) thì **không** truyền vào `t()` — `t()` chỉ ghép chuỗi nên hiện
+"[object Object]". Dùng `tCoPhanTu()`: khóa dịch giữ nguyên, phần tử được chèn đúng chỗ theo bản dịch.
+
+```jsx
+const ten = <span className="font-semibold">{kho.tenKho}</span>;
+<p>{tCoPhanTu("{{ten}} sẽ không chọn được khi tạo chứng từ mới.", { ten })}</p>
+```
+
 **6. Những chỗ GIỮ tiếng Việt, không bọc `t()`:**
 - Giá trị lưu vào cơ sở dữ liệu, gửi lên máy chủ, dùng làm khóa tra cứu hay so sánh
   (tên mặc định như `"Khách Shopee"`, `"Gian Hàng Shopee FCentric"`, mã trạng thái…).
