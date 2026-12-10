@@ -54,6 +54,11 @@ public final class MaLoi {
     public static final String THIEU_THONG_TIN_CUA_HANG = "THIEU_THONG_TIN_CUA_HANG";
     /** 409 · Yêu cầu không còn ở trạng thái đã duyệt (2): đã gửi rồi (bấm 2 lần). */
     public static final String YEU_CAU_DA_GUI = "YEU_CAU_DA_GUI";
+    /**
+     * 409 · Yêu cầu nhập không còn kịp hạn giao (hạn giao không sau hạn báo giá nếu gửi hôm nay): hệ thống đã tự từ chối
+     * yêu cầu trong cùng lượt (YeuCauKhongConKipException), giao diện tải lại để hiện Từ chối.
+     */
+    public static final String YEU_CAU_KHONG_CON_KIP = "YEU_CAU_KHONG_CON_KIP";
     /** 409 · Gửi lại email yêu cầu báo giá khi không đủ điều kiện / bấm lại trong thời gian chờ. */
     public static final String KHONG_GUI_LAI_DUOC = "KHONG_GUI_LAI_DUOC";
 

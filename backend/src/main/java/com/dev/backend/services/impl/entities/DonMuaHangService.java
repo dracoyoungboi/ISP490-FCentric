@@ -22,6 +22,7 @@ import com.dev.backend.entities.*;
 import com.dev.backend.exception.customize.CommonException;
 import com.dev.backend.exception.customize.LoiCoMaException;
 import com.dev.backend.exception.customize.MaLoi;
+import com.dev.backend.exception.customize.YeuCauKhongConKipException;
 import com.dev.backend.mapper.DonMuaHangCongNccMapper;
 import com.dev.backend.mapper.DonMuaHangMapper;
 import com.dev.backend.repository.ChiTietDonMuaHangRepository;
@@ -702,6 +703,7 @@ public class DonMuaHangService extends BaseServiceImpl<DonMuaHang, Integer> {
      * - Khóa yêu cầu, rồi mọi đơn cùng yêu cầu (id tăng dần), rồi mới đọc trạng thái và ngayBaoGia: bấm 2 lần chỉ ra
      *   1 kết quả và 1 lần gửi email; nhà cung cấp gửi lại báo giá cùng lúc thì hoặc vào trước (BAO_GIA_DA_DOI), hoặc
      *   bị từ chối (DON_KHONG_CON_NHAN ở cổng).
+     * - Chấp nhận khi hạn giao đã qua: bắt có {@code hanGiaoMoi} (từ ngày mai), ghi vào đơn; thiếu thì 400.
      * - Chỉ xét đơn ở 2, đã có báo giá, yêu cầu ở 3, và ngayBaoGiaDaXem trùng giá trị trong CSDL (M1 không xác nhận
      *   một giá nhân viên chưa thấy).
      * - Chấp nhận: đơn -> 3, yêu cầu -> đã chọn nhà cung cấp (5); K1: các đơn khác cùng yêu cầu đang ở 2 -> 4 (lý do
@@ -714,6 +716,13 @@ public class DonMuaHangService extends BaseServiceImpl<DonMuaHang, Integer> {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void xetBaoGia(Integer id, Integer ketQua, String lyDo, Instant ngayBaoGiaDaXem) {
+        xetBaoGia(id, ketQua, lyDo, ngayBaoGiaDaXem, null);
+    }
+
+    /** Như trên, kèm hạn giao mới (chỉ dùng khi chấp nhận một báo giá mà hạn giao đã qua). */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public void xetBaoGia(Integer id, Integer ketQua, String lyDo, Instant ngayBaoGiaDaXem,
+                          java.time.LocalDate hanGiaoMoi) {
         if (ketQua == null || (ketQua != TRANG_THAI_DA_CHAP_NHAN && ketQua != TRANG_THAI_KHONG_CHAP_NHAN)) {
             throw new CommonException(ThongDiep.of("sanPhamMuaHang.xetBaoGiaKetQuaKhongHopLe"));
         }
@@ -757,6 +766,17 @@ public class DonMuaHangService extends BaseServiceImpl<DonMuaHang, Integer> {
         }
 
         if (ketQua == TRANG_THAI_DA_CHAP_NHAN) {
+            // Hạn giao đã qua (chốt muộn): bắt chọn hạn giao mới đã thống nhất với nhà cung cấp, từ ngày mai; email
+            // Xác nhận đặt hàng ghi hạn mới. Hạn giao là hôm nay vẫn chấp nhận bình thường.
+            java.time.LocalDate homNay = HanBaoGia.ngayVn(dongHo.instant());
+            java.time.LocalDate hanGiao = HanBaoGia.ngayVn(don.getNgayGiaoDuKien());
+            if (hanGiao != null && hanGiao.isBefore(homNay)) {
+                if (hanGiaoMoi == null || !hanGiaoMoi.isAfter(homNay)) {
+                    throw new CommonException(ThongDiep.of("sanPhamMuaHang.xetBaoGiaChonHanGiaoMoi",
+                            NGAY_VN.format(hanGiao), NGAY_VN.format(homNay.plusDays(1))));
+                }
+                don.setNgayGiaoDuKien(hanGiaoMoi.atStartOfDay(HanBaoGia.MUI_GIO_VN).toInstant());
+            }
             don.setTrangThai(TRANG_THAI_DA_CHAP_NHAN);
             don.setNguoiDuyet(nguoiChot);
             don.setLyDoTuChoi(null);
@@ -1176,9 +1196,10 @@ public class DonMuaHangService extends BaseServiceImpl<DonMuaHang, Integer> {
     /**
      * Gửi yêu cầu báo giá: mỗi nhà cung cấp một đơn mua (trạng thái 2) và một email E4 (gửi sau commit).
      * Chặn trước khi tạo gì: thiếu thông tin cửa hàng (409 THIEU_THONG_TIN_CUA_HANG). Khóa yêu cầu rồi mới kiểm trạng
-     * thái: bấm 2 lần cùng lúc chỉ ra một bộ đơn, lần sau 409 YEU_CAU_DA_GUI.
+     * thái: bấm 2 lần cùng lúc chỉ ra một bộ đơn, lần sau 409 YEU_CAU_DA_GUI. Hạn giao không còn sau hạn báo giá của lần
+     * gửi này: hệ thống tự từ chối yêu cầu (được lưu) rồi 409 YEU_CAU_KHONG_CON_KIP, không tạo đơn nào.
      */
-    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @Transactional(isolation = Isolation.READ_COMMITTED, noRollbackFor = YeuCauKhongConKipException.class)
     public ResponseEntity<ResponseData<String>> guiYeuCauBaoGiaDenNhaCungCap(YeuCauDenNhaCungCapCreating yeuCau) {
         thongTinCuaHangMuaHang.kiemDuDeGuiNhaCungCap();
         if (yeuCau == null || yeuCau.getYeuCauMuaHangId() == null) {
@@ -1205,12 +1226,24 @@ public class DonMuaHangService extends BaseServiceImpl<DonMuaHang, Integer> {
                             ? ThongDiep.of("sanPhamMuaHang.guiBaoGiaYeuCauNayDaGui")
                             : ThongDiep.of("sanPhamMuaHang.guiBaoGiaYeuCauDaGui", ma));
         }
+        // Yêu cầu đã bị từ chối (người duyệt hoặc hệ thống tự từ chối vì không còn kịp hạn giao)
+        if (Objects.equals(yeuCauMuaHang.getTrangThai(), YeuCauMuaHangService.TRANG_THAI_TU_CHOI)) {
+            throw new CommonException(HttpStatus.CONFLICT,
+                    ThongDiep.of("sanPhamMuaHang.guiBaoGiaYeuCauDaTuChoi", yeuCauMuaHang.getSoYeuCauMuaHang()));
+        }
         //kiểm tra xem yêu cầu đã dc duyệt hay chưa
         if (!Objects.equals(yeuCauMuaHang.getTrangThai(), YeuCauMuaHangService.TRANG_THAI_DA_DUYET)) {
             throw new CommonException(HttpStatus.CONFLICT,
                     ThongDiep.of("sanPhamMuaHang.guiBaoGiaYeuCauChuaDuyet"));
         }
 
+        // Hạn giao phải sau hạn báo giá của lần gửi này: không còn kịp thì hệ thống tự từ chối yêu cầu (lưu) và không
+        // tạo đơn nào. Kiểm trước nhà cung cấp để người gửi không phải sửa nhà cung cấp rồi mới biết yêu cầu đã hết kịp.
+        Instant lucGui = dongHo.instant();
+        if (hanBaoGia != null && HanBaoGia.khongConKip(yeuCauMuaHang.getNgayGiaoDuKien(), lucGui, hanBaoGia.soNgay())) {
+            yeuCauMuaHangService.tuChoiTuDong(yeuCauMuaHang, lucGui);
+            throw new YeuCauKhongConKipException(YeuCauMuaHangService.loiDaTuChoiKhongConKip(yeuCauMuaHang));
+        }
         // Kiểm tra hết các nhà cung cấp TRƯỚC khi tạo đơn: chỉ một nhà cung cấp không hợp lệ
         // thì không tạo đơn cho ai. Trùng id thì chỉ gửi một lần.
         List<NhaCungCap> danhSachNhaCungCap = new ArrayList<>();

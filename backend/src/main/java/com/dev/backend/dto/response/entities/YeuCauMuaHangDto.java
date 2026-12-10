@@ -34,6 +34,12 @@ public class YeuCauMuaHangDto implements Serializable {
     // nhất và thời điểm duyệt/từ chối gần nhất — chỉ điền ở API chi tiết.
     String lyDoTuChoi;
     Instant ngayDuyet;
+    /**
+     * Chỉ điền ở API chi tiết, khi yêu cầu đang Từ chối: true nếu hệ thống tự từ chối vì không còn kịp hạn giao (lịch sử
+     * không có người thực hiện). Khi đó {@code ngayPheDuyet} là lúc quản lý kho đã duyệt trước đó (null nếu chưa duyệt).
+     */
+    Boolean tuChoiTuDong;
+    Instant ngayPheDuyet;
     List<DonMuaHangDto> donMuaHangs;
     /**
      * Chỉ điền ở API chi tiết: số ngày chờ báo giá đang cấu hình và hạn báo giá nếu gửi yêu cầu ngay lúc này (màn Gửi yêu

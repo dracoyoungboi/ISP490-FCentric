@@ -71,6 +71,28 @@ public class HanBaoGia {
         return guiLuc.atZone(MUI_GIO_VN).toLocalDate().plusDays(soNgay);
     }
 
+    /**
+     * Hạn giao sớm nhất của một yêu cầu nhập nếu gửi yêu cầu báo giá lúc {@code luc}: sau hạn báo giá ít nhất 1 ngày,
+     * tức ngày gửi (giờ Việt Nam) + {@code soNgay} + 1. Hạn giao trước ngày này thì nhà cung cấp chưa kịp báo giá đã tới
+     * hạn giao.
+     */
+    public static LocalDate hanGiaoSomNhat(Instant luc, int soNgay) {
+        return hanKhiGui(luc, soNgay).plusDays(1);
+    }
+
+    /** Ngày (giờ Việt Nam) của một mốc; null giữ null. */
+    public static LocalDate ngayVn(Instant moc) {
+        return moc == null ? null : moc.atZone(MUI_GIO_VN).toLocalDate();
+    }
+
+    /**
+     * Yêu cầu có hạn giao {@code hanGiao} không còn kịp gửi yêu cầu báo giá lúc {@code luc}: hạn giao trước hạn giao sớm
+     * nhất. Chưa có hạn giao thì không xét (dữ liệu cũ).
+     */
+    public static boolean khongConKip(Instant hanGiao, Instant luc, int soNgay) {
+        return hanGiao != null && ngayVn(hanGiao).isBefore(hanGiaoSomNhat(luc, soNgay));
+    }
+
     /** Lúc hết hạn: 0:00 ngày sau ngày hạn (giờ Việt Nam). */
     public static Instant hetHanLuc(LocalDate han) {
         return han.plusDays(1).atStartOfDay(MUI_GIO_VN).toInstant();

@@ -13,6 +13,8 @@ import java.util.List;
 public interface YeuCauMuaHangMapper {
     @Mapping(target = "lyDoTuChoi", ignore = true)
     @Mapping(target = "ngayDuyet", ignore = true)
+    @Mapping(target = "tuChoiTuDong", ignore = true)
+    @Mapping(target = "ngayPheDuyet", ignore = true)
     YeuCauMuaHangDto toDto(YeuCauMuaHang yeuCauMuaHang);
     List<YeuCauMuaHangDto> toDtoList(List<YeuCauMuaHang> list);
     default Page<YeuCauMuaHangDto> toDtoPage(Page<YeuCauMuaHang> page){

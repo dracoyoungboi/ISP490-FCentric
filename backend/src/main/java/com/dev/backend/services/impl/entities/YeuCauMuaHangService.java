@@ -10,7 +10,9 @@ import com.dev.backend.dto.response.entities.NguoiDungAuthInfo;
 import com.dev.backend.dto.response.entities.PhanQuyenNguoiDungKhoDto;
 import com.dev.backend.dto.response.entities.YeuCauMuaHangDto;
 import com.dev.backend.entities.*;
+import com.dev.backend.constant.variables.INguonNhatKy;
 import com.dev.backend.exception.customize.CommonException;
+import com.dev.backend.exception.customize.YeuCauKhongConKipException;
 import com.dev.backend.mapper.YeuCauMuaHangMapper;
 import com.dev.backend.repository.LichSuThayDoiRepository;
 import com.dev.backend.repository.YeuCauMuaHangRepository;
@@ -56,6 +58,8 @@ public class YeuCauMuaHangService extends BaseServiceImpl<YeuCauMuaHang, Integer
     static final int SO_LUONG_MAX = 99999;
     private static final ZoneId MUI_GIO_VN = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final DateTimeFormatter MA_NGAY = DateTimeFormatter.ofPattern("yyyyMMdd");
+    /** Ngày trong câu báo và lý do (dd/MM/yyyy). */
+    private static final DateTimeFormatter NGAY_VN = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     @Autowired
     private EntityManager entityManager;
@@ -115,7 +119,7 @@ public class YeuCauMuaHangService extends BaseServiceImpl<YeuCauMuaHang, Integer
             throw new CommonException(ThongDiep.of("sanPhamMuaHang.ycmItNhatMotSanPham"));
         }
         kiemTraDongHang(creating.getChiTietYeuCauMuaHangs());
-        kiemTraNgayGiao(creating.getNgayGiaoDuKien(), Instant.now());
+        kiemTraNgayGiao(creating.getNgayGiaoDuKien(), Instant.now(), soNgayBaoGia());
         String ghiChu = chuanHoaGhiChu(creating.getGhiChu());
         if (ghiChu != null && ghiChu.length() > GHI_CHU_MAX) {
             throw new CommonException(ThongDiep.of("sanPhamMuaHang.ghiChuToiDa", GHI_CHU_MAX));
@@ -240,12 +244,104 @@ public class YeuCauMuaHangService extends BaseServiceImpl<YeuCauMuaHang, Integer
         return String.valueOf(n).replaceAll("\\B(?=(\\d{3})+(?!\\d))", ".");
     }
 
-    /** Ngày giao dự kiến bắt buộc và không trước hôm nay (theo giờ Việt Nam). */
-    static void kiemTraNgayGiao(Instant ngayGiao, Instant bayGio) {
+    /**
+     * Hạn giao bắt buộc và phải sau hạn báo giá nếu gửi yêu cầu báo giá ngay hôm nay (giờ Việt Nam): từ hôm nay +
+     * {@code soNgayBaoGia} + 1 trở đi. Hạn sớm hơn thì nhà cung cấp chưa kịp báo giá đã tới hạn giao.
+     */
+    static void kiemTraNgayGiao(Instant ngayGiao, Instant bayGio, int soNgayBaoGia) {
         if (ngayGiao == null) throw new CommonException(ThongDiep.of("sanPhamMuaHang.ycmChonNgayGiao"));
-        if (ngayGiao.atZone(MUI_GIO_VN).toLocalDate().isBefore(bayGio.atZone(MUI_GIO_VN).toLocalDate())) {
-            throw new CommonException(ThongDiep.of("sanPhamMuaHang.ycmNgayGiaoTruocHomNay"));
+        if (HanBaoGia.khongConKip(ngayGiao, bayGio, soNgayBaoGia)) {
+            throw new CommonException(ThongDiep.of("sanPhamMuaHang.ycmHanGiaoSauHanBaoGia",
+                    NGAY_VN.format(HanBaoGia.hanKhiGui(bayGio, soNgayBaoGia)),
+                    NGAY_VN.format(HanBaoGia.hanGiaoSomNhat(bayGio, soNgayBaoGia))));
         }
+    }
+
+    /** Số ngày hạn báo giá đang cấu hình; unit test dựng tay (không có HanBaoGia) coi là 0. */
+    int soNgayBaoGia() {
+        return hanBaoGia == null ? 0 : hanBaoGia.soNgay();
+    }
+
+    /** Câu lý do tự từ chối lưu vào lịch sử (dữ liệu, giữ tiếng Việt; giao diện dựng lại câu theo ngôn ngữ). */
+    static String lyDoKhongConKip(Instant hanGiao) {
+        // i18n-giu-nguyen: ghi vào lich_su_thay_doi, giao diện dựng câu dịch từ tuChoiTuDong + ngayGiaoDuKien
+        return "Không còn kịp hạn giao hết ngày " + NGAY_VN.format(HanBaoGia.ngayVn(hanGiao)) + " (hệ thống tự từ chối)";
+    }
+
+    /**
+     * Hệ thống tự từ chối một yêu cầu (Chờ duyệt / Đã duyệt) không còn kịp hạn giao. Nơi gọi đã khóa yêu cầu và kiểm
+     * trạng thái. Giữ người duyệt (nếu đã duyệt); lịch sử ghi người thực hiện trống, nguồn hệ thống; báo người lập yêu cầu
+     * bằng thông báo từ chối sẵn có.
+     */
+    @Transactional
+    public void tuChoiTuDong(YeuCauMuaHang yeuCau, Instant now) {
+        Integer trangThaiCu = yeuCau.getTrangThai();
+        String lyDo = lyDoKhongConKip(yeuCau.getNgayGiaoDuKien());
+        yeuCau.setTrangThai(TRANG_THAI_TU_CHOI);
+        yeuCau.setNgayCapNhat(now);
+        damBaoCoMa(yeuCau);
+        create(yeuCau);
+        lichSuThayDoiService.create(LichSuThayDoi.builder()
+                .loaiThamChieu(LOAI_THAM_CHIEU)
+                .idThamChieu(yeuCau.getId())
+                .maDoiTuong(yeuCau.getSoYeuCauMuaHang())
+                .kho(yeuCau.getKhoNhap())
+                .hanhDong(IHanhDong.tu_choi_yeu_cau_mua_hang)
+                .giaTriCu(trangThaiCu == null ? null : String.valueOf(trangThaiCu))
+                .giaTriMoi(String.valueOf(TRANG_THAI_TU_CHOI))
+                .nguon(INguonNhatKy.he_thong)
+                .ngayThucHien(now)
+                .ghiChu(lyDo)
+                .build());
+        if (thongBaoMuaHangService != null) {
+            thongBaoMuaHangService.yeuCauDaXet(yeuCau, false, lyDo, null);
+            // Đã duyệt rồi mới bị tự từ chối: việc "gửi yêu cầu báo giá" của nhân viên mua hàng coi như xong
+            if (Objects.equals(trangThaiCu, TRANG_THAI_DA_DUYET)) thongBaoMuaHangService.yeuCauDaGuiBaoGia(yeuCau.getId());
+        }
+    }
+
+    /** Id các yêu cầu Chờ duyệt / Đã duyệt có hạn giao trước hạn giao sớm nhất lúc {@code now} (lượt xét mỗi giờ). */
+    @Transactional(readOnly = true)
+    public List<Integer> idYeuCauKhongConKip(Instant now) {
+        java.time.LocalDate somNhat = HanBaoGia.hanGiaoSomNhat(now, soNgayBaoGia());
+        return yeuCauMuaHangRepository().idTheoTrangThaiHanGiaoTruoc(
+                List.of(TRANG_THAI_CHO_DUYET, TRANG_THAI_DA_DUYET), somNhat.atStartOfDay(MUI_GIO_VN).toInstant());
+    }
+
+    /**
+     * Lượt xét mỗi giờ: khóa yêu cầu, kiểm lại trạng thái và hạn giao rồi tự từ chối nếu không còn kịp. Trả true nếu đã
+     * từ chối. Mỗi yêu cầu một giao dịch: một yêu cầu lỗi không chặn yêu cầu khác.
+     */
+    @Transactional
+    public boolean tuChoiNeuKhongConKip(Integer id, Instant now) {
+        YeuCauMuaHang yeuCau = entityManager.find(YeuCauMuaHang.class, id, LockModeType.PESSIMISTIC_WRITE);
+        if (yeuCau == null) return false;
+        boolean dangMo = Objects.equals(yeuCau.getTrangThai(), TRANG_THAI_CHO_DUYET)
+                || Objects.equals(yeuCau.getTrangThai(), TRANG_THAI_DA_DUYET);
+        if (!dangMo || !HanBaoGia.khongConKip(yeuCau.getNgayGiaoDuKien(), now, soNgayBaoGia())) return false;
+        tuChoiTuDong(yeuCau, now);
+        return true;
+    }
+
+    /** Câu báo khi người bấm duyệt / gửi yêu cầu báo giá đúng lúc yêu cầu không còn kịp (hệ thống vừa tự từ chối). */
+    static ThongDiep loiDaTuChoiKhongConKip(YeuCauMuaHang yeuCau) {
+        return ThongDiep.of("sanPhamMuaHang.ycmDaTuChoiKhongConKip", yeuCau.getSoYeuCauMuaHang(),
+                NGAY_VN.format(HanBaoGia.ngayVn(yeuCau.getNgayGiaoDuKien())));
+    }
+
+    private YeuCauMuaHangRepository yeuCauMuaHangRepository() {
+        return (YeuCauMuaHangRepository) repository;
+    }
+
+    /** Màn Tạo yêu cầu nhập và hộp ở Gợi ý nhập hàng: số ngày hạn báo giá, hạn báo giá nếu gửi hôm nay, hạn giao sớm nhất. */
+    public Map<String, Object> hanGiaoSomNhat() {
+        Instant now = Instant.now();
+        int soNgay = soNgayBaoGia();
+        Map<String, Object> kq = new java.util.LinkedHashMap<>();
+        kq.put("soNgayBaoGia", soNgay);
+        kq.put("hanBaoGiaNeuGui", HanBaoGia.hanKhiGui(now, soNgay).toString());
+        kq.put("hanGiaoSomNhat", HanBaoGia.hanGiaoSomNhat(now, soNgay).toString());
+        return kq;
     }
 
     /**
@@ -273,8 +369,10 @@ public class YeuCauMuaHangService extends BaseServiceImpl<YeuCauMuaHang, Integer
      *   lich_su_thay_doi: ai, lúc nào, trạng thái cũ/mới, lý do từ chối.
      * - Khoá dòng (PESSIMISTIC_WRITE) để hai người bấm cùng lúc không cùng
      *   vượt qua bước kiểm tra trạng thái.
+     * - Duyệt mà hạn giao không còn kịp (hạn báo giá nếu gửi hôm nay không trước hạn giao): hệ thống tự từ chối yêu cầu
+     *   ngay (lưu, không hoàn tác) rồi trả 409 YEU_CAU_KHONG_CON_KIP.
      */
-    @Transactional
+    @Transactional(noRollbackFor = YeuCauKhongConKipException.class)
     public void duyetTuChoi(Integer id, Integer trangThaiMoi, String lyDoTuChoi) {
         if (trangThaiMoi == null
                 || (trangThaiMoi != TRANG_THAI_DA_DUYET && trangThaiMoi != TRANG_THAI_TU_CHOI)) {
@@ -295,6 +393,11 @@ public class YeuCauMuaHangService extends BaseServiceImpl<YeuCauMuaHang, Integer
         if (!coQuyenDuyetKho(authInfo, yeuCauMuaHang.getKhoNhap())) {
             String tenKho = yeuCauMuaHang.getKhoNhap() != null ? yeuCauMuaHang.getKhoNhap().getTenKho() : "";
             throw new TuChoiTruyCapException(ThongDiep.of("sanPhamMuaHang.ycmKhongPhaiQuanLyKho", tenKho));
+        }
+        if (trangThaiMoi == TRANG_THAI_DA_DUYET
+                && HanBaoGia.khongConKip(yeuCauMuaHang.getNgayGiaoDuKien(), Instant.now(), soNgayBaoGia())) {
+            tuChoiTuDong(yeuCauMuaHang, Instant.now());
+            throw new YeuCauKhongConKipException(loiDaTuChoiKhongConKip(yeuCauMuaHang));
         }
 
         String lyDo = lyDoTuChoi == null ? null : lyDoTuChoi.trim();
@@ -367,6 +470,17 @@ public class YeuCauMuaHangService extends BaseServiceImpl<YeuCauMuaHang, Integer
                     dto.setNgayDuyet(lichSu.getNgayThucHien());
                     if (IHanhDong.tu_choi_yeu_cau_mua_hang.equals(lichSu.getHanhDong())) {
                         dto.setLyDoTuChoi(lichSu.getGhiChu());
+                        // Hệ thống tự từ chối (không còn kịp hạn giao): không có người thực hiện, nguồn hệ thống
+                        boolean tuDong = lichSu.getNguoiThucHien() == null
+                                && INguonNhatKy.he_thong.equals(lichSu.getNguon());
+                        dto.setTuChoiTuDong(tuDong);
+                        if (tuDong) {
+                            // Đã duyệt trước khi bị tự từ chối: giữ mốc duyệt cho tiến trình và dòng Người duyệt
+                            lichSuThayDoiRepository
+                                    .findFirstByLoaiThamChieuAndIdThamChieuAndHanhDongInOrderByNgayThucHienDescIdDesc(
+                                            LOAI_THAM_CHIEU, dto.getId(), List.of(IHanhDong.duyet_yeu_cau_mua_hang))
+                                    .ifPresent(duyet -> dto.setNgayPheDuyet(duyet.getNgayThucHien()));
+                        }
                     }
                 });
         return dto;

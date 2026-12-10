@@ -18,6 +18,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Map;
+
 @RestController
 @RequestMapping("/api/v1/nghiep-vu")
 public class NghiepVuSanPhamController {
@@ -57,6 +59,21 @@ public class NghiepVuSanPhamController {
                 ResponseData.<HangNhapKhoTongResponse>builder()
                         .status(HttpStatus.OK.value())
                         .data(hangNhapKhoTongService.hangKhoTong(khoId))
+                        .message("Success")
+                        .error(null)
+                        .build()
+        );
+    }
+
+    // Màn Tạo yêu cầu nhập và hộp ở Gợi ý nhập hàng: số ngày hạn báo giá, hạn báo giá nếu gửi hôm nay và hạn giao sớm
+    // nhất (hạn giao phải sau hạn báo giá). Cùng quyền với tạo yêu cầu.
+    @GetMapping("/yeu-cau-mua-hang/han-giao-som-nhat")
+    @RequireAuth(roles = {IRoleType.quan_tri_vien, IRoleType.quan_ly_kho, IRoleType.nhan_vien_kho})
+    public ResponseEntity<ResponseData<Map<String, Object>>> hanGiaoSomNhat() {
+        return ResponseEntity.ok(
+                ResponseData.<Map<String, Object>>builder()
+                        .status(HttpStatus.OK.value())
+                        .data(yeuCauMuaHangService.hanGiaoSomNhat())
                         .message("Success")
                         .error(null)
                         .build()
@@ -127,7 +144,8 @@ public class NghiepVuSanPhamController {
                                                         @RequestBody(required = false) XetBaoGiaRequest body) {
         donMuaHangService.xetBaoGia(id, trangThai,
                 body != null ? body.getLyDo() : null,
-                body != null ? body.getNgayBaoGiaDaXem() : null);
+                body != null ? body.getNgayBaoGiaDaXem() : null,
+                body != null ? body.getHanGiaoMoi() : null);
 
         return ResponseEntity.ok(
                 ResponseData.<String>builder()

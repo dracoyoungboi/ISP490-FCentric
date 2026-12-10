@@ -17,4 +17,6 @@ public class XetBaoGiaRequest {
     String lyDo;
     /** ngayBaoGia màn hình đang hiện. Khác giá trị trong CSDL thì 409 BAO_GIA_DA_DOI. */
     Instant ngayBaoGiaDaXem;
+    /** Hạn giao mới (yyyy-MM-dd) khi chấp nhận một báo giá mà hạn giao đã qua; phải từ ngày mai. Bỏ qua trong ca khác. */
+    java.time.LocalDate hanGiaoMoi;
 }
