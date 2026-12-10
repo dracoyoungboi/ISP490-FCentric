@@ -111,7 +111,7 @@ export default function HopGuiBaoGia({ trangThai, tomTat, guiLuc, loiGui, tenCua
                             <Dong nhan={t("Mã đơn")}>{tomTat.soDonMua}</Dong>
                             <Dong nhan={t("Sản phẩm")}>{moTaSoSanPham(tomTat)}</Dong>
                             <Dong nhan={t("Tổng số lượng")}>{tomTat.tongSoLuong.toLocaleString('vi-VN')}</Dong>
-                            <Dong nhan={t("Ngày cần giao")}>{formatDate(tomTat.ngayCanGiao)}</Dong>
+                            <Dong nhan={t("Hạn giao đủ hàng")}>{t("Hết ngày {{ngay}}", { ngay: formatDate(tomTat.ngayCanGiao) })}</Dong>
                             <Dong nhan={t("Tổng tiền báo giá")} noiBat>{formatCurrency(tomTat.tongTien)}</Dong>
                         </dl>
 

@@ -34,7 +34,7 @@ import { cn } from '@/lib/utils';
 import { t } from "@/i18n";
 
 // Trang cũ không cho gửi khi đơn chưa có ngày giao dự kiến (ô ngày chỉ đọc) — giữ nguyên điều kiện này
-const LOI_THIEU_NGAY_GIAO = t("Đơn mua hàng chưa có ngày cần giao nên chưa gửi được báo giá. Vui lòng liên hệ người phụ trách đơn.");
+const LOI_THIEU_NGAY_GIAO = t("Đơn mua hàng chưa có hạn giao đủ hàng nên chưa gửi được báo giá. Vui lòng liên hệ người phụ trách đơn.");
 // Tên trạng thái hiển thị cho nhà cung cấp (phía nhà cung cấp, khác tên trạng thái đơn ở phần quản trị)
 // i18n-giu-nguyen: nhãn đưa vào StatusBadge (badge tự dịch và tra màu theo tên Việt)
 const NHAN_CHO_BAO_GIA = { label: 'Chờ báo giá' };
@@ -410,7 +410,7 @@ function TrangBaoGia({ orderData, daGuiLuc, cuaHang, nhaCungCap, hetPhien, thoat
                         <Info className="mt-0.5 size-4 shrink-0 text-bo-muted" aria-hidden="true" />
                         <span>
                             {hetHan && orderData.hanBaoGia
-                                ? t("Yêu cầu báo giá đã hết hạn lúc 23:59 ngày {{ngay}}. FCentric không nhận báo giá cho đơn này nữa. Nếu cần trao đổi, vui lòng liên hệ người phụ trách đơn.", { ngay: formatDate(orderData.hanBaoGia) })
+                                ? t("Đã qua hạn báo giá (hết ngày {{ngay}}). FCentric không nhận báo giá cho đơn này nữa. Nếu cần trao đổi, vui lòng liên hệ người phụ trách đơn.", { ngay: formatDate(orderData.hanBaoGia) })
                                 : t("Đơn này không còn nhận báo giá. Nếu cần trao đổi, vui lòng liên hệ người phụ trách đơn.")}
                         </span>
                     </div>

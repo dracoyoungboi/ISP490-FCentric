@@ -18,29 +18,32 @@ function thongTin(orderData) {
     };
 }
 
-/** "Cần giao trước 18/10/2026" — ngày tô màu cam để nhà cung cấp chú ý. */
+/**
+ * "Hạn giao đủ hàng hết ngày 18/10/2026" — mốc cho đợt giao cuối (đơn giao được nhiều đợt). Chữ đậm thường: màu cam để
+ * dành cho hạn báo giá, việc nhà cung cấp phải làm ngay.
+ */
 export function CanGiaoTruoc({ ngay, className }) {
     return (
         <span className={className}>
-            {t("Cần giao trước")} <strong className="font-semibold text-bo-warning tabular-nums">{formatDate(ngay)}</strong>
+            {t("Hạn giao đủ hàng hết ngày")} <strong className="font-semibold text-bo-foreground tabular-nums">{formatDate(ngay)}</strong>
         </span>
     );
 }
 
 /**
- * "Báo giá trước hết ngày 01/12/2026" — hạn báo giá (máy chủ trả `hanBaoGia`); không có hạn, đã qua hạn hoặc đơn đã có
+ * "Hạn báo giá hết ngày 01/12/2026" — hạn báo giá (máy chủ trả `hanBaoGia`); không có hạn, đã qua hạn hoặc đơn đã có
  * kết quả thì không hiện.
  */
 export function HanBaoGiaCong({ orderData, className }) {
     if (!orderData?.hanBaoGia || orderData?.quaHanBaoGia || Number(orderData?.trangThai) !== 2) return null;
     return (
         <span className={className}>
-            {t("Báo giá trước hết ngày")} <strong className="font-semibold text-bo-warning tabular-nums">{formatDate(orderData.hanBaoGia)}</strong>
+            {t("Hạn báo giá hết ngày")} <strong className="font-semibold text-bo-warning tabular-nums">{formatDate(orderData.hanBaoGia)}</strong>
         </span>
     );
 }
 
-/** Dòng thông tin đơn ngay dưới tiêu đề trang (từ 768px): hạn báo giá, ngày cần giao, kho nhận, người phụ trách, ngày đặt. */
+/** Dòng thông tin đơn ngay dưới tiêu đề trang (từ 768px): hạn báo giá, hạn giao đủ hàng, kho nhận, người phụ trách, ngày đặt. */
 export function DongThongTinDon({ orderData }) {
     const tt = thongTin(orderData);
     return (

@@ -227,7 +227,7 @@ function NhacQuaHan({ ds, dangLocQuaHan, onXemQuaHan }) {
             <span>
                 {soBienBan ? t("{{count}} biên bản đã quá hạn trả lời: chưa chọn cách bù thì chúng tôi trừ tiền hàng.", { count: soBienBan }) : null}
                 {soBienBan && soDon ? ' ' : null}
-                {soDon ? t("{{count}} đơn đã qua ngày cần giao, vẫn báo giá được; ngày giao mới xin thống nhất với người phụ trách.", { count: soDon }) : null}
+                {soDon ? t("{{count}} đơn đã qua hạn giao đủ hàng. Quý công ty vẫn báo giá được; hạn giao mới vui lòng thống nhất với người phụ trách.", { count: soDon }) : null}
                 {dangLocQuaHan ? null : (
                     <>
                         {' '}
@@ -325,7 +325,7 @@ function DongViec({ v }) {
                         {moc ? (
                             <>
                                 {v.mucGap !== 'xam' ? <Clock className={cn('mr-1 inline-block size-3.5 align-[-2px]', MAU_HAN[v.mucGap])} aria-hidden="true" /> : null}
-                                {laBienBan || d.hanBaoGia ? (laBienBan ? t("Trả lời trước hết ngày") : t("Báo giá trước hết ngày")) : t("Cần giao trước")}{' '}
+                                {laBienBan || d.hanBaoGia ? (laBienBan ? t("Hạn trả lời hết ngày") : t("Hạn báo giá hết ngày")) : t("Hạn giao đủ hàng hết ngày")}{' '}
                                 <strong className={cn('font-semibold', MAU_HAN[v.mucGap])}>{formatDate(moc)}</strong>
                                 {mucGap ? <span className={cn(v.mucGap !== 'xam' && cn('font-medium', MAU_HAN[v.mucGap]))}> ({mucGap})</span> : null}
                             </>

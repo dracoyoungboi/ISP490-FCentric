@@ -309,7 +309,7 @@ function DauBienBan({ bb }) {
                 <p className="inline-flex shrink-0 items-start gap-1.5 text-sm font-medium text-bo-warning md:mt-1.5">
                     <CalendarClock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                     <span>
-                        {t("Trả lời trước hết ngày {{ngay}}", { ngay: formatDate(bb.hanTraLoi) })}
+                        {t("Hạn trả lời hết ngày {{ngay}}", { ngay: formatDate(bb.hanTraLoi) })}
                         {conLai ? <span className="font-normal text-bo-muted"> · {conLai}</span> : null}
                     </span>
                 </p>
