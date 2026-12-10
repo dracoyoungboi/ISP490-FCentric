@@ -7,7 +7,7 @@
 <html xmlns:th="http://www.thymeleaf.org"
       th:replace="~{khung :: thu(xemTruoc=~{::xem-truoc}, noiDung=~{::noi-dung}, chan=~{khung :: chan-nha-cung-cap(true, true)}, nhom=null)}">
 <body>
-<th:block th:fragment="xem-truoc">Đặt hàng ngày <th:block th:text="${e.ngayChapNhan}">ngày</th:block>, tổng <th:block th:text="${e.tongTien}">0 ₫</th:block>. Giao tại <th:block th:text="${e.tenKho}">kho</th:block><th:block th:if="${e.ngayCanGiao != null}"> ngày <th:block th:text="${e.ngayCanGiao}">ngày</th:block></th:block>.</th:block>
+<th:block th:fragment="xem-truoc">Đặt hàng ngày <th:block th:text="${e.ngayChapNhan}">ngày</th:block>, tổng <th:block th:text="${e.tongTien}">0 ₫</th:block>. Giao tại <th:block th:text="${e.tenKho}">kho</th:block><th:block th:if="${e.ngayCanGiao != null}">, hạn giao đủ hàng hết ngày <th:block th:text="${e.ngayCanGiao}">ngày</th:block></th:block>.</th:block>
 <th:block th:fragment="noi-dung">
 <tr th:replace="~{khung :: tieu-de(|Xác nhận đặt hàng ${e.maDon}|)}"></tr>
 <tr><td style="padding:0 0 14px;"><p class="chu" style="margin:0;font-size:15px;line-height:24px;color:#172233;" th:text="|Kính gửi ${e.tenNhaCungCap},|">Kính gửi,</p></td></tr>
@@ -16,7 +16,7 @@
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="luoi nen-nhat vien" style="width:100%;background-color:#f7f9fb;border:1px solid #e3e8ef;border-radius:8px;border-collapse:separate;border-spacing:0;">
 <tr>
 <td th:attr="colspan=${e.ngayCanGiao == null} ? 2 : 1,width=${e.ngayCanGiao == null} ? null : '50%'" valign="top" class="o-luoi vien" style="padding:12px 16px;vertical-align:top;"><p class="chu-mo" style="margin:0;font-size:12px;line-height:17px;color:#5b6b80;">Ngày đặt hàng</p><p class="chu" style="margin:3px 0 0;font-size:15px;line-height:22px;font-weight:600;color:#172233;" th:text="${e.ngayChapNhan}">Ngày đặt hàng</p></td>
-<td th:if="${e.ngayCanGiao != null}" width="50%" valign="top" class="o-luoi o-luoi-2 vien" style="width:50%;padding:12px 16px;border-left:1px solid #e3e8ef;vertical-align:top;"><p class="chu-mo" style="margin:0;font-size:12px;line-height:17px;color:#5b6b80;">Ngày cần giao</p><p class="chu" style="margin:3px 0 0;font-size:15px;line-height:22px;font-weight:600;color:#172233;" th:text="${e.ngayCanGiao}">Ngày cần giao</p></td>
+<td th:if="${e.ngayCanGiao != null}" width="50%" valign="top" class="o-luoi o-luoi-2 vien" style="width:50%;padding:12px 16px;border-left:1px solid #e3e8ef;vertical-align:top;"><p class="chu-mo" style="margin:0;font-size:12px;line-height:17px;color:#5b6b80;">Hạn giao đủ hàng</p><p class="chu" style="margin:3px 0 0;font-size:15px;line-height:22px;font-weight:600;color:#172233;" th:text="|Hết ngày ${e.ngayCanGiao}|">Hết ngày</p></td>
 </tr>
 <tr>
 <td colspan="2" valign="top" class="o-luoi vien" style="padding:12px 16px;border-top:1px solid #e3e8ef;vertical-align:top;"><p class="chu-mo" style="margin:0;font-size:12px;line-height:17px;color:#5b6b80;">Giao tại</p><p class="chu" style="margin:3px 0 0;font-size:15px;line-height:22px;font-weight:600;color:#172233;" th:text="${e.tenKho}">Kho</p><p th:if="${e.diaChiKho != null}" class="chu-mo" style="margin:1px 0 0;font-size:13px;line-height:19px;color:#5b6b80;" th:text="${e.diaChiKho}">Địa chỉ kho</p></td>
@@ -34,7 +34,7 @@
 <tr><td class="chu" style="padding:16px 18px;font-size:14px;line-height:22px;color:#172233;">
 <p class="chu" style="margin:0 0 6px;font-size:14px;line-height:20px;font-weight:600;color:#172233;">Điều khoản đặt hàng</p>
 <ol style="margin:0 0 0 22px;padding:0;">
-<li style="margin:0 0 8px;"><strong>Giao hàng.</strong> Quý công ty vui lòng ghi mã đơn <th:block th:text="${e.maDon}">mã đơn</th:block> trên phiếu giao hàng. Muốn giao làm nhiều đợt, vui lòng báo trước cho <th:block th:text="${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi'">người phụ trách</th:block>.</li>
+<li style="margin:0 0 8px;"><strong>Giao hàng.</strong> <th:block th:if="${e.ngayCanGiao != null}">Quý công ty giao đủ hàng đến kho nhận chậm nhất hết ngày <th:block th:text="${e.ngayCanGiao}">ngày</th:block> (giờ Việt Nam), một lần hoặc nhiều đợt; giao nhiều đợt, vui lòng báo trước cho <th:block th:text="${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi'">người phụ trách</th:block>.<th:block th:if="${e.hanGiaoCu != null}"> Hạn này đã thống nhất thay cho hạn <th:block th:text="${e.hanGiaoCu}">ngày</th:block> trong yêu cầu báo giá.</th:block> Vui lòng ghi mã đơn <th:block th:text="${e.maDon}">mã đơn</th:block> trên phiếu giao hàng.</th:block><th:block th:unless="${e.ngayCanGiao != null}">Quý công ty vui lòng ghi mã đơn <th:block th:text="${e.maDon}">mã đơn</th:block> trên phiếu giao hàng. Muốn giao làm nhiều đợt, vui lòng báo trước cho <th:block th:text="${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi'">người phụ trách</th:block>.</th:block></li>
 <li style="margin:0 0 8px;"><strong>Nhận hàng.</strong> Hàng được kiểm đếm và kiểm tra chất lượng khi nhận tại kho. Hàng thiếu, sai hoặc không đạt được lập biên bản và trả lại Quý công ty.</li>
 <li style="margin:0 0 8px;"><strong>Hóa đơn.</strong> Quý công ty vui lòng xuất hóa đơn điện tử theo thông tin xuất hóa đơn dưới đây.</li>
 <li style="margin:0 0 8px;"><strong>Thanh toán.</strong> Bộ phận kế toán của chúng tôi sẽ liên hệ trực tiếp với Quý công ty.</li>

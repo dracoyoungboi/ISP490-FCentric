@@ -5,7 +5,7 @@ Kính gửi [(${e.tenNhaCungCap})],
 Chúng tôi chấp nhận báo giá Quý công ty gửi lúc [(${e.thoiDiemBaoGia})] và đặt mua các sản phẩm dưới đây theo điều kiện đã nêu trong yêu cầu báo giá. Email này có giá trị như đơn đặt hàng bằng văn bản.
 
 Ngày đặt hàng: [(${e.ngayChapNhan})]
-[# th:if="${e.ngayCanGiao != null}"]Ngày cần giao: [(${e.ngayCanGiao})]
+[# th:if="${e.ngayCanGiao != null}"]Hạn giao đủ hàng: hết ngày [(${e.ngayCanGiao})]
 [/]Giao tại: [(${e.tenKho})][# th:if="${e.diaChiKho != null}"], [(${e.diaChiKho})][/]
 
 Sản phẩm đặt mua
@@ -17,7 +17,7 @@ Sản phẩm đặt mua
 Ghi chú trong báo giá của Quý công ty: [(${e.ghiChuNhaCungCap})]
 [/]
 Điều khoản đặt hàng
-1. Giao hàng. Quý công ty vui lòng ghi mã đơn [(${e.maDon})] trên phiếu giao hàng. Muốn giao làm nhiều đợt, vui lòng báo trước cho [(${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi')].
+1. Giao hàng. [# th:if="${e.ngayCanGiao != null}"]Quý công ty giao đủ hàng đến kho nhận chậm nhất hết ngày [(${e.ngayCanGiao})] (giờ Việt Nam), một lần hoặc nhiều đợt; giao nhiều đợt, vui lòng báo trước cho [(${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi')].[# th:if="${e.hanGiaoCu != null}"] Hạn này đã thống nhất thay cho hạn [(${e.hanGiaoCu})] trong yêu cầu báo giá.[/] Vui lòng ghi mã đơn [(${e.maDon})] trên phiếu giao hàng.[/][# th:unless="${e.ngayCanGiao != null}"]Quý công ty vui lòng ghi mã đơn [(${e.maDon})] trên phiếu giao hàng. Muốn giao làm nhiều đợt, vui lòng báo trước cho [(${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi')].[/]
 2. Nhận hàng. Hàng được kiểm đếm và kiểm tra chất lượng khi nhận tại kho. Hàng thiếu, sai hoặc không đạt được lập biên bản và trả lại Quý công ty.
 3. Hóa đơn. Quý công ty vui lòng xuất hóa đơn điện tử theo thông tin xuất hóa đơn dưới đây.
 4. Thanh toán. Bộ phận kế toán của chúng tôi sẽ liên hệ trực tiếp với Quý công ty.

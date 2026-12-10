@@ -2,12 +2,12 @@
 
 Kính gửi [(${e.tenNhaCungCap})],
 
-[# th:if="${e.nhacHan}"]Yêu cầu báo giá đơn [(${e.maDon})] hết hạn cuối ngày [(${e.hanBaoGia})] mà chúng tôi chưa nhận được báo giá của Quý công ty. Nếu Quý công ty muốn báo giá, vui lòng gửi trước hạn.[/][# th:unless="${e.nhacHan}"]Chúng tôi đề nghị Quý công ty báo giá [(${e.soMatHang})] mặt hàng dưới đây.[/]
+[# th:if="${e.nhacHan}"]Hạn báo giá đơn [(${e.maDon})] là hết ngày [(${e.hanBaoGia})] mà chúng tôi chưa nhận được báo giá của Quý công ty. Nếu Quý công ty muốn báo giá, vui lòng gửi trước hạn.[/][# th:unless="${e.nhacHan}"]Chúng tôi đề nghị Quý công ty báo giá [(${e.soMatHang})] mặt hàng dưới đây.[/]
 
 Giao tại: [(${e.tenKho})][# th:if="${e.diaChiKho != null}"], [(${e.diaChiKho})][/]
-[# th:if="${e.ngayCanGiao != null}"]Ngày cần giao: [(${e.ngayCanGiao})]
+[# th:if="${e.ngayCanGiao != null}"]Hạn giao đủ hàng: hết ngày [(${e.ngayCanGiao})]
 [/]
-[# th:if="${e.hanBaoGia != null}"]Hạn gửi báo giá: hết ngày [(${e.hanBaoGia})] (giờ Việt Nam). Sau hạn này Cổng nhà cung cấp không nhận báo giá cho đơn này nữa.
+[# th:if="${e.hanBaoGia != null}"]Hạn báo giá: hết ngày [(${e.hanBaoGia})] (giờ Việt Nam). Sau ngày này Cổng nhà cung cấp không nhận báo giá cho đơn này nữa.
 
 [/]Gửi báo giá: [(${e.duongDanCong})]
 Bấm vào liên kết, nhận mã xác nhận 6 số qua email này, rồi nhập đơn giá cho từng sản phẩm. Hoặc mở [(${e.duongDanCongGoc})] và đăng nhập bằng email nhận thư này.
@@ -17,9 +17,9 @@ Sản phẩm cần báo giá
 [/][# th:if="${e.tongSoLuong != null}"]Tổng số lượng: [(${e.tongSoLuong})]
 [/]
 Điều kiện báo giá
-1. Tính chất. Đây là yêu cầu báo giá, chưa phải đơn đặt hàng. Báo giá gửi trên Cổng nhà cung cấp là đề nghị bán hàng của Quý công ty theo đúng sản phẩm, số lượng, địa điểm và ngày giao nêu trên; đơn hàng chỉ được xác lập khi Quý công ty nhận được email Xác nhận đặt hàng của chúng tôi.
+1. Tính chất. Đây là yêu cầu báo giá, chưa phải đơn đặt hàng. Báo giá gửi trên Cổng nhà cung cấp là đề nghị bán hàng của Quý công ty theo đúng sản phẩm, số lượng, địa điểm và hạn giao đủ hàng nêu trên; đơn hàng chỉ được xác lập khi Quý công ty nhận được email Xác nhận đặt hàng của chúng tôi.
 2. Giá. Đơn giá đã gồm thuế GTGT (nếu có) và chi phí giao đến kho nhận, có xuất hóa đơn điện tử.
-3. Giao và nhận hàng. Quý công ty vui lòng ghi mã đơn trên phiếu giao hàng; muốn giao nhiều đợt, vui lòng báo trước cho [(${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi')]. Hàng được kiểm đếm và kiểm tra chất lượng khi nhận; hàng thiếu, sai hoặc không đạt được lập biên bản và trả lại.
+3. Giao và nhận hàng. [# th:if="${e.ngayCanGiao != null}"]Hàng giao đủ đến kho nhận chậm nhất hết ngày [(${e.ngayCanGiao})], một lần hoặc nhiều đợt; giao nhiều đợt, vui lòng báo trước cho [(${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi')]. Quý công ty vui lòng ghi mã đơn trên phiếu giao hàng.[/][# th:unless="${e.ngayCanGiao != null}"]Quý công ty vui lòng ghi mã đơn trên phiếu giao hàng; muốn giao nhiều đợt, vui lòng báo trước cho [(${nguoiPhuTrach != null} ? 'người phụ trách' : 'chúng tôi')].[/] Hàng được kiểm đếm và kiểm tra chất lượng khi nhận; hàng thiếu, sai hoặc không đạt được lập biên bản và trả lại.
 
 [# th:insert="~{khung-chu-ky.txt}" /]
 [# th:insert="~{khung-chan-nha-cung-cap.txt}" /]

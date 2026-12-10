@@ -363,7 +363,7 @@ public class EmailNghiepVuServiceImpl implements EmailNghiepVuService {
                     DinhDangEmail.gioNgay(ngayBaoGia), kho.getTenKho(), sach(kho.getDiaChi()),
                     DinhDangEmail.ngay(don.getNgayGiaoDuKien()), DinhDangEmail.ngay(clock.instant()),
                     taoDong(chiTiet, true), tongSoLuong(chiTiet), DinhDangEmail.tienDong(tong), bangChu(tong, maDon),
-                    sach(don.getGhiChuNhaCungCap()));
+                    sach(don.getGhiChuNhaCungCap()), hanGiaoCu(don));
             Integer id = don.getId();
             dispatcher.guiSauCommit(EmailGui.builder()
                     .loai(LoaiEmail.M1).den(den).maDon(maDon)
@@ -374,6 +374,17 @@ public class EmailNghiepVuServiceImpl implements EmailNghiepVuService {
         } catch (Exception e) {
             loiDung(LoaiEmail.M1, maDon, e);
         }
+    }
+
+    /**
+     * Hạn giao trong yêu cầu báo giá khi đơn đã đổi sang hạn mới lúc chấp nhận (khác ngày, giờ Việt Nam); null khi không
+     * đổi hoặc đơn không gắn yêu cầu.
+     */
+    private static String hanGiaoCu(DonMuaHang don) {
+        YeuCauMuaHang yc = don.getYeuCauMuaHang();
+        if (yc == null || yc.getNgayGiaoDuKien() == null || don.getNgayGiaoDuKien() == null) return null;
+        String cu = DinhDangEmail.ngay(yc.getNgayGiaoDuKien());
+        return cu == null || cu.equals(DinhDangEmail.ngay(don.getNgayGiaoDuKien())) ? null : cu;
     }
 
     /** M2. Bản theo ngayBaoGia; lý do chỉ hiện khi có. */
