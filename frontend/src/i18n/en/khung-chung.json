@@ -545,5 +545,9 @@
   "Không tìm thấy phiếu để in. Phiếu có thể đã bị xóa.": "Couldn't find the document to print. It may have been deleted.",
   "Không tải được bản in. Kiểm tra mạng rồi bấm In lại.": "Couldn't load the printout. Check your connection and print again.",
   "Không mở được hộp in. Bấm In lại.": "Couldn't open the print dialog. Try printing again.",
-  "Tên, mã, SĐT, email": "Name, code, phone, email"
+  "Tên, mã, SĐT, email": "Name, code, phone, email",
+  "Thao tác khác với {{ten}}": "More actions for {{ten}}",
+  "Ngừng hoạt động_nut": "Deactivate",
+  "Không chọn được khi bán hàng. Lịch sử mua giữ nguyên.": "Can't be selected for new sales. Purchase history is kept.",
+  "Bán hàng cho khách này được trở lại.": "You can sell to this customer again."
 }

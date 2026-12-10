@@ -792,6 +792,8 @@
   "Lọc theo giá bán": "Filter by price",
   "Mã hoặc tên": "Code or name",
   "Sản phẩm, SKU, lô, kệ, chứng từ": "Product, SKU, lot, shelf, document",
-  "Để trống: dùng mức mặc định trong Cấu hình.": "Leave blank to use the default in Settings."
+  "Để trống: dùng mức mặc định trong Cấu hình.": "Leave blank to use the default in Settings.",
+  "Bán và nhập hàng như bình thường.": "Sell and restock as usual.",
+  "Không bán, không nhập thêm. Chỉ ngừng được khi hết tồn, không còn chứng từ dở dang và không đang kiểm kê.": "Stops sales and restocking. Only possible with zero stock, no open documents and no stock count in progress."
 
 }

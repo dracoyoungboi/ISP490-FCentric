@@ -1680,5 +1680,6 @@
   "Cất thêm {{so}} vào kệ {{ma}}._other": "Added {{so}} more to shelf {{ma}}.",
   "Đã bỏ kệ {{ma}}: {{so}} sản phẩm quay về phần chưa có kệ.": "Removed shelf {{ma}}: {{so}} products are unassigned again.",
   "Đã bỏ kệ {{ma}}: {{so}} sản phẩm quay về phần chưa có kệ._one": "Removed shelf {{ma}}: {{so}} product is unassigned again.",
-  "Đã bỏ kệ {{ma}}: {{so}} sản phẩm quay về phần chưa có kệ._other": "Removed shelf {{ma}}: {{so}} products are unassigned again."
+  "Đã bỏ kệ {{ma}}: {{so}} sản phẩm quay về phần chưa có kệ._other": "Removed shelf {{ma}}: {{so}} products are unassigned again.",
+  "Kho ảo giữ hàng đang chuyển giữa các kho, không ngừng hoạt động được.": "This virtual warehouse holds goods in transit between warehouses and can't be deactivated."
 }
