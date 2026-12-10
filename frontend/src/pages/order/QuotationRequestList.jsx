@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
     Calendar, ChevronDown, ChevronUp,
-    Eye, Package, Plus,
+    Package, Plus,
     SearchX, ShoppingCart, Warehouse,
 } from 'lucide-react';
 import apiClient from "@/services/apiClient";
@@ -19,7 +19,6 @@ import ListPageHeader from "@/components/shared/ListPageHeader";
 import ListToolbar from "@/components/shared/ListToolbar";
 import LocKhoangNgay from "@/components/shared/LocKhoangNgay";
 import LoadingState from "@/components/shared/LoadingState";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
 import SearchInput from "@/components/shared/SearchInput";
 import StatusTabs from "@/components/shared/StatusTabs";
 import TablePagination from "@/components/shared/TablePagination";
@@ -98,7 +97,7 @@ function DonMuaHangRows({ donMuaHangs = [], navigate, xemGia }) {
     if (donMuaHangs.length === 0) {
         return (
             <tr>
-                <td colSpan={xemGia ? 8 : 6}>
+                <td colSpan={xemGia ? 7 : 6}>
                     <EmptyState
                         icon={ShoppingCart}
                         title={t("Chưa có đơn mua hàng (báo giá) nào")}
@@ -127,9 +126,19 @@ function DonMuaHangRows({ donMuaHangs = [], navigate, xemGia }) {
                 <td className="px-3 py-3">
                     <div className="flex items-center gap-2">
                         <div className="size-1.5 shrink-0 rounded-full bg-bo-primary" />
-                        <span className="text-[13px] font-semibold text-bo-foreground">
-                            {po.soDonMua}
-                        </span>
+                        {xemGia ? (
+                            <Link
+                                to={`/quotation/${po.id}`}
+                                onClick={(event) => event.stopPropagation()}
+                                className="text-[13px] font-semibold text-bo-foreground hover:text-bo-primary hover:underline"
+                            >
+                                {po.soDonMua}
+                            </Link>
+                        ) : (
+                            <span className="text-[13px] font-semibold text-bo-foreground">
+                                {po.soDonMua}
+                            </span>
+                        )}
                     </div>
                     {/* Máy tính bảng dọc: ngày gửi + hạn chót thành hai dòng phụ (cột riêng bị ẩn) để bảng con vừa khung */}
                     <p className="mt-0.5 hidden whitespace-nowrap pl-3.5 text-[11px] text-bo-muted cam-ung:max-lg:block">
@@ -170,18 +179,6 @@ function DonMuaHangRows({ donMuaHangs = [], navigate, xemGia }) {
                     </td>
                 ) : null}
 
-                {/* Chặn bấm lan ra dòng: nút Xem đã tự điều hướng, không để cú bấm điều hướng lần hai */}
-                {xemGia ? (
-                    <td className="px-3 py-3 cam-ung:max-lg:hidden" onClick={e => e.stopPropagation()}>
-                        <RowActions>
-                            <RowActionButton
-                                icon={Eye}
-                                label={t("Xem chi tiết báo giá")}
-                                onClick={() => navigate(`/quotation/${po.id}`)}
-                            />
-                        </RowActions>
-                    </td>
-                ) : null}
             </tr>
         );
     });
@@ -689,7 +686,6 @@ export default function QuotationRequestList() {
                                 {xemGia ? (
                                     <th className="h-10 px-3 text-right tabular-nums whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Tổng tiền chốt")}</th>
                                 ) : null}
-                                <th className="h-10 w-24 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thao tác")}</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-bo-border">
@@ -721,7 +717,14 @@ export default function QuotationRequestList() {
 
                                             <td className="px-3 py-3">
                                                 <div className="flex flex-col items-start gap-1.5">
-                                                    <span className="text-[14px] font-semibold tracking-tight text-bo-primary">#{req.soYeuCauMuaHang}</span>
+                                                    {/* Đường dẫn thật để Tab / Ctrl + bấm mở được yêu cầu (bảng không còn nút Xem) */}
+                                                    <Link
+                                                        to={`/quotation-requests/${req.id}`}
+                                                        onClick={(event) => event.stopPropagation()}
+                                                        className="text-[14px] font-semibold tracking-tight text-bo-primary hover:underline"
+                                                    >
+                                                        #{req.soYeuCauMuaHang}
+                                                    </Link>
                                                     <span className="hidden text-xs text-bo-muted cam-ung:max-lg:block">{formatDate(req.ngayTao)}</span>
                                                     {poCount > 0 && (
                                                         <span className="text-xs text-bo-muted">{t("{{count}} báo giá", { count: poCount })}</span>
@@ -768,21 +771,12 @@ export default function QuotationRequestList() {
                                                 </td>
                                             ) : null}
 
-                                            <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                                                <RowActions>
-                                                    <RowActionButton
-                                                        icon={Eye}
-                                                        label={t("Xem chi tiết yêu cầu")}
-                                                        onClick={() => navigate(`/quotation-requests/${req.id}`)}
-                                                    />
-                                                </RowActions>
-                                            </td>
                                         </tr>
 
                                         {/* ── Expanded PO sub-table (Đơn báo giá con) ── */}
                                         {isExpanded && hasPos && (
                                             <tr>
-                                                <td colSpan={xemGia ? 9 : 8} className="border-b border-bo-border p-0">
+                                                <td colSpan={xemGia ? 8 : 7} className="border-b border-bo-border p-0">
                                                     {/* w-0 min-w-full: bảng con không đẩy rộng bảng chính — rộng bằng ô, thiếu chỗ thì tự cuộn ngang trong khung của nó */}
                                                     <div className="w-0 min-w-full bg-bo-surface-subtle pb-5 pt-3">
                                                         <div className="px-3">
@@ -800,10 +794,7 @@ export default function QuotationRequestList() {
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Người tạo (NCC)")}</th>
                                                                             {xemGia ? (
-                                                                                <>
-                                                                                    <th className="h-9 whitespace-nowrap px-3 text-right tabular-nums text-[10px] font-semibold uppercase tracking-wide text-bo-muted">{t("Giá NCC báo")}</th>
-                                                                                    <th className="h-9 w-28 whitespace-nowrap px-3 text-center text-[10px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thao tác")}</th>
-                                                                                </>
+                                                                                <th className="h-9 whitespace-nowrap px-3 text-right tabular-nums text-[10px] font-semibold uppercase tracking-wide text-bo-muted">{t("Giá NCC báo")}</th>
                                                                             ) : null}
                                                                         </tr>
                                                                     </thead>

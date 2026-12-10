@@ -6,7 +6,6 @@ import apiClient from "@/services/apiClient";
 import { getMineKhoList } from "@/services/khoService";
 import { laKhoTong } from "@/utils/kho";
 import {
-  Eye,
   FileText,
   SearchX,
   ShoppingCart,
@@ -26,7 +25,6 @@ import StatusBadge from "@/components/shared/StatusBadge";
 import StatusTabs from "@/components/shared/StatusTabs";
 import TablePagination from "@/components/shared/TablePagination";
 import TableShell from "@/components/shared/TableShell";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
 import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
 import FilterSelect from "@/components/shared/FilterSelect";
 import MockModeNotice from "@/components/shared/MockModeNotice";
@@ -534,7 +532,8 @@ export default function DonBanHangList() {
               );
             })}
           </ul>
-          {/* Máy tính bảng dọc (cảm ứng): bỏ cột Kho xuất, Ngày chốt đơn, Thanh toán, Thao tác — đưa thành dòng phụ — để không vuốt ngang */}
+          {/* Không có cột Thao tác: bấm dòng hoặc số đơn để mở đơn.
+              Máy tính bảng dọc (cảm ứng): bỏ cột Kho xuất, Ngày chốt đơn, Thanh toán — đưa thành dòng phụ — để không vuốt ngang */}
           <table className="w-full min-w-[1080px] text-sm max-md:hidden cam-ung:max-lg:min-w-0">
             <thead className="sticky top-0 z-10">
               <tr className="border-b border-bo-border bg-bo-surface-subtle">
@@ -545,7 +544,6 @@ export default function DonBanHangList() {
                 <th className="h-10 whitespace-nowrap px-3 text-right tabular-nums text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Thực nhận")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thanh toán")}</th>
                 <th className="h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
-                <th className="h-10 whitespace-nowrap px-3 text-center text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thao tác")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-bo-border">
@@ -563,7 +561,14 @@ export default function DonBanHangList() {
                         <BieuTuongKenhDon maKenh={item.kenhBanHang?.maKenh} tenKenh={item.kenhBanHang?.tenKenh} className="mt-0.5" />
                         <div className="min-w-0">
                           <div className="flex items-center gap-1.5">
-                            <span className="font-semibold uppercase tracking-wide text-bo-primary">{item.soDonHang}</span>
+                            {/* Đường dẫn thật để Tab / Ctrl + bấm mở được đơn (bảng không còn nút Xem) */}
+                            <Link
+                              to={`/sales-orders/${item.id}`}
+                              onClick={(event) => event.stopPropagation()}
+                              className="font-semibold uppercase tracking-wide text-bo-primary hover:underline"
+                            >
+                              {item.soDonHang}
+                            </Link>
                           </div>
                           <div className="mt-0.5 hidden text-xs text-bo-muted cam-ung:max-lg:block">{formatDate(item.ngayDatHang)}</div>
                         </div>
@@ -619,15 +624,6 @@ export default function DonBanHangList() {
                           />
                         </div>
                       ) : null}
-                    </td>
-                    <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                      <RowActions>
-                        <RowActionButton
-                          icon={Eye}
-                          label={t("Xem chi tiết")}
-                          onClick={() => navigate(`/sales-orders/${item.id}`)}
-                        />
-                      </RowActions>
                     </td>
                   </tr>
                 );
