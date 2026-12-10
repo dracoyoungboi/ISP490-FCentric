@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,6 +17,7 @@ import {
   tinhDieuChinhTheoNgayGiao,
   tinhMocLeadTimeNhom,
 } from "./goiYNgayGiao";
+import { ngayVnTuIso } from "@/components/order/tao-yeu-cau/tinhTaoYeuCau";
 
 /**
  * Modal xác nhận tạo Yêu cầu mua hàng (PR) từ các SKU đang tick chọn ở Màn 1 DSS.
@@ -45,6 +46,24 @@ export default function DssCreatePrModal({
   const khoList = dsKhoTong.length > 0 ? dsKhoTong : khoTong ? [khoTong] : [];
   const activeKho = khoList.find((k) => k.id === selectedKhoId) || khoTong || khoList[0] || null;
   const homNayIso = homNayVnIso();
+  // Hạn giao sớm nhất (sau hạn báo giá nếu gửi hôm nay), máy chủ tính theo số ngày hạn báo giá
+  const [hanGiao, setHanGiao] = useState(null);
+  const hanGiaoRef = useRef(null);
+  const minNgay = hanGiao?.hanGiaoSomNhat && hanGiao.hanGiaoSomNhat > homNayIso ? hanGiao.hanGiaoSomNhat : homNayIso;
+  useEffect(() => {
+    if (!open) return undefined;
+    let huy = false;
+    purchaseRequestService.hanGiaoSomNhat()
+      .then((res) => {
+        if (huy) return;
+        const hg = res?.data?.data ?? null;
+        setHanGiao(hg);
+        hanGiaoRef.current = hg;
+        if (hg?.hanGiaoSomNhat) setNgayGiao((cu) => (cu && cu < hg.hanGiaoSomNhat ? hg.hanGiaoSomNhat : cu));
+      })
+      .catch(() => {}); // không lấy được thì chỉ chặn trước hôm nay, máy chủ vẫn kiểm khi tạo
+    return () => { huy = true; };
+  }, [open]);
 
   const modalItems = useMemo(
     () => (selectedItems || []).filter((it) => {
@@ -77,7 +96,8 @@ export default function DssCreatePrModal({
     const moc = tinhMocLeadTimeNhom(hoatDong, config, homNay);
     setBaseQtyMap(nextBase);
     setModalQtyMap(nextBase);
-    setNgayGiao(moc.ngayMacDinh);
+    const somNhat = hanGiaoRef.current?.hanGiaoSomNhat || "";
+    setNgayGiao(somNhat && moc.ngayMacDinh < somNhat ? somNhat : moc.ngayMacDinh);
     setGhiChu(t("Lập từ màn Gợi ý nhập hàng"));
     setSelectedKhoId(khoTong?.id ?? dsKhoTong[0]?.id ?? null);
   }, [open, selectedItems, qtyMap, config, khoTong?.id, dsKhoTong]);
@@ -131,11 +151,17 @@ export default function DssCreatePrModal({
       return;
     }
     if (!ngayGiao) {
-      toast.error(t("Vui lòng chọn ngày giao dự kiến."));
+      toast.error(t("Chọn hạn giao."));
+      return;
+    }
+    if (hanGiao?.hanGiaoSomNhat && hanGiao?.hanBaoGiaNeuGui && ngayGiao < hanGiao.hanGiaoSomNhat) {
+      toast.error(t("Hạn giao phải sau hạn báo giá hết ngày {{han}}. Chọn từ {{tu}} trở đi.", {
+        han: ngayVnTuIso(hanGiao.hanBaoGiaNeuGui), tu: ngayVnTuIso(hanGiao.hanGiaoSomNhat),
+      }));
       return;
     }
     if (ngayGiao < homNayIso) {
-      toast.error(t("Ngày giao không được trước hôm nay"));
+      toast.error(t("Hạn giao phải từ hôm nay trở đi."));
       return;
     }
 
@@ -201,7 +227,7 @@ export default function DssCreatePrModal({
                         <div>{item.tenSanPham}</div>
                         {chiTietNgay?.nguyCoDutHang ? (
                           <p className="mt-0.5 text-[11px] font-medium text-red-600">
-                            {t("Có thể hết hàng trước ngày giao {{count}} ngày", { count: chiTietNgay.soNgayThieuHang })}
+                            {t("Có thể hết hàng trước hạn giao {{count}} ngày", { count: chiTietNgay.soNgayThieuHang })}
                           </p>
                         ) : null}
                       </td>
@@ -244,31 +270,31 @@ export default function DssCreatePrModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor="dss-pr-date">{t("Ngày giao dự kiến")}</Label>
+              <Label htmlFor="dss-pr-date">{t("Hạn giao")}</Label>
               <Input
                 id="dss-pr-date"
                 type="date"
-                min={homNayIso}
+                min={minNgay}
                 value={ngayGiao}
                 onChange={(e) => setNgayGiao(e.target.value)}
                 required
               />
-              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Chọn nhanh ngày giao")}>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label={t("Chọn nhanh hạn giao")}>
                 {mocLeadTime.nutChonNhanh.map((m) => {
                   const active = ngayGiao === m.iso;
-                  const label = m.loai === "leadTime"
-                    ? t("Theo thời gian giao ({{count}} ngày)", { count: m.soNgay })
-                    : m.loai === "duPhong"
-                      ? t("Dự phòng giao trễ ({{count}} ngày)", { count: m.soNgay })
-                      : t("Sau {{count}} ngày", { count: m.soNgay });
+                  const label = t("{{count}} ngày", { count: m.soNgay });
+                  // Rơi trước hạn giao sớm nhất: làm mờ, không chọn được
+                  const truocHan = m.iso < minNgay;
                   return (
                     <button
                       key={`${m.loai}-${m.soNgay}`}
                       type="button"
+                      disabled={truocHan}
+                      title={truocHan ? t("Trước hạn báo giá") : undefined}
                       onClick={() => setNgayGiao(m.iso)}
                       aria-pressed={active}
                       className={cn(
-                        "h-7 rounded-md border px-2 text-[11px] font-medium transition-colors",
+                        "h-7 rounded-md border px-2 text-[11px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
                         active
                           ? "border-bo-primary bg-bo-primary-soft text-bo-primary-strong"
                           : "border-bo-border bg-bo-surface text-slate-600 hover:border-slate-300 hover:text-bo-foreground",
@@ -279,6 +305,13 @@ export default function DssCreatePrModal({
                   );
                 })}
               </div>
+              {mocLeadTime ? (
+                <p className="text-[11px] text-bo-muted">
+                  {mocLeadTime.coLichSu
+                    ? t("Thời gian giao trung bình {{tb}} ngày, lâu nhất {{lau}} ngày, theo các lần nhập gần nhất.", { tb: mocLeadTime.leadTimeAvgMax, lau: mocLeadTime.leadTimeMax })
+                    : t("Thời gian giao trung bình {{tb}} ngày, lâu nhất {{lau}} ngày (mã chưa nhập lần nào, tạm tính).", { tb: mocLeadTime.leadTimeAvgMax, lau: mocLeadTime.leadTimeMax })}
+                </p>
+              ) : null}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor={khoList.length > 1 ? "dss-pr-kho" : undefined}>{t("Kho nhận hàng")}</Label>
@@ -305,7 +338,8 @@ export default function DssCreatePrModal({
           {dieuChinh.tongThem > 0 ? (
             <div className="space-y-2 rounded-md border border-blue-200 bg-blue-50/80 px-3 py-2.5 text-xs text-blue-950">
               <p>
-                {t("Ngày giao xa hơn thời gian giao hàng dự kiến — gợi ý nhập thêm {{tong}} sản phẩm cho {{soMa}} mã để đủ bán trong lúc chờ hàng.", {
+                {t("Hạn giao muộn hơn thời gian giao trung bình của {{soMa}} mã, nên đặt thêm {{tong}} sản phẩm để đủ bán lúc chờ.", {
+                  count: dieuChinh.soMaCanBu,
                   tong: formatNumber(dieuChinh.tongThem),
                   soMa: dieuChinh.soMaCanBu,
                 })}
@@ -313,11 +347,11 @@ export default function DssCreatePrModal({
               <div className="flex flex-wrap items-center gap-2">
                 {!daApDungDuTheoNgay ? (
                   <Button type="button" size="sm" variant="outline" onClick={handleApDungNgayGiao} className="h-7 bg-white text-xs">
-                    {t("Áp dụng số lượng theo ngày giao (+{{tong}})", { tong: formatNumber(dieuChinh.tongThem) })}
+                    {t("Đặt thêm {{tong}} sản phẩm", { count: dieuChinh.tongThem, tong: formatNumber(dieuChinh.tongThem) })}
                   </Button>
                 ) : (
                   <span className="font-medium text-emerald-700">
-                    {t("Đã áp dụng số lượng bù theo ngày giao")}
+                    {t("Đã cộng +{{tong}} sản phẩm cho hạn giao đã chọn", { tong: formatNumber(dieuChinh.tongThem) })}
                   </span>
                 )}
                 {daKhacSoGoc ? (
@@ -342,7 +376,8 @@ export default function DssCreatePrModal({
             <div className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-amber-700" aria-hidden="true" />
               <span>
-                {t("Ngày giao sớm hơn thời gian giao hàng bình quân của {{soMa}} mã. Cần xác nhận lại với nhà cung cấp.", {
+                {t("Hạn giao sớm hơn thời gian giao trung bình của {{soMa}} mã, cần nhà cung cấp xác nhận.", {
+                  count: dieuChinh.soMaGiaoSom,
                   soMa: dieuChinh.soMaGiaoSom,
                 })}
               </span>
@@ -353,7 +388,8 @@ export default function DssCreatePrModal({
             <div className="flex items-start gap-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-900">
               <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-red-600" aria-hidden="true" />
               <span>
-                {t("{{soMa}} mã có nguy cơ hết hàng trước ngày giao dự kiến (thiếu tối đa {{ngay}} ngày bán).", {
+                {t("{{soMa}} mã có thể hết hàng trước hạn giao, thiếu lâu nhất {{ngay}} ngày.", {
+                  count: dieuChinh.soMaNguyCoDutHang,
                   soMa: dieuChinh.soMaNguyCoDutHang,
                   ngay: dieuChinh.soNgayThieuLonNhat,
                 })}

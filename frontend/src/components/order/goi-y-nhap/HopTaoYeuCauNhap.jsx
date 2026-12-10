@@ -15,8 +15,11 @@ import { MauCo } from "./hienThi";
 import { THU_TRONG_TUAN } from "@/constants/goiYNhapHang";
 
 
-/** Lịch chọn ngày giao: ngày đã qua mờ đi; chấm xanh là ngày hàng thường về, chấm vàng là ngày về nếu giao trễ. */
-function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh }) {
+/**
+ * Lịch chọn hạn giao: ngày trước `minNgay` (hạn giao sớm nhất, sau hạn báo giá) mờ đi; chấm xanh là ngày về theo thời
+ * gian giao trung bình, chấm vàng là ngày về nếu giao trễ.
+ */
+function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh, minNgay }) {
   const [thang, setThang] = useState(() => ngay.slice(0, 7));
   const { o, nam, so: soThang } = lichThang(thang);
   const doiThang = (buoc) => {
@@ -26,11 +29,7 @@ function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh
   };
   const ngayThuongLe = congNgay(homNay, mocThuongLe);
   const ngayPhongTre = mocPhongTre ? congNgay(homNay, mocPhongTre) : null;
-  const tenNut = (m) => (m.loai === "leadTime"
-    ? t("Thường lệ · {{count}} ngày", { count: m.soNgay })
-    : m.loai === "duPhong"
-      ? t("Phòng trễ · {{count}} ngày", { count: m.soNgay })
-      : t("{{count}} ngày", { count: m.soNgay }));
+  const nhoNhat = minNgay && minNgay > homNay ? minNgay : homNay;
 
   return (
     <div className="flex flex-col gap-4 rounded-lg border border-bo-border bg-white p-3 shadow-sm sm:flex-row">
@@ -47,10 +46,10 @@ function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh
         <div className="grid grid-cols-7 text-center text-[11px] text-bo-muted">
           {THU_TRONG_TUAN.map((x) => <span key={x} className="py-1">{t(x)}</span>)}
         </div>
-        <div className="grid grid-cols-7" role="group" aria-label={t("Chọn ngày giao")}>
+        <div className="grid grid-cols-7" role="group" aria-label={t("Chọn hạn giao")}>
           {o.map((iso, i) => {
             if (!iso) return <span key={`trong-${i}`} />;
-            const qua = iso < homNay;
+            const qua = iso < nhoNhat;
             const chon = iso === ngay;
             const cham = iso === ngayThuongLe ? "bg-blue-600" : iso === ngayPhongTre ? "bg-amber-500" : "";
             return (
@@ -77,24 +76,30 @@ function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh
       <div className="flex min-w-0 flex-1 flex-col gap-2 text-xs sm:border-l sm:border-bo-border sm:pl-4">
         <div className="font-medium text-bo-heading">{t("Chọn nhanh")}</div>
         <div className="flex flex-wrap gap-1.5">
-          {nutNhanh.map((m) => (
-            <button
-              key={m.soNgay}
-              type="button"
-              onClick={() => onChon(m.iso)}
-              className={cn(
-                "h-7 cursor-pointer whitespace-nowrap rounded-md border px-2 text-xs",
-                m.iso === ngay ? "border-bo-primary bg-bo-primary-soft font-medium text-bo-primary-strong" : "border-bo-border text-slate-600 hover:border-slate-300",
-              )}
-            >
-              {tenNut(m)}
-            </button>
-          ))}
+          {nutNhanh.map((m) => {
+            // Rơi trước hạn giao sớm nhất (hạn báo giá chưa qua): làm mờ, không chọn được
+            const truocHan = m.iso < nhoNhat;
+            return (
+              <button
+                key={m.soNgay}
+                type="button"
+                disabled={truocHan}
+                title={truocHan ? t("Trước hạn báo giá") : undefined}
+                onClick={() => onChon(m.iso)}
+                className={cn(
+                  "h-7 cursor-pointer whitespace-nowrap rounded-md border px-2 text-xs disabled:cursor-not-allowed disabled:opacity-50",
+                  m.iso === ngay ? "border-bo-primary bg-bo-primary-soft font-medium text-bo-primary-strong" : "border-bo-border text-slate-600 hover:border-slate-300",
+                )}
+              >
+                {t("{{count}} ngày", { count: m.soNgay })}
+              </button>
+            );
+          })}
         </div>
         <div className="mt-auto space-y-1 border-t border-bo-border pt-2 text-bo-muted">
           <div className="flex items-center gap-1.5">
             <span className="size-1.5 rounded-full bg-blue-600" />
-            {t("Ngày hàng thường về ({{ngay}})", { ngay: ngayVN(ngayThuongLe) })}
+            {t("Ngày về theo thời gian giao trung bình ({{ngay}})", { ngay: ngayVN(ngayThuongLe) })}
           </div>
           {ngayPhongTre ? (
             <div className="flex items-center gap-1.5">
@@ -102,7 +107,7 @@ function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh
               {t("Ngày về nếu giao trễ ({{ngay}})", { ngay: ngayVN(ngayPhongTre) })}
             </div>
           ) : null}
-          <div>{t("Ngày đã qua không chọn được.")}</div>
+          <div>{nhoNhat > homNay ? t("Tới hết hạn báo giá không chọn được.") : t("Ngày đã qua không chọn được.")}</div>
         </div>
       </div>
     </div>
@@ -110,7 +115,8 @@ function LichNgayGiao({ homNay, ngay, onChon, mocThuongLe, mocPhongTre, nutNhanh
 }
 
 /**
- * Hộp Tạo yêu cầu nhập từ các mã đang chọn: ngày giao (mặc định = thời gian giao thường lệ lớn nhất trong nhóm),
+ * Hộp Tạo yêu cầu nhập từ các mã đang chọn: hạn giao (mặc định = thời gian giao trung bình lớn nhất trong nhóm, không
+ * sớm hơn hạn giao sớm nhất — sau hạn báo giá nếu gửi hôm nay),
  * kho nhận (Kho tổng), số đặt từng mã. Chọn ngày muộn hơn thường lệ thì gợi ý cộng thêm cho đủ bán lúc chờ
  * (logic goiYNgayGiao.js). Tạo xong mở trang chi tiết yêu cầu nhập.
  */
@@ -131,10 +137,27 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
   }), [dsMa, soDat]);
 
   const moc = useMemo(() => tinhMocLeadTimeNhom(dsMa ?? [], cauHinh, homNay), [dsMa, cauHinh, homNay]);
+  // Hạn giao sớm nhất (máy chủ tính theo số ngày hạn báo giá): { hanBaoGiaNeuGui, hanGiaoSomNhat } (yyyy-MM-dd)
+  const [hanGiao, setHanGiao] = useState(null);
+  const minNgay = hanGiao?.hanGiaoSomNhat || "";
+  useEffect(() => {
+    if (!open) return undefined;
+    let huy = false;
+    purchaseRequestService.hanGiaoSomNhat()
+      .then((res) => {
+        if (huy) return;
+        const hg = res?.data?.data ?? null;
+        setHanGiao(hg);
+        // Ngày mặc định rơi trước hạn giao sớm nhất thì lùi tới ngày đó
+        if (hg?.hanGiaoSomNhat) setNgay((cu) => (cu && cu < hg.hanGiaoSomNhat ? hg.hanGiaoSomNhat : cu));
+      })
+      .catch(() => {}); // không lấy được thì chỉ chặn trước hôm nay, máy chủ vẫn kiểm khi tạo
+    return () => { huy = true; };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
-    setNgay(moc.ngayMacDinh);
+    setNgay(minNgay && moc.ngayMacDinh < minNgay ? minNgay : moc.ngayMacDinh);
     setMoLich(false);
     setHopQty({});
     // i18n-giu-nguyen: ghi chú lưu vào cơ sở dữ liệu, giữ tiếng Việt ở mọi ngôn ngữ giao diện
@@ -172,19 +195,23 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
   const coYeuCau = hang.filter((h) => h.it.openPrCode).length;
   const coLoiSo = hang.some((h) => h.loi);
   const kho = (dsKhoTong ?? []).find((k) => k.id === khoId) ?? dsKhoTong?.[0] ?? null;
-  const ngayLoi = !ngay ? t("Chọn ngày giao") : ngay < homNay ? t("Ngày giao không được trước hôm nay") : "";
+  const ngayLoi = !ngay
+    ? t("Chọn hạn giao.")
+    : minNgay && hanGiao?.hanBaoGiaNeuGui && ngay < minNgay
+      ? t("Hạn giao phải sau hạn báo giá hết ngày {{han}}. Chọn từ {{tu}} trở đi.", { han: ngayVN(hanGiao.hanBaoGiaNeuGui), tu: ngayVN(minNgay) })
+      : ngay < homNay ? t("Hạn giao phải từ hôm nay trở đi.") : "";
   const ghiChuLoi = ghiChu.trim().length > GHI_CHU_TOI_DA ? t("Ghi chú tối đa {{n}} ký tự", { n: GHI_CHU_TOI_DA }) : "";
 
   const lechThuongLe = soNgayCho === null ? null : soNgayCho - moc.leadTimeAvgMax;
   const cauNgay = lechThuongLe === null
     ? ""
     : lechThuongLe === 0
-      ? t("Đúng thời gian giao thường lệ")
+      ? t("Đúng thời gian giao trung bình")
       : soNgayCho === moc.leadTimeMax && moc.leadTimeMax > moc.leadTimeAvgMax
         ? t("Đã tính phòng giao trễ")
         : lechThuongLe < 0
-          ? t("Sớm hơn thường lệ {{count}} ngày", { count: -lechThuongLe })
-          : t("Muộn hơn thường lệ {{count}} ngày", { count: lechThuongLe });
+          ? t("Sớm hơn trung bình {{count}} ngày", { count: -lechThuongLe })
+          : t("Muộn hơn trung bình {{count}} ngày", { count: lechThuongLe });
 
   const congThem = () => setHopQty(Object.fromEntries(hang.map((h) => [h.it.bienTheSanPhamId, String(h.goc + h.them)])));
   const veGoc = () => setHopQty({});
@@ -226,7 +253,7 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
       <div key="them" className="flex items-start gap-2">
         <CalendarClock className="mt-0.5 size-4 shrink-0 text-blue-700" aria-hidden="true" />
         <span className="flex-1">
-          {t("Giao muộn hơn thường lệ của {{count}} mã, nên đặt thêm {{n}} cái để đủ bán lúc chờ.", { count: maThem, n: soVN(tongThem) })}
+          {t("Hạn giao muộn hơn thời gian giao trung bình của {{count}} mã, nên đặt thêm {{n}} cái để đủ bán lúc chờ.", { count: maThem, n: soVN(tongThem) })}
         </span>
         {daCong ? (
           <span className="whitespace-nowrap text-xs font-medium text-emerald-700">{t("Đã cộng")}</span>
@@ -243,7 +270,7 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
       <div key="thieu" className="flex items-start gap-2 text-red-700">
         <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
-          {t("{{count}} mã có thể hết hàng trước ngày giao, thiếu lâu nhất {{n}} ngày. Hỏi nhà cung cấp giao sớm hơn.", {
+          {t("{{count}} mã có thể hết hàng trước hạn giao, thiếu lâu nhất {{n}} ngày. Hỏi nhà cung cấp giao sớm hơn.", {
             count: dieuChinh.soMaNguyCoDutHang,
             n: dieuChinh.soNgayThieuLonNhat,
           })}
@@ -255,7 +282,7 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
     luuY.push(
       <div key="som" className="flex items-start gap-2 text-amber-800">
         <AlarmClock className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <span>{t("Ngày giao sớm hơn thường lệ của {{count}} mã, cần nhà cung cấp xác nhận.", { count: dieuChinh.soMaGiaoSom })}</span>
+        <span>{t("Hạn giao sớm hơn thời gian giao trung bình của {{count}} mã, cần nhà cung cấp xác nhận.", { count: dieuChinh.soMaGiaoSom })}</span>
       </div>,
     );
   }
@@ -275,12 +302,12 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
           <DialogTitle className="text-base font-semibold text-bo-heading">
             {kho ? t("Tạo yêu cầu nhập về {{kho}}", { kho: kho.tenKho }) : t("Tạo yêu cầu nhập")}
           </DialogTitle>
-          <DialogDescription className="sr-only">{t("Chọn ngày giao, kiểm số đặt từng mã rồi tạo yêu cầu nhập.")}</DialogDescription>
+          <DialogDescription className="sr-only">{t("Chọn hạn giao, kiểm số đặt từng mã rồi tạo yêu cầu nhập.")}</DialogDescription>
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4">
           <div className="grid grid-cols-[96px_1fr] items-center gap-x-3 gap-y-3">
-            <span className="text-sm text-bo-muted">{t("Ngày giao")}</span>
+            <span className="text-sm text-bo-muted">{t("Hạn giao")}</span>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button
                 type="button"
@@ -294,11 +321,16 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
                 <CalendarDays className="size-4 text-bo-muted" aria-hidden="true" />
                 <span className="tabular-nums">{ngay ? ngayVN(ngay) : t("Chọn ngày")}</span>
                 {soNgayCho !== null && soNgayCho >= 0 ? (
-                  <span className="text-bo-muted">· {soNgayCho === 0 ? t("hôm nay") : t("sau {{n}} ngày", { n: soNgayCho })}</span>
+                  <span className="text-bo-muted">· {soNgayCho === 0 ? t("hôm nay") : t("còn {{count}} ngày", { count: soNgayCho })}</span>
                 ) : null}
                 <ChevronDown className={cn("size-4 text-bo-muted transition", moLich && "rotate-180")} aria-hidden="true" />
               </button>
               <span className={cn("text-xs", daBam && ngayLoi ? "text-red-600" : "text-bo-muted")}>{daBam && ngayLoi ? ngayLoi : cauNgay}</span>
+              <span className="basis-full text-xs text-bo-muted">
+                {moc.coLichSu
+                  ? t("Thời gian giao trung bình {{tb}} ngày, lâu nhất {{lau}} ngày, theo các lần nhập gần nhất.", { tb: moc.leadTimeAvgMax, lau: moc.leadTimeMax })
+                  : t("Thời gian giao trung bình {{tb}} ngày, lâu nhất {{lau}} ngày (mã chưa nhập lần nào, tạm tính).", { tb: moc.leadTimeAvgMax, lau: moc.leadTimeMax })}
+              </span>
             </div>
             {moLich ? (
               <>
@@ -313,6 +345,7 @@ export default function HopTaoYeuCauNhap({ open, onOpenChange, dsMa, soDat, cauH
                   mocThuongLe={moc.leadTimeAvgMax}
                   mocPhongTre={moc.leadTimeMax > moc.leadTimeAvgMax ? moc.leadTimeMax : null}
                   nutNhanh={moc.nutChonNhanh}
+                  minNgay={minNgay}
                 />
               </>
             ) : null}

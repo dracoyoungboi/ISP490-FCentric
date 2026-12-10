@@ -451,8 +451,8 @@ export function GiaiThichSoDat({ item, cauHinh, soNgayQuanSat, soDangNhap, onDon
       ]}
       ghiChu={[
         soLan > 0
-          ? t("Thời gian giao hàng {{a}}–{{b}} ngày, lấy từ {{count}} lần nhập gần nhất.", { a: so1(lAvg), b: so1(lMax), count: soLan })
-          : t("Thời gian giao hàng {{a}}–{{b}} ngày (mã chưa nhập lần nào, tạm tính).", { a: so1(lAvg), b: so1(lMax) }),
+          ? t("Thời gian giao trung bình {{a}} ngày, lâu nhất {{b}} ngày, lấy từ {{count}} lần nhập gần nhất.", { a: so1(lAvg), b: so1(lMax), count: soLan })
+          : t("Thời gian giao trung bình {{a}} ngày, lâu nhất {{b}} ngày (mã chưa nhập lần nào, tạm tính).", { a: so1(lAvg), b: so1(lMax) }),
         daSua ? t("Bạn đã sửa thành {{n}} cái.", { n: soVN(soDangNhap) }) : "",
       ].filter(Boolean).join(" ")}
       onDong={onDong}

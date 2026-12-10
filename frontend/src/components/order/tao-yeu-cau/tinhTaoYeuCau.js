@@ -482,12 +482,29 @@ export function soNgayToi(iso, homNay = homNayVN()) {
   return Math.round((d - goc) / 86400000);
 }
 
-/** Dòng dưới ô ngày giao: `{ trai, phai, loi }` — "Thứ Hai, 03/11/2026" · "còn 9 ngày"; trống: "Bắt buộc". */
-export function moTaNgayGiao(iso, homNay = homNayVN()) {
+/** "yyyy-MM-dd" → "dd/MM/yyyy" (chuỗi sai giữ nguyên). */
+export function ngayVnTuIso(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso ?? "");
+}
+
+/**
+ * Dòng dưới ô hạn giao: `{ trai, phai, loi }` — "Thứ Hai, 03/11/2026" · "còn 9 ngày"; trống: "Bắt buộc".
+ * `han`: `{ minIso, hanBaoGiaIso }` từ máy chủ (hạn giao sớm nhất, hạn báo giá nếu gửi hôm nay): hạn giao phải sau hạn
+ * báo giá, chọn sớm hơn `minIso` thì báo lỗi cùng câu với máy chủ.
+ */
+export function moTaNgayGiao(iso, homNay = homNayVN(), han = {}) {
   const d = docNgay(iso);
   if (!d) return { trai: t("Bắt buộc"), phai: "", loi: false };
   const con = soNgayToi(iso, homNay);
-  if (con < 0) return { trai: t("Ngày đã qua, chọn từ hôm nay"), phai: "", loi: true };
+  if (han?.minIso && han?.hanBaoGiaIso && iso < han.minIso) {
+    return {
+      trai: t("Hạn giao phải sau hạn báo giá hết ngày {{han}}. Chọn từ {{tu}} trở đi.", { han: ngayVnTuIso(han.hanBaoGiaIso), tu: ngayVnTuIso(han.minIso) }),
+      phai: "",
+      loi: true,
+    };
+  }
+  if (con < 0) return { trai: t("Hạn giao phải từ hôm nay trở đi."), phai: "", loi: true };
   return {
     trai: `${THU[d.getDay()]}, ${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`,
     phai: con === 0 ? t("hôm nay") : t("còn {{count}} ngày", { count: con }),
@@ -574,15 +591,16 @@ export function demTheoDeXuat(dong, chiMuc) {
  * Lý do nút "Gửi duyệt" đang khóa (chuỗi rỗng: gửi được). Ô số lượng đang xóa trống KHÔNG khóa nút (như Tạo báo giá):
  * bấm Gửi duyệt làm ô rời tiêu điểm và màn điền 1 trước khi mở hộp xác nhận; thân yêu cầu cũng tính ô trống là 1.
  */
-export function lyDoKhoaGui({ dangTai = false, coKho = true, dong = [], chiMuc = null, ngayGiao = "", homNay = homNayVN() } = {}) {
+export function lyDoKhoaGui({ dangTai = false, coKho = true, dong = [], chiMuc = null, ngayGiao = "", homNay = homNayVN(), minIso = "" } = {}) {
   if (dangTai) return t("Đang tải dữ liệu");
   if (!coKho) return t("Chưa có Kho tổng nhận hàng");
   if (!dong.length) return t("Thêm ít nhất một sản phẩm");
   if (dong.length > SO_DONG_TOI_DA) return t("Tối đa {{toiDa}} dòng mỗi yêu cầu", { toiDa: SO_DONG_TOI_DA.toLocaleString("vi-VN") });
   if (chiMuc && dong.some((d) => !chiMuc.theoId.has(String(d.bienTheId)))) return t("Có mã đã ngừng kinh doanh, bỏ trước khi gửi");
   const con = soNgayToi(ngayGiao, homNay);
-  if (con == null) return t("Chọn ngày giao dự kiến");
-  if (con < 0) return t("Ngày giao không được trước hôm nay");
+  if (con == null) return t("Chọn hạn giao");
+  if (minIso && ngayGiao < minIso) return t("Chọn hạn giao từ {{tu}} trở đi", { tu: ngayVnTuIso(minIso) });
+  if (con < 0) return t("Hạn giao phải từ hôm nay trở đi.");
   return "";
 }
 

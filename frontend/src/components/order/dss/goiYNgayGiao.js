@@ -125,6 +125,7 @@ export function tinhMocLeadTimeNhom(items, cauHinhDss, homNayIso = homNayVnIso()
         soNgay,
         iso: congNgayIso(homNayIso, soNgay),
       })),
+      coLichSu: false,
     };
   }
 
@@ -139,6 +140,9 @@ export function tinhMocLeadTimeNhom(items, cauHinhDss, homNayIso = homNayVnIso()
     if (lMax > maxMax) maxMax = lMax;
   }
 
+  // Có ít nhất một mã đã có thời gian giao từ các lần nhập: máy chủ điền leadTimeAvg bằng số mặc định khi chưa nhập lần
+  // nào, nên xét số lần nhập (Gợi ý nhập hàng: leadTimeSampleCount) hoặc cờ đã từng nhập (màn Tạo yêu cầu: daTungNhap)
+  const coLichSu = nguon.some((it) => Number(it?.leadTimeSampleCount) > 0 || it?.daTungNhap === true);
   const leadTimeAvgMax = Math.max(1, Math.ceil(avgMax || macDinh.avg));
   const leadTimeMax = Math.max(leadTimeAvgMax, Math.ceil(maxMax || macDinh.max));
   const ngayMacDinh = congNgayIso(homNayIso, leadTimeAvgMax);
@@ -168,6 +172,7 @@ export function tinhMocLeadTimeNhom(items, cauHinhDss, homNayIso = homNayVnIso()
     ngayMacDinh,
     ngayDuPhong,
     nutChonNhanh,
+    coLichSu,
   };
 }
 

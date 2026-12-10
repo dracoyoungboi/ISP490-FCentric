@@ -21,6 +21,7 @@ import LuoiNhapSoLuong from "@/components/order/tao-yeu-cau/LuoiNhapSoLuong";
 import OTimThemHang from "@/components/order/tao-yeu-cau/OTimThemHang";
 import {
   BO_LOC_BANG,
+  GHI_CHU_TOI_DA,
   apDungBuNgayGiao,
   boDong,
   canhBao,
@@ -38,7 +39,7 @@ import {
   khoaSanPham,
   laGoiY,
   lyDoKhoaGui,
-  moTaNgayGiao,
+  ngayVnTuIso,
   noiThuTuSanPham,
   roiOSoLuong,
   taoBodyYeuCau,
@@ -105,6 +106,9 @@ export default function CreatePurchaseRequestPage() {
   const henSangRef = useRef(0);
   const dangGuiRef = useRef(false);
   const daDienSanRef = useRef(false);
+  // Rời trang trước khi tải xong yêu cầu cũ (Lập lại yêu cầu) thì bỏ kết quả
+  const lapLaiHuyRef = useRef(false);
+  useEffect(() => () => { lapLaiHuyRef.current = true; }, []);
   // Mỗi lần bỏ hàng loạt một thông báo Hoàn tác riêng; lần bỏ mới đóng thông báo cũ (chỉ hoàn tác được lần gần nhất)
   const hoanTacRef = useRef({ lan: 0, id: null });
   const dongRef = useRef([]);
@@ -128,6 +132,17 @@ export default function CreatePurchaseRequestPage() {
   const [dongSang, setDongSang] = useState(null);
   const [lanSang, setLanSang] = useState(0); // quét lại cùng mã trong lúc còn tô sáng vẫn đưa bảng tới dòng đó
   const [dienSan, setDienSan] = useState(null); // { soMa, coSoLuong, khongThay, ten, khoDeXuat, khoDeXuatTen }
+  // Lập lại từ một yêu cầu đã bị từ chối (?tuYeuCau=id): { ma } để hiện dòng báo
+  const [lapLai, setLapLai] = useState(null);
+  // Hạn giao sớm nhất (hạn giao phải sau hạn báo giá nếu gửi hôm nay): { soNgayBaoGia, hanBaoGiaNeuGui, hanGiaoSomNhat }
+  const [hanGiao, setHanGiao] = useState(null);
+  useEffect(() => {
+    let huy = false;
+    purchaseRequestService.hanGiaoSomNhat()
+      .then((res) => { if (!huy) setHanGiao(res?.data?.data ?? null); })
+      .catch(() => {}); // không lấy được thì chỉ chặn trước hôm nay, máy chủ vẫn kiểm khi gửi
+    return () => { huy = true; };
+  }, []);
 
   useEffect(() => {
     const henSang = henSangRef;
@@ -165,6 +180,31 @@ export default function CreatePurchaseRequestPage() {
   useEffect(() => {
     if (!duLieu || daDienSanRef.current) return;
     daDienSanRef.current = true;
+    // Lập lại từ yêu cầu đã bị từ chối: chép kho nhận, dòng hàng, số lượng và ghi chú; hạn giao để người lập chọn lại
+    const tuYeuCau = searchParams.get("tuYeuCau");
+    if (tuYeuCau) {
+      lapLaiHuyRef.current = false;
+      purchaseRequestService.getById(tuYeuCau)
+        .then((res) => {
+          if (lapLaiHuyRef.current) return;
+          const yc = res?.data?.data ?? res?.data;
+          if (!yc?.id) return;
+          const tatCa = (yc.chiTietYeuCauMuaHangs ?? [])
+            .map((ct) => ({ bienTheId: ct.bienTheSanPham?.id, soLuong: Math.floor(Number(ct.soLuongDat) || 0) }))
+            .filter((d) => d.bienTheId != null && d.soLuong > 0);
+          // Mã đã ngừng kinh doanh (không còn trong danh mục nhập được) thì không chép, báo số mã bỏ qua
+          const ds = tatCa.filter((d) => chiMuc.theoId.has(String(d.bienTheId)));
+          if (ds.length) setDong((cu) => themNhieu(cu, ds, "giu").dong);
+          if (yc.ghiChu) setGhiChu((cu) => cu || String(yc.ghiChu).slice(0, GHI_CHU_TOI_DA));
+          const khoCu = yc.khoNhap?.id;
+          // Người lập đã tự chọn kho khác trong lúc chờ thì giữ lựa chọn đó
+          if (khoCu != null && String(khoCu) !== String(duLieu.kho?.id)
+            && (duLieu.dsKhoTong ?? []).some((k) => String(k.id) === String(khoCu))) setKhoId((cu) => (cu == null ? Number(khoCu) : cu));
+          setLapLai({ ma: yc.soYeuCauMuaHang || `#${yc.id}`, soChep: ds.length, soBo: tatCa.length - ds.length });
+        })
+        .catch(() => { if (!lapLaiHuyRef.current) toast.error(t("Không tải được yêu cầu cũ để lập lại.")); });
+      return;
+    }
     const deXuat = docDeXuatDuongDan(searchParams, chiMuc, duLieu.dsKhoTong);
     if (!deXuat) return;
     queueMicrotask(() => {
@@ -285,7 +325,9 @@ export default function CreatePurchaseRequestPage() {
     setDong(kq.dong);
     if (!ngayGiao && ds.length > 0) {
       const moc = tinhMocLeadTimeNhom(ds, duLieu?.cauHinhDss, isoNgay(homNayVN()));
-      if (moc.ngayMacDinh) setNgayGiao(moc.ngayMacDinh);
+      // Ngày mặc định không sớm hơn hạn giao sớm nhất (sau hạn báo giá)
+      const somNhat = hanGiao?.hanGiaoSomNhat || "";
+      if (moc.ngayMacDinh) setNgayGiao(somNhat && moc.ngayMacDinh < somNhat ? somNhat : moc.ngayMacDinh);
     }
     setHop("");
     if (cheDo !== "danhSach") doiCheDo("danhSach");
@@ -412,7 +454,7 @@ export default function CreatePurchaseRequestPage() {
     setBuDaApDung({ ngayGiao, theoId: kq.buMoiTheoId });
     if (kq.daCapNhat > 0) {
       toast.success(
-        t("Đã điều chỉnh số lượng cho {{soMa}} mã theo ngày giao dự kiến", {
+        t("Đã điều chỉnh số lượng cho {{soMa}} mã theo hạn giao", {
           count: kq.daCapNhat,
           soMa: soVN(kq.daCapNhat),
         }),
@@ -439,7 +481,7 @@ export default function CreatePurchaseRequestPage() {
     ? ""
     : loiTai
       ? t("Chưa tải được danh sách hàng")
-      : lyDoKhoaGui({ dangTai: q.initialLoading || dangTaiKho, coKho: Boolean(kho), dong, chiMuc, ngayGiao, homNay });
+      : lyDoKhoaGui({ dangTai: q.initialLoading || dangTaiKho, coKho: Boolean(kho), dong, chiMuc, ngayGiao, homNay, minIso: hanGiao?.hanGiaoSomNhat || "" });
   const soGoiYMoi = useMemo(() => {
     const co = new Set(dong.map((d) => String(d.bienTheId)));
     return dsHang.filter((bt) => laGoiY(bt) && !bt.yeuCauMo && !co.has(String(bt.bienTheId))).length;
@@ -515,6 +557,14 @@ export default function CreatePurchaseRequestPage() {
         {t("Chưa có Kho tổng đang hoạt động để nhận hàng từ nhà cung cấp. Vào Quản lý kho để đặt một kho làm Kho tổng.")}
       </DongThongBao>
     ) : null,
+    lapLai ? (
+      <DongThongBao key="lap-lai" tone={lapLai.soBo ? "warn" : "info"}>
+        {lapLai.soChep
+          ? t("Lập lại từ {{ma}} (đã bị từ chối): đã chép các dòng hàng, số lượng và ghi chú. Chọn hạn giao mới rồi gửi duyệt.", { ma: lapLai.ma })
+          : t("Lập lại từ {{ma}} (đã bị từ chối): không còn mã nào nhập được, thêm hàng rồi gửi duyệt.", { ma: lapLai.ma })}
+        {lapLai.soBo ? <> {t("{{soMa}} mã đã ngừng kinh doanh nên không chép.", { count: lapLai.soBo, soMa: soVN(lapLai.soBo) })}</> : null}
+      </DongThongBao>
+    ) : null,
     dienSan?.soMa ? (
       <DongThongBao key="dien-san" tone="info">
         {t("Đã điền sẵn")} <b className="font-semibold">{t("1 mã")}</b>{dienSan.ten ? <> {t("của")} <b className="font-semibold">{dienSan.ten}</b></> : null}
@@ -529,7 +579,7 @@ export default function CreatePurchaseRequestPage() {
               : t("Theo gợi ý hiện tại, mã này chưa cần nhập thêm.")}
           </>
         ) : null}{" "}
-        {t("Kiểm tra lại, chọn ngày giao dự kiến rồi gửi duyệt.")}
+        {t("Kiểm tra lại, chọn hạn giao rồi gửi duyệt.")}
         {soGoiYMoi ? <> {t("Còn {{soMa}} mã cần đặt khác ở", { count: soGoiYMoi, soMa: soVN(soGoiYMoi) })} <NutChu onClick={() => setHop("goiY")}>{t("Gợi ý cần nhập")}</NutChu>.</> : null}
       </DongThongBao>
     ) : null,
@@ -663,7 +713,7 @@ export default function CreatePurchaseRequestPage() {
     </>
   );
 
-  const moTaNgay = moTaNgayGiao(ngayGiao, homNay);
+  const hanBaoGiaCot = hanGiao?.hanGiaoSomNhat ? { minIso: hanGiao.hanGiaoSomNhat, hanBaoGiaIso: hanGiao.hanBaoGiaNeuGui } : null;
 
   return (
     <PageContainer className="flex min-h-full flex-col">
@@ -682,7 +732,7 @@ export default function CreatePurchaseRequestPage() {
                 </b>,
                 <span key="sl">{t("tổng số lượng")} <b className="font-semibold text-bo-foreground">{soVN(bang.tong.soLuong)}</b></span>,
               ]
-              : t("Chọn hàng cần nhập về Kho tổng và ngày giao dự kiến, rồi gửi quản lý kho duyệt")}
+              : t("Chọn hàng cần nhập về Kho tổng và hạn giao, rồi gửi quản lý kho duyệt")}
             onQuayLai={veDanhSach}
             nhanQuayLai={t("Quay lại danh sách yêu cầu nhập hàng")}
             menu={[{
@@ -730,6 +780,7 @@ export default function CreatePurchaseRequestPage() {
             khoa={khoa}
             tomTat={tomTat}
             homNay={homNay}
+            hanBaoGia={hanBaoGiaCot}
           />
         )}
       />
@@ -748,12 +799,12 @@ export default function CreatePurchaseRequestPage() {
         mo={hop === "gui"}
         onDoiMo={(mo) => { if (!mo && !dangGui) { setHop(""); setLoiGui(null); } }}
         tieuDe={t("Gửi yêu cầu nhập hàng")}
-        moTa={t("{{sanPham}}, {{bienThe}}, tổng số lượng {{soLuong}} nhập về {{tenKho}}, giao dự kiến {{ngayGiao}}.", {
+        moTa={t("{{sanPham}}, {{bienThe}}, tổng số lượng {{soLuong}} nhập về {{tenKho}}, hạn giao hết ngày {{ngayGiao}}.", {
           sanPham: t("{{soSanPham}} sản phẩm", { count: bang.tong.soSanPham, soSanPham: soVN(bang.tong.soSanPham) }),
           bienThe: t("{{soBienThe}} biến thể", { count: bang.tong.soDong, soBienThe: soVN(bang.tong.soDong) }),
           soLuong: soVN(bang.tong.soLuong),
           tenKho: kho?.tenKho || t("Kho tổng"),
-          ngayGiao: moTaNgay.trai,
+          ngayGiao: ngayVnTuIso(ngayGiao),
         })}
         nhanXacNhan={t("Gửi duyệt")}
         iconXacNhan={Send}
@@ -782,8 +833,8 @@ export default function CreatePurchaseRequestPage() {
         onDoiMo={(mo) => { if (!mo) setHoiRoi(null); }}
         tieuDe={t("Rời trang tạo yêu cầu?")}
         moTa={dong.length
-          ? t("{{soBienThe}} biến thể đã chọn, ngày giao và ghi chú đang nhập chưa được gửi sẽ mất.", { count: dong.length, soBienThe: soVN(dong.length) })
-          : t("Ngày giao và ghi chú đang nhập chưa được gửi sẽ mất.")}
+          ? t("{{soBienThe}} biến thể đã chọn, hạn giao và ghi chú đang nhập chưa được gửi sẽ mất.", { count: dong.length, soBienThe: soVN(dong.length) })
+          : t("Hạn giao và ghi chú đang nhập chưa được gửi sẽ mất.")}
         nhanXacNhan={t("Rời trang")}
         kieu="nguyHiem"
         onXacNhan={() => {

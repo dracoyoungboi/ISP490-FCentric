@@ -16,6 +16,13 @@ const purchaseRequestService = {
         apiClient.get("/api/v1/nghiep-vu/yeu-cau-mua-hang/hang-kho-tong", { params: khoId ? { khoId } : undefined }),
 
     /**
+     * Hạn giao sớm nhất cho yêu cầu tạo hôm nay: { soNgayBaoGia, hanBaoGiaNeuGui, hanGiaoSomNhat } (yyyy-MM-dd).
+     * Hạn giao phải sau hạn báo giá nếu gửi yêu cầu báo giá hôm nay.
+     * GET /api/v1/nghiep-vu/yeu-cau-mua-hang/han-giao-som-nhat
+     */
+    hanGiaoSomNhat: () => apiClient.get("/api/v1/nghiep-vu/yeu-cau-mua-hang/han-giao-som-nhat"),
+
+    /**
      * Lấy chi tiết yêu cầu mua hàng theo id
      * GET /api/v1/yeu-cau-mua-hang/get-by-id/:id
      */
