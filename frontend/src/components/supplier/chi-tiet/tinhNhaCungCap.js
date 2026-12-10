@@ -85,7 +85,7 @@ export function ngayNhapCuoiTheoDon(phieus) {
 /**
  * Tình trạng giao hàng của một đơn đã chốt:
  * - đã đóng (nhận thiếu) / đã hủy: `daDong` / `daHuy` — đơn đã kết thúc, không còn chờ giao, không xét đúng hạn;
- * - chưa nhận đủ: `conLai` / `homNay` / `quaHan` (theo ngày giao dự kiến) hoặc `khongCo` (đơn không có ngày);
+ * - chưa nhận đủ: `conLai` / `homNay` / `quaHan` (theo hạn giao) hoặc `khongCo` (đơn không có ngày);
  * - đã nhận đủ: `dungHan` / `tre` (so ngày nhập của phiếu cuối với ngày dự kiến),
  *   hoặc `daDu` khi không biết ngày nhập (vai trò không xem phiếu nhập) hay đơn không có ngày dự kiến.
  */
@@ -344,9 +344,9 @@ function trongKhoang(ngay, thoiGian, homNay) {
 /** Nhóm của bộ lọc "Giao hàng" → các loại của `tinhGiaoHang`. */
 const NHOM_GIAO = {
   cho: { nhan: t("Đang chờ giao"), loai: ["conLai", "homNay", "khongCo"] },
-  quaHan: { nhan: t("Quá hạn"), loai: ["quaHan"] },
-  dungHan: { nhan: t("Đúng hạn"), loai: ["dungHan"] },
-  tre: { nhan: t("Trễ hạn"), loai: ["tre"] },
+  quaHan: { nhan: t("Quá hạn, chưa nhận đủ"), loai: ["quaHan"] },
+  dungHan: { nhan: t("Đã giao đúng hạn"), loai: ["dungHan"] },
+  tre: { nhan: t("Đã giao trễ"), loai: ["tre"] },
   daDu: { nhan: t("Đã nhận đủ"), loai: ["daDu"] },
   // Cùng tên tab "Đã đóng / Đã hủy" của trang Đơn mua hàng (constants/donMuaHang.js)
   ketThuc: { nhan: t("Đã đóng / Đã hủy"), loai: ["daDong", "daHuy"] },

@@ -214,9 +214,27 @@ export function cauCanhBaoChapNhan(tomTat, don) {
  * Thân PUT duyet-don/{id}/{3|4}: `lyDo` đã cắt khoảng trắng (trống → null, quá LY_DO_KHONG_CHAP_NHAN_TOI_DA thì cắt),
  * `ngayBaoGiaDaXem` = đúng chuỗi `ngayBaoGia` máy chủ trả lúc màn mở hộp (không qua Date để không đổi phần lẻ giây).
  */
-export function taoBodyXetBaoGia({ lyDo, ngayBaoGiaDaXem } = {}) {
+export function taoBodyXetBaoGia({ lyDo, ngayBaoGiaDaXem, hanGiaoMoi } = {}) {
   const gon = String(lyDo ?? "").trim().slice(0, LY_DO_KHONG_CHAP_NHAN_TOI_DA);
-  return { lyDo: gon || null, ngayBaoGiaDaXem: ngayBaoGiaDaXem ?? null };
+  // Hạn giao mới (yyyy-MM-dd): chỉ gửi khi chấp nhận một báo giá mà hạn giao đã qua
+  return { lyDo: gon || null, ngayBaoGiaDaXem: ngayBaoGiaDaXem ?? null, ...(hanGiaoMoi ? { hanGiaoMoi } : {}) };
+}
+
+const NGAY_ISO_VN_BG = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/**
+ * Hạn giao của báo giá đã qua (trước hôm nay, giờ Việt Nam): lúc chấp nhận phải chọn hạn giao mới, từ ngày mai.
+ * @returns null khi chưa qua; còn lại `{ hanCu, tuNgay }` — "dd/MM/yyyy" của hạn cũ, "yyyy-MM-dd" ngày mai.
+ */
+export function hanGiaoDaQua(don, bayGio = new Date()) {
+  const d = don?.ngayGiaoDuKien ? new Date(don.ngayGiaoDuKien) : null;
+  if (!d || Number.isNaN(d.getTime())) return null;
+  const han = NGAY_ISO_VN_BG.format(d);
+  const homNay = NGAY_ISO_VN_BG.format(bayGio);
+  if (han >= homNay) return null;
+  const [y, m, n] = homNay.split("-").map(Number);
+  const tuNgay = new Date(Date.UTC(y, m - 1, n + 1)).toISOString().slice(0, 10);
+  return { hanCu: ngayHan(han), tuNgay };
 }
 
 /** Ngày gửi yêu cầu báo giá cho nhà cung cấp: lúc email gửi được (`ngayGuiYeuCau`), dữ liệu cũ thì ngày tạo đơn. */

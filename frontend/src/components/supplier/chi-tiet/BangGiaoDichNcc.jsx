@@ -103,7 +103,7 @@ export function DangMoNcc({ viec, nutCuaDon }) {
                 <div className="mt-0.5 text-[13px] text-bo-muted">
                   {t("Đơn mua ·")}{" "}
                   <span className="whitespace-nowrap">
-                    {d.ngayGiaoDuKien ? t("giao dự kiến {{ngay}}", { ngay: formatDate(d.ngayGiaoDuKien) }) : t("chưa có ngày giao dự kiến")}
+                    {d.ngayGiaoDuKien ? t("hạn giao {{ngay}}", { ngay: formatDate(d.ngayGiaoDuKien) }) : t("chưa có hạn giao")}
                   </span>
                   {d.khoNhap?.tenKho ? (
                     <>
@@ -207,7 +207,7 @@ export function BangDonMuaNcc({ chot, giaoTheoDon }) {
         cot={[
           { nhan: t("Mã đơn mua") },
           { nhan: t("Ngày đặt") },
-          { nhan: t("Giao dự kiến") },
+          { nhan: t("Hạn giao") },
           { nhan: t("Giao hàng") },
           { nhan: t("Đã nhận"), phai: true },
           { nhan: t("Phải trả"), phai: true },

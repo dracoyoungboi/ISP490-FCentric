@@ -181,7 +181,7 @@ function ChonYeuCauNhapHang() {
                             <tr className={DONG_TIEU_DE}>
                                 <th scope="col" className={cn(O_TIEU_DE, O_DAU)}>{t("Yêu cầu nhập hàng")}</th>
                                 <th scope="col" className={cn(O_TIEU_DE, AN_DIEN_THOAI)}>{t("Kho nhập")}</th>
-                                <th scope="col" className={cn(O_TIEU_DE, "w-36", AN_DIEN_THOAI)}>{t("Giao dự kiến")}</th>
+                                <th scope="col" className={cn(O_TIEU_DE, "w-36", AN_DIEN_THOAI)}>{t("Hạn giao")}</th>
                                 <th scope="col" className={cn(O_TIEU_DE, "w-24 text-right")}>{t("Biến thể")}</th>
                                 <th scope="col" className={cn(O_TIEU_DE, O_CUOI, "w-28 text-right")}>{t("Tổng số lượng")}</th>
                             </tr>
@@ -212,7 +212,7 @@ function ChonYeuCauNhapHang() {
                                                         {d.yc.nguoiTao?.hoTen ? `${d.yc.nguoiTao.hoTen} · ` : ""}{t("tạo {{ngayTao}}", { ngayTao: formatDate(d.yc.ngayTao) || "—" })}
                                                     </span>
                                                     <span className={cn("block text-xs text-bo-muted", CHI_DIEN_THOAI)}>
-                                                        {d.yc.khoNhap?.tenKho || "—"} · {t("giao {{ngayGiao}}", { ngayGiao: formatDate(d.yc.ngayGiaoDuKien) || "—" })}
+                                                        {d.yc.khoNhap?.tenKho || "—"} · {t("hạn giao {{ngay}}", { ngay: formatDate(d.yc.ngayGiaoDuKien) || "—" })}
                                                     </span>
                                                 </span>
                                             </label>

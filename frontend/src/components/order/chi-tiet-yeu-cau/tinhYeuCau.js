@@ -212,6 +212,37 @@ export function chuDsNcc(ten, toiDa = 2) {
   return t("{{dsTen}} và {{soKhac}} nhà cung cấp khác", { dsTen: ds.slice(0, toiDa).join(", "), count: soKhac, soKhac: soVN(soKhac) });
 }
 
+// ── Hạn giao và ngày gửi yêu cầu báo giá chậm nhất ─────────────────────────────
+
+const NGAY_ISO_VN_YC = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" });
+const isoVnYc = (moc) => {
+  const d = moc instanceof Date ? moc : moc ? new Date(moc) : null;
+  return d && !Number.isNaN(d.getTime()) ? NGAY_ISO_VN_YC.format(d) : "";
+};
+const hienIso = (iso) => (iso ? iso.split("-").reverse().join("/") : "");
+
+/**
+ * Ngày chậm nhất phải gửi yêu cầu báo giá để kịp hạn giao (hạn giao phải sau hạn báo giá): hạn giao − (số ngày hạn
+ * báo giá + 1). Chỉ cho yêu cầu Chờ duyệt / Đã duyệt có đủ dữ liệu (API chi tiết trả `soNgayBaoGia`); còn lại null.
+ * @returns `{ ngay, hanGiao, loai }` — `loai`: "conLai" (sau hôm nay), "homNay", "qua" (không còn kịp, máy chủ sắp tự từ chối)
+ */
+export function hanGuiBaoGia(yc, bayGio = new Date()) {
+  const tt = docSo(yc?.trangThai);
+  if (tt !== TRANG_THAI_YEU_CAU.CHO_DUYET && tt !== TRANG_THAI_YEU_CAU.DA_DUYET) return null;
+  if (yc?.soNgayBaoGia == null) return null;
+  const han = isoVnYc(yc?.ngayGiaoDuKien);
+  if (!han) return null;
+  const [y, m, d] = han.split("-").map(Number);
+  const iso = new Date(Date.UTC(y, m - 1, d - (docSo(yc.soNgayBaoGia) + 1))).toISOString().slice(0, 10);
+  const homNay = isoVnYc(bayGio);
+  return { ngay: hienIso(iso), hanGiao: hienIso(han), loai: iso > homNay ? "conLai" : iso === homNay ? "homNay" : "qua" };
+}
+
+/** Lý do khi hệ thống tự từ chối (dựng theo ngôn ngữ giao diện, không hiện nguyên câu tiếng Việt đã lưu). */
+export function lyDoTuChoiTuDong(yc) {
+  return t("Không còn kịp hạn giao hết ngày {{ngay}} (hệ thống tự từ chối).", { ngay: hienIso(isoVnYc(yc?.ngayGiaoDuKien)) });
+}
+
 /**
  * 5 bước: Tạo yêu cầu → Quản lý kho duyệt → Gửi yêu cầu báo giá → Nhận báo giá (n/N nhà cung cấp) → Chốt đơn mua hàng.
  * Mọi báo giá đã không chấp nhận thì "Nhận báo giá" dừng ("Không chấp nhận cả n báo giá").
@@ -237,6 +268,9 @@ export function tinhBuocYeuCau(yc) {
     duyet = { nhan: t("Quản lý kho duyệt"), trangThai: "dangLam", phu: t("Chờ quản lý kho") };
   } else if (daDuyet) {
     duyet = { nhan: t("Quản lý kho duyệt"), trangThai: "xong", ngay: yc?.ngayDuyet ?? null, coGio: true };
+  } else if (tt === TRANG_THAI_YEU_CAU.TU_CHOI && yc?.tuChoiTuDong && yc?.ngayPheDuyet) {
+    // Đã duyệt rồi hệ thống mới tự từ chối (không còn kịp hạn giao): giữ bước duyệt, bước gửi báo giá là Đã từ chối
+    duyet = { nhan: t("Quản lý kho duyệt"), trangThai: "xong", ngay: yc.ngayPheDuyet, coGio: true };
   } else if (tt === TRANG_THAI_YEU_CAU.TU_CHOI) {
     duyet = { nhan: t("Đã từ chối"), trangThai: "dung", ngay: yc?.ngayDuyet ?? null, coGio: true };
   } else {
@@ -244,7 +278,9 @@ export function tinhBuocYeuCau(yc) {
   }
 
   let gui;
-  if (tt === TRANG_THAI_YEU_CAU.DA_DUYET) {
+  if (tt === TRANG_THAI_YEU_CAU.TU_CHOI && yc?.tuChoiTuDong && yc?.ngayPheDuyet) {
+    gui = { nhan: t("Đã từ chối"), trangThai: "dung", ngay: yc?.ngayDuyet ?? null, coGio: true };
+  } else if (tt === TRANG_THAI_YEU_CAU.DA_DUYET) {
     // Đã hỏi giá một vòng mà không chọn được ai (máy chủ đưa yêu cầu về Đã duyệt): chờ gửi nhà cung cấp khác
     gui = { trangThai: "dangLam", phu: soNcc ? t("Chờ gửi lại cho nhà cung cấp khác") : t("Chờ nhân viên mua hàng gửi") };
   }

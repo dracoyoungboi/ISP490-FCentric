@@ -84,7 +84,7 @@ export default function ThuocTinhGuiBaoGia({ yc, id, daChon, onBo, han }) {
         <BangThuocTinh
           muc={[
             { nhan: t("Kho nhận"), giaTri: yc.khoNhap?.tenKho },
-            { nhan: t("Cần hàng trước"), giaTri: yc.ngayGiaoDuKien ? formatDate(yc.ngayGiaoDuKien) : null },
+            { nhan: t("Hạn giao"), giaTri: yc.ngayGiaoDuKien ? t("Hết ngày {{ngay}}", { ngay: formatDate(yc.ngayGiaoDuKien) }) : null },
             { nhan: t("Người tạo"), giaTri: yc.nguoiTao?.hoTen },
             { nhan: t("Ghi chú"), giaTri: yc.ghiChu ? <span className="whitespace-pre-line break-words">{yc.ghiChu}</span> : null },
           ]}

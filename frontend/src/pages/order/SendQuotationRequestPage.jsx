@@ -21,6 +21,7 @@ import {
   vongTruocTheoNcc,
 } from "@/components/order/gui-bao-gia/tinhGuiBaoGia";
 import { VAI_TRO_XEM_DON_MUA, locCauMayChuMuaHang } from "@/components/order/chi-tiet-yeu-cau/tinhYeuCau";
+import { VAI_TRO_TAO_YEU_CAU_NHAP } from "@/constants/vaiTroTheoNghiepVu";
 import EmptyState from "@/components/shared/EmptyState";
 import SupplierFormDialog from "@/components/supplier/SupplierFormDialog";
 import { coTheGuiYeuCauBaoGia } from "@/components/supplier/quyTacNhaCungCap";
@@ -86,7 +87,7 @@ function ManGuiBaoGia({ id }) {
   const qYc = useTaiDuLieu(taiYeuCau, `gui-bao-gia-${id}`, { enabled: Boolean(id) });
   const qNcc = useTaiDuLieu(taiNhaCungCap, "nha-cung-cap-gui-bao-gia");
   const yc = qYc.data ?? null;
-  const chan = chanGuiBaoGia(yc, { xemDonMua });
+  const chan = chanGuiBaoGia(yc, { xemDonMua, lapLai: hasAnyRole(VAI_TRO_TAO_YEU_CAU_NHAP) });
   const dong = useMemo(() => dongNhaCungCap(qNcc.data), [qNcc.data]);
   // Hạn báo giá nếu gửi ngay (số ngày đặt ở Cấu hình vận hành) và kết quả vòng hỏi giá trước của từng nhà cung cấp
   const han = hanKhiGui(yc);

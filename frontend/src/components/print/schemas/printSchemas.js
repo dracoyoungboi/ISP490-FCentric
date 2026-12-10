@@ -301,7 +301,7 @@ export const PRINT_SCHEMAS = {
                 title: "Thông tin yêu cầu",
                 columns: 2,
                 fields: [
-                    { key: "expectedDate", label: "Ngày giao dự kiến", modelPath: "expectedDate" },
+                    { key: "expectedDate", label: "Hạn giao", modelPath: "expectedDate" },
                     { key: "status", label: "Trạng thái", modelPath: "status", kind: "badge" },
                     {
                         key: "rejectionReason",
@@ -371,7 +371,7 @@ export const PRINT_SCHEMAS = {
                 fields: [
                     // key "deadline" giữ nguyên để cấu hình đã lưu không bị mất;
                     // dữ liệu là ngày giao dự kiến, không phải hạn gửi báo giá
-                    { key: "deadline", label: "Ngày giao dự kiến", modelPath: "expectedDate" },
+                    { key: "deadline", label: "Hạn giao", modelPath: "expectedDate" },
                     { key: "status", label: "Trạng thái", modelPath: "status", kind: "badge", defaultOn: false },
                 ],
             },
@@ -464,7 +464,8 @@ export const PRINT_SCHEMAS = {
                 fields: [
                     { key: "deliveryWarehouse", label: "Kho nhận", modelPath: "deliverTo.warehouse" },
                     { key: "deliveryAddress", label: "Địa chỉ", modelPath: "deliverTo.address", hideWhenEmpty: true },
-                    { key: "expectedDate", label: "Ngày giao dự kiến", modelPath: "expectedDate" },
+                    // Đơn mua in gửi nhà cung cấp: cùng chữ với email và cổng (đơn giao được nhiều đợt)
+                    { key: "expectedDate", label: "Hạn giao đủ hàng", modelPath: "expectedDate" },
                     {
                         key: "purchaseRequest",
                         label: "Theo yêu cầu số",

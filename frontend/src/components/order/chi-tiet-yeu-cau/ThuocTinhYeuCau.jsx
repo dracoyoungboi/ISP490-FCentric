@@ -10,18 +10,19 @@ import { chuDsNcc, daKhongChapNhanHet } from "./tinhYeuCau";
 import { t } from "@/i18n";
 
 /**
- * Hạn giao: ngày (không bẻ giữa chừng) và dòng dưới "Quá hạn n ngày" / "Hôm nay" / "Còn n ngày" như Chi tiết đơn mua hàng.
+ * Hạn giao: "Hết ngày dd/MM/yyyy" (không bẻ giữa chừng) và dòng dưới "Quá hạn n ngày" / "Đến hạn hôm nay" / "Còn n ngày"
+ * như Chi tiết đơn mua hàng.
  * `conHieuLuc = false` (yêu cầu đã từ chối, đã chốt đơn mua…): chỉ hiện ngày. Màn chỉ vẽ khi có ngày (trống thì "—").
  */
 export function HanGiao({ ngay, conHieuLuc = true }) {
   const giao = trangThaiGiao(ngay, !conHieuLuc);
   return (
     <>
-      <span className="block whitespace-nowrap tabular-nums">{formatDate(ngay)}</span>
+      <span className="block whitespace-nowrap tabular-nums">{t("Hết ngày {{ngay}}", { ngay: formatDate(ngay) })}</span>
       {giao.loai === "quaHan" ? (
         <span className="block font-medium text-bo-danger">{t("Quá hạn {{count}} ngày", { count: giao.soNgay })}</span>
       ) : giao.loai === "homNay" ? (
-        <span className="block font-medium text-bo-warning">{t("Hôm nay")}</span>
+        <span className="block font-medium text-bo-warning">{t("Đến hạn hôm nay")}</span>
       ) : giao.loai === "conLai" ? (
         <span className="block text-bo-muted">{t("Còn {{count}} ngày", { count: giao.soNgay })}</span>
       ) : null}
@@ -97,6 +98,8 @@ function NhomBaoGia({ tomTat }) {
  */
 export default function ThuocTinhYeuCau({ yc, nhan, conHieuLuc, coNguoiDuyet = false, baoGia = null, lienQuan }) {
   const tuChoi = Number(yc?.trangThai) === 4;
+  // Hệ thống tự từ chối (không còn kịp hạn giao): người từ chối là Hệ thống; người duyệt (nếu đã duyệt) giữ nguyên
+  const tuDong = tuChoi && Boolean(yc?.tuChoiTuDong);
   const nguoiTao = yc?.nguoiTao;
   const nguoiDuyet = yc?.nguoiDuyet;
 
@@ -109,7 +112,7 @@ export default function ThuocTinhYeuCau({ yc, nhan, conHieuLuc, coNguoiDuyet = f
           muc={[
             {
               ma: "giao",
-              nhan: t("Giao dự kiến"),
+              nhan: t("Hạn giao"),
               giaTri: yc?.ngayGiaoDuKien ? <HanGiao ngay={yc.ngayGiaoDuKien} conHieuLuc={conHieuLuc} /> : null,
             },
             {
@@ -124,14 +127,20 @@ export default function ThuocTinhYeuCau({ yc, nhan, conHieuLuc, coNguoiDuyet = f
             },
             {
               ma: "nguoiDuyet",
-              nhan: tuChoi ? t("Người từ chối") : t("Người duyệt"),
-              an: !coNguoiDuyet || !nguoiDuyet,
+              nhan: tuChoi && !tuDong ? t("Người từ chối") : t("Người duyệt"),
+              an: !coNguoiDuyet || !nguoiDuyet || (tuDong && !yc?.ngayPheDuyet),
               giaTri: (
                 <>
                   <div>{nguoiDuyet?.hoTen || "—"}</div>
                   {nguoiDuyet?.email ? <div className="truncate text-bo-muted" title={nguoiDuyet.email}>{nguoiDuyet.email}</div> : null}
                 </>
               ),
+            },
+            {
+              ma: "nguoiTuChoiHeThong",
+              nhan: t("Người từ chối"),
+              an: !coNguoiDuyet || !tuDong,
+              giaTri: <span className="font-medium">{t("Hệ thống")}</span>,
             },
             {
               ma: "ghiChu",

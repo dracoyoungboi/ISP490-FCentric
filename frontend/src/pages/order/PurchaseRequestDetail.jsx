@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Check, FileText, Printer, Send } from "lucide-react";
+import { Check, Copy, FileText, Printer, Send } from "lucide-react";
 import PageContainer from "@/components/backoffice/PageContainer";
 import KhungChungTu from "@/components/chung-tu/KhungChungTu";
 import DauChungTu from "@/components/chung-tu/DauChungTu";
@@ -10,7 +10,7 @@ import HopXacNhanChungTu from "@/components/chung-tu/HopXacNhanChungTu";
 import { KhungDangTai, KhungLoiChungTu } from "@/components/chung-tu/KhungTaiChungTu";
 import useBangChungTu from "@/components/chung-tu/useBangChungTu";
 import { cauChungTuRong, soVN } from "@/components/chung-tu/bangChungTu";
-import { GOI_Y_O, NHAN_O, O_NHAP_NHIEU_DONG } from "@/components/chung-tu/kieuHopThoai";
+import { GHI_CHU_HOP, GOI_Y_O, NHAN_O, O_NHAP_NHIEU_DONG } from "@/components/chung-tu/kieuHopThoai";
 import {
     CAU_HET_THOI_HAN,
     MO_TA_HET_THOI_HAN,
@@ -29,12 +29,14 @@ import {
     baoGiaHieuLuc,
     daVeDaDuyetSauHoiGia,
     dongYeuCau,
+    hanGuiBaoGia,
     locCauMayChuMuaHang,
+    lyDoTuChoiTuDong,
     quyenDuyetYeuCau,
     tinhBuocYeuCau,
 } from "@/components/order/chi-tiet-yeu-cau/tinhYeuCau";
 import { getDonMuaHangStatus } from "@/constants/donMuaHang";
-import { VAI_TRO_GUI_YEU_CAU_BAO_GIA, VAI_TRO_XEM_YEU_CAU_BAO_GIA } from "@/constants/vaiTroTheoNghiepVu";
+import { VAI_TRO_GUI_YEU_CAU_BAO_GIA, VAI_TRO_TAO_YEU_CAU_NHAP, VAI_TRO_XEM_YEU_CAU_BAO_GIA } from "@/constants/vaiTroTheoNghiepVu";
 import { getYeuCauNhapHangStatus } from "@/constants/yeuCauNhapHang";
 import useQuayLai from "@/hooks/useQuayLai";
 import useTaiDuLieu from "@/hooks/useTaiDuLieu";
@@ -144,6 +146,11 @@ function ChiTietYeuCauNhapHang({ id }) {
     const hienDuyet = choDuyet && quyen.duocDuyet;
     // Gửi yêu cầu báo giá: đúng vai trò máy chủ cho gửi (IRoleType.GUI_YEU_CAU_BAO_GIA: quản trị viên, nhân viên mua hàng)
     const hienGui = tt === TRANG_THAI_YEU_CAU.DA_DUYET && hasAnyRole(VAI_TRO_GUI_YEU_CAU_BAO_GIA);
+    // Yêu cầu đã bị từ chối (người duyệt hoặc hệ thống): người lập được yêu cầu nhập lập lại từ các dòng cũ
+    const hienLapLai = tt === TRANG_THAI_YEU_CAU.TU_CHOI
+        && hasAnyRole(VAI_TRO_TAO_YEU_CAU_NHAP);
+    // Ngày chậm nhất phải gửi yêu cầu báo giá để kịp hạn giao (Chờ duyệt / Đã duyệt)
+    const hanGui = hanGuiBaoGia(yc);
 
     // ── Chứng từ liên quan ──────────────────────────────────────────────────
     const baoGia = baoGiaHieuLuc(yc);
@@ -256,13 +263,24 @@ function ChiTietYeuCauNhapHang({ id }) {
                 khoa: bang.rong,
                 lyDo: LY_DO_RONG,
             }
-            : null, choGoc);
+            : hienLapLai
+                ? { ma: "lapLai", nhan: t("Lập lại yêu cầu"), icon: Copy, onClick: () => navigate(`/purchase-requests/create?tuYeuCau=${yc.id}`) }
+                : null, choGoc);
 
     const thongBao = [
-        tt === TRANG_THAI_YEU_CAU.TU_CHOI && yc.lyDoTuChoi ? (
+        tt === TRANG_THAI_YEU_CAU.TU_CHOI && (yc.lyDoTuChoi || yc.tuChoiTuDong) ? (
             <DongThongBao key="ly-do" tone="bad">
                 <b className="font-semibold">{t("Lý do từ chối:")}</b>{" "}
-                <span className="whitespace-pre-wrap">{yc.lyDoTuChoi}</span>
+                <span className="whitespace-pre-wrap">{yc.tuChoiTuDong ? lyDoTuChoiTuDong(yc) : yc.lyDoTuChoi}</span>
+            </DongThongBao>
+        ) : null,
+        hanGui ? (
+            <DongThongBao key="han-gui" tone={hanGui.loai === "conLai" ? "info" : "warn"}>
+                {hanGui.loai === "conLai"
+                    ? t("Gửi yêu cầu báo giá chậm nhất hết ngày {{ngay}} để kịp hạn giao. Quá ngày này hệ thống tự từ chối yêu cầu.", { ngay: hanGui.ngay })
+                    : hanGui.loai === "homNay"
+                        ? t("Gửi yêu cầu báo giá chậm nhất hết hôm nay ({{ngay}}) để kịp hạn giao. Quá hôm nay hệ thống tự từ chối yêu cầu.", { ngay: hanGui.ngay })
+                        : t("Yêu cầu không còn kịp hạn giao hết ngày {{ngay}}. Hệ thống sẽ tự từ chối ở lượt xét kế tiếp.", { ngay: hanGui.hanGiao })}
             </DongThongBao>
         ) : null,
         // Vòng hỏi giá trước không chọn được nhà cung cấp (không chấp nhận / hết hạn): máy chủ đưa yêu cầu về Đã duyệt
@@ -333,7 +351,13 @@ function ChiTietYeuCauNhapHang({ id }) {
                 dangChay={dangChay}
                 loi={loiHop}
                 onXacNhan={() => thucHien(TRANG_THAI_YEU_CAU.DA_DUYET)}
-            />
+            >
+                {hanGui && hanGui.loai !== "qua" ? (
+                    <p className={GHI_CHU_HOP}>
+                        {t("Duyệt xong cần gửi yêu cầu báo giá chậm nhất hết ngày {{ngay}}, quá ngày này hệ thống tự từ chối yêu cầu.", { ngay: hanGui.ngay })}
+                    </p>
+                ) : null}
+            </HopXacNhanChungTu>
             <HopXacNhanChungTu
                 mo={hop === "tuChoi"}
                 onDoiMo={doiMoHop}

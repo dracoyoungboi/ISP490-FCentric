@@ -555,7 +555,7 @@ export default function PurchaseRequestList() {
                                                 {formatDate(req.ngayTao)}{req.nguoiTao?.hoTen ? ` · ${req.nguoiTao.hoTen}` : ''}
                                             </span>
                                             {req.ngayGiaoDuKien ? (
-                                                <span className="shrink-0">{t("Ngày giao DK")} {formatDate(req.ngayGiaoDuKien)}</span>
+                                                <span className="shrink-0">{t("Hạn giao {{ngay}}", { ngay: formatDate(req.ngayGiaoDuKien) })}</span>
                                             ) : null}
                                         </span>
                                     </Link>
@@ -573,7 +573,7 @@ export default function PurchaseRequestList() {
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Kho nhập")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Người tạo")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày tạo")}</th>
-                                <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Ngày giao DK")}</th>
+                                <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Hạn giao")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
                             </tr>
                         </thead>

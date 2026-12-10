@@ -5,12 +5,12 @@ import { t } from "@/i18n";
 
 /** Màu và chữ của từng vạch trên ô "Giao đúng hạn" (6 đơn gần nhất, cũ bên trái). */
 const VACH = {
-  dungHan: { mau: "bg-bo-success", chu: t("đúng hạn") },
-  tre: { mau: "bg-amber-600", chu: t("giao trễ") },
+  dungHan: { mau: "bg-bo-success", chu: t("đã giao đúng hạn") },
+  tre: { mau: "bg-amber-600", chu: t("đã giao trễ") },
   quaHan: { mau: "bg-bo-danger", chu: t("quá hạn, chưa nhận đủ") },
   homNay: { mau: "bg-slate-300", chu: t("đến hạn hôm nay") },
   conLai: { mau: "bg-slate-300", chu: t("chưa tới hạn") },
-  khongCo: { mau: "bg-slate-300", chu: t("chưa có ngày giao dự kiến") },
+  khongCo: { mau: "bg-slate-300", chu: t("chưa có hạn giao") },
   daDu: { mau: "bg-slate-400", chu: t("đã nhận đủ") },
   daDong: { mau: "bg-slate-200", chu: t("đã đóng (nhận thiếu)") },
   daHuy: { mau: "bg-slate-200", chu: t("đã hủy") },

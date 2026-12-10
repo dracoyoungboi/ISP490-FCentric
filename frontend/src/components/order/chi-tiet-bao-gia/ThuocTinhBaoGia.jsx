@@ -57,7 +57,6 @@ export default function ThuocTinhBaoGia({ don, lienQuan }) {
         <BangThuocTinh
           rongNhan={124}
           muc={[
-            { ma: "giao", nhan: t("Giao dự kiến"), giaTri: don?.ngayGiaoDuKien ? <span className="whitespace-nowrap tabular-nums">{formatDate(don.ngayGiaoDuKien)}</span> : null },
             {
               ma: "han",
               nhan: t("Hạn báo giá"),
@@ -68,6 +67,8 @@ export default function ThuocTinhBaoGia({ don, lienQuan }) {
                 </span>
               ),
             },
+            // Hạn báo giá tới trước nên đứng trước hạn giao
+            { ma: "giao", nhan: t("Hạn giao"), giaTri: don?.ngayGiaoDuKien ? <span className="whitespace-nowrap tabular-nums">{t("Hết ngày {{ngay}}", { ngay: formatDate(don.ngayGiaoDuKien) })}</span> : null },
             { ma: "nguoiTao", nhan: t("Người gửi yêu cầu"), giaTri: don?.nguoiTao?.hoTen },
             {
               ma: "nguoiChot",

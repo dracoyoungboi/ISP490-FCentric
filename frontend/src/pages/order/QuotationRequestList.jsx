@@ -25,7 +25,7 @@ import TablePagination from "@/components/shared/TablePagination";
 import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
 import { YEU_CAU_BAO_GIA_TABS, getYeuCauNhapHangStatus } from "@/constants/yeuCauNhapHang";
 import { getBaoGiaNccStatus } from "@/constants/donMuaHang";
-import { laDaChot, ngayGuiYeuCau, nhanTrangThaiBaoGia } from "@/components/order/chi-tiet-bao-gia/tinhBaoGia";
+import { laDaChot, ngayGuiYeuCau, ngayHan, nhanTrangThaiBaoGia } from "@/components/order/chi-tiet-bao-gia/tinhBaoGia";
 import { VAI_TRO_XEM_DON_MUA } from "@/components/order/chi-tiet-yeu-cau/tinhYeuCau";
 import { VAI_TRO_GUI_YEU_CAU_BAO_GIA } from "@/constants/vaiTroTheoNghiepVu";
 import useDemTheoTrangThai from "@/hooks/useDemTheoTrangThai";
@@ -143,7 +143,7 @@ function DonMuaHangRows({ donMuaHangs = [], navigate, xemGia }) {
                     {/* Máy tính bảng dọc: ngày gửi + hạn chót thành hai dòng phụ (cột riêng bị ẩn) để bảng con vừa khung */}
                     <p className="mt-0.5 hidden whitespace-nowrap pl-3.5 text-[11px] text-bo-muted cam-ung:max-lg:block">
                         <span className="block">{t("Gửi {{ngayGui}}", { ngayGui: formatDate(ngayGuiYeuCau(po)) })}</span>
-                        <span className="block">{t("Hạn {{ngayHan}}", { ngayHan: formatDate(po.ngayGiaoDuKien) })}</span>
+                        <span className="block">{t("Hạn báo giá {{ngayHan}}", { ngayHan: ngayHan(po.hanBaoGia) || "—" })}</span>
                     </p>
                 </td>
 
@@ -157,7 +157,7 @@ function DonMuaHangRows({ donMuaHangs = [], navigate, xemGia }) {
                 </td>
 
                 <td className="whitespace-nowrap px-3 py-3 text-[12px] font-medium text-bo-muted cam-ung:max-lg:hidden">
-                    {formatDate(po.ngayGiaoDuKien)}
+                    {ngayHan(po.hanBaoGia) || "—"}
                 </td>
 
                 <td className="whitespace-nowrap px-3 py-3">
@@ -599,7 +599,7 @@ export default function QuotationRequestList() {
                                         </span>
                                     </Link>
                                     <div className="flex min-h-9 items-center justify-between gap-3 px-4 pb-2.5">
-                                        <span className="min-w-0 truncate text-[13px] text-bo-muted">{t("Giao DK {{ngayGiao}}", { ngayGiao: formatDate(req.ngayGiaoDuKien) })}</span>
+                                        <span className="min-w-0 truncate text-[13px] text-bo-muted">{t("Hạn giao {{ngay}}", { ngay: formatDate(req.ngayGiaoDuKien) })}</span>
                                         {poCount > 0 ? (
                                             <Button
                                                 type="button"
@@ -642,7 +642,7 @@ export default function QuotationRequestList() {
                                                         </span>
                                                         <span className="flex items-baseline justify-between gap-3 text-xs text-bo-muted">
                                                             <span className="min-w-0 truncate">
-                                                                {t("Gửi {{ngayGui}} · Hạn {{ngayHan}}", { ngayGui: formatDate(ngayGuiYeuCau(po)), ngayHan: formatDate(po.ngayGiaoDuKien) })}
+                                                                {t("Gửi {{ngayGui}} · Hạn báo giá {{ngayHan}}", { ngayGui: formatDate(ngayGuiYeuCau(po)), ngayHan: ngayHan(po.hanBaoGia) || "—" })}
                                                             </span>
                                                             {daChot ? (
                                                                 <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-bo-success">{t("Đã chốt")}</span>
@@ -671,7 +671,7 @@ export default function QuotationRequestList() {
                     </ul>
                     {/* Bảng: khung giãn hết màn, thân bảng tự cuộn, tiêu đề cột đứng yên.
                         Dòng mở rộng chứa bảng báo giá con nằm gọn trong một ô của bảng chính.
-                        Máy tính bảng dọc (cảm ứng): bỏ cột Ngày tạo, Ngày giao DK, Người tạo, Thao tác — đưa thành dòng phụ
+                        Máy tính bảng dọc (cảm ứng): bỏ cột Ngày tạo, Hạn giao, Người tạo, Thao tác — đưa thành dòng phụ
                         dưới mã yêu cầu / kho nhập / trạng thái (Xem chi tiết = chạm dòng) — để bảng vừa khung, không vuốt ngang */}
                     <table className="w-full min-w-[1040px] text-sm max-md:hidden cam-ung:max-lg:min-w-0">
                         <thead className="sticky top-0 z-10">
@@ -680,7 +680,7 @@ export default function QuotationRequestList() {
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Mã yêu cầu")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Kho nhập")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày tạo")}</th>
-                                <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày giao DK")}</th>
+                                <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Hạn giao")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Người tạo")}</th>
                                 {xemGia ? (
@@ -754,7 +754,7 @@ export default function QuotationRequestList() {
 
                                             <td className="whitespace-nowrap px-3 py-3">
                                                 <StatusBadge quyTrinh="yeuCauNhap" label={prCfg.label} />
-                                                <p className="mt-1 hidden text-xs text-bo-muted cam-ung:max-lg:block">{t("Giao DK {{ngayGiao}}", { ngayGiao: formatDate(req.ngayGiaoDuKien) })}</p>
+                                                <p className="mt-1 hidden text-xs text-bo-muted cam-ung:max-lg:block">{t("Hạn giao {{ngay}}", { ngay: formatDate(req.ngayGiaoDuKien) })}</p>
                                             </td>
 
                                             <td className="px-3 py-3 text-[13px] font-medium text-bo-muted cam-ung:max-lg:hidden">
@@ -790,7 +790,7 @@ export default function QuotationRequestList() {
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted">{t("Mã báo giá")}</th>
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted">{t("Nhà cung cấp")}</th>
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày gửi")}</th>
-                                                                            <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Hạn chót")}</th>
+                                                                            <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Hạn báo giá")}</th>
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
                                                                             <th className="h-9 whitespace-nowrap px-3 text-left text-[10px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Người tạo (NCC)")}</th>
                                                                             {xemGia ? (

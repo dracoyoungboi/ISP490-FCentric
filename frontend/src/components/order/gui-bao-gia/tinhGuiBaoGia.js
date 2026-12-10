@@ -24,9 +24,11 @@ const gioNgay = (d) => (d ? `${pad2(d.getHours())}:${pad2(d.getMinutes())} · ${
  * Màn chặn (không gửi được) theo yêu cầu, hoặc null khi gửi được (2 Đã duyệt, có sản phẩm).
  * `{ ma, tieuDe, moTa, nut: [{ ma: "soSanh" | "donMua", nhan, to }] }` — nút "Về yêu cầu nhập hàng" màn tự thêm.
  * `xemDonMua`: người này mở được Chi tiết đơn mua hàng (tinhYeuCau.VAI_TRO_XEM_DON_MUA); không thì trạng thái 5 chỉ có
- * "Mở so sánh báo giá" (đọc qua API yêu cầu).
+ * "Mở so sánh báo giá" (đọc qua API yêu cầu). `lapLai`: người này lập được yêu cầu nhập (nút "Lập lại yêu cầu" khi yêu
+ * cầu đã bị từ chối).
+ * Yêu cầu Đã duyệt mà hạn giao không còn sau hạn báo giá nếu gửi hôm nay (`khongConKip`): chặn, hệ thống sẽ tự từ chối.
  */
-export function chanGuiBaoGia(yc, { xemDonMua = true } = {}) {
+export function chanGuiBaoGia(yc, { xemDonMua = true, lapLai = false } = {}) {
   if (!yc) return null;
   const ma = maYeuCau(yc);
   const tt = docSo(yc.trangThai);
@@ -46,10 +48,12 @@ export function chanGuiBaoGia(yc, { xemDonMua = true } = {}) {
     return {
       ma: "tuChoi",
       tieuDe: t("Yêu cầu nhập hàng đã bị từ chối"),
-      moTa: lyDo
-        ? t("{{ma}} bị từ chối: {{lyDo}}. Không gửi yêu cầu báo giá được.", { ma, lyDo: lyDo.replace(/[.\s]+$/, "") })
-        : t("{{ma}} đã bị từ chối. Không gửi yêu cầu báo giá được.", { ma }),
-      nut: [],
+      moTa: yc.tuChoiTuDong
+        ? t("{{ma}} đã bị từ chối: không còn kịp hạn giao hết ngày {{ngay}}. Không gửi yêu cầu báo giá được.", { ma, ngay: ngayHan(ngayIsoVn(yc.ngayGiaoDuKien)) })
+        : lyDo
+          ? t("{{ma}} bị từ chối: {{lyDo}}. Không gửi yêu cầu báo giá được.", { ma, lyDo: lyDo.replace(/[.\s]+$/, "") })
+          : t("{{ma}} đã bị từ chối. Không gửi yêu cầu báo giá được.", { ma }),
+      nut: lapLai ? [{ ma: "lapLai", nhan: t("Lập lại yêu cầu"), to: `/purchase-requests/create?tuYeuCau=${yc.id}` }] : [],
     };
   }
   if (tt === TRANG_THAI_YEU_CAU.DA_CHUYEN_DON_MUA) {
@@ -70,6 +74,18 @@ export function chanGuiBaoGia(yc, { xemDonMua = true } = {}) {
       ma: "chuaDuyet",
       tieuDe: t("Yêu cầu nhập hàng chưa được duyệt"),
       moTa: t("{{ma}} chưa được duyệt. Quản lý kho phê duyệt xong mới gửi yêu cầu báo giá được.", { ma }),
+      nut: [],
+    };
+  }
+  const hanBaoGia = String(yc.hanBaoGiaNeuGui ?? "").slice(0, 10);
+  const hanGiao = ngayIsoVn(yc.ngayGiaoDuKien);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(hanBaoGia) && hanGiao && hanGiao <= hanBaoGia) {
+    return {
+      ma: "khongConKip",
+      tieuDe: t("Chưa gửi được yêu cầu báo giá"),
+      moTa: t("{{ma}} không còn kịp hạn giao hết ngày {{ngay}}: gửi hôm nay thì hạn báo giá là hết ngày {{han}}. Hệ thống sẽ tự từ chối yêu cầu ở lượt xét kế tiếp.", {
+        ma, ngay: ngayHan(hanGiao), han: ngayHan(hanBaoGia),
+      }),
       nut: [],
     };
   }
@@ -106,7 +122,8 @@ function ngayTruoc(iso) {
  * @returns `{ han, soNgay, nhac, canhBao }`
  *   - `han`: "01/12/2026" · `soNgay`: số ngày đang cấu hình (có thể null)
  *   - `nhac`: "30/11" khi còn kịp nhắc (8:00 ngày trước hạn, giờ Việt Nam, sau lúc gửi); "" khi hạn quá gần, không nhắc
- *   - `canhBao`: "" | câu cảnh báo khi hạn rơi sau ngày cần hàng (không chặn gửi)
+ *   - `canhBao`: "" | câu cảnh báo khi hạn giao chỉ sau hạn báo giá 1 ngày (sát, vẫn gửi được). Hạn giao không sau hạn
+ *     báo giá thì chanGuiBaoGia đã chặn.
  */
 export function hanKhiGui(yc, bayGio = new Date()) {
   const iso = String(yc?.hanBaoGiaNeuGui ?? "").slice(0, 10);
@@ -116,10 +133,8 @@ export function hanKhiGui(yc, bayGio = new Date()) {
   const nhac = bayGio.getTime() < nhacLuc.getTime() ? ngayHan(truoc).slice(0, 5) : "";
   const canIso = ngayIsoVn(yc?.ngayGiaoDuKien);
   let canhBao = "";
-  if (canIso && canIso < ngayIsoVn(bayGio)) {
-    canhBao = t("Đã quá ngày cần hàng {{ngay}}. Kiểm lại với kho trước khi gửi.", { ngay: ngayHan(canIso) });
-  } else if (canIso && iso > canIso) {
-    canhBao = t("Hạn báo giá sau ngày cần hàng {{ngay}}, hàng có thể về trễ.", { ngay: ngayHan(canIso) });
+  if (canIso && ngayTruoc(canIso) === iso) {
+    canhBao = t("Hạn giao chỉ sau hạn báo giá 1 ngày: còn 1 ngày để chốt báo giá và giao hàng.");
   }
   const soNgay = yc?.soNgayBaoGia != null ? docSo(yc.soNgayBaoGia) : null;
   return { han: ngayHan(iso), soNgay, nhac, canhBao };

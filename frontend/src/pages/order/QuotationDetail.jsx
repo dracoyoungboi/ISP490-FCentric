@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { BarChart3, Check, FileText } from "lucide-react";
+import { AlertTriangle, BarChart3, Check, FileText } from "lucide-react";
 import PageContainer from "@/components/backoffice/PageContainer";
 import KhungChungTu from "@/components/chung-tu/KhungChungTu";
 import DauChungTu from "@/components/chung-tu/DauChungTu";
@@ -10,7 +10,7 @@ import HopXacNhanChungTu from "@/components/chung-tu/HopXacNhanChungTu";
 import { KhungDangTai, KhungLoiChungTu } from "@/components/chung-tu/KhungTaiChungTu";
 import useBangChungTu from "@/components/chung-tu/useBangChungTu";
 import { docSo, soVN } from "@/components/chung-tu/bangChungTu";
-import { GHI_CHU_HOP, GOI_Y_O, NHAN_O, O_NHAP_NHIEU_DONG } from "@/components/chung-tu/kieuHopThoai";
+import { GHI_CHU_HOP, GOI_Y_O, NHAN_O, O_NHAP, O_NHAP_NHIEU_DONG } from "@/components/chung-tu/kieuHopThoai";
 import {
     CAU_HET_THOI_HAN,
     MO_TA_HET_THOI_HAN,
@@ -30,10 +30,12 @@ import {
     coTheXetBaoGia,
     dongBaoGia,
     ghiChuNhaCungCap,
+    hanGiaoDaQua,
     laConChoGia,
     laDaChot,
     laHetHan,
     lyDoKhoaChapNhan,
+    ngayHan,
     nhanTrangThaiBaoGia,
     taoBodyXetBaoGia,
     tinhBuocBaoGia,
@@ -87,6 +89,8 @@ function ChiTietBaoGia({ id }) {
 
     const [hop, setHop] = useState(""); // "" | "chapNhan" | "tuChoi"
     const [lyDo, setLyDo] = useState("");
+    // Chấp nhận báo giá mà hạn giao đã qua: hạn giao mới đã thống nhất với nhà cung cấp (yyyy-MM-dd)
+    const [hanGiaoMoi, setHanGiaoMoi] = useState("");
     const [dangChay, setDangChay] = useState(false);
     const [loiHop, setLoiHop] = useState(null); // câu lỗi hiện trong hộp (lỗi mạng, lỗi máy chủ)
     // ngayBaoGia đúng như máy chủ trả, chụp lúc mở hộp: gửi kèm để máy chủ chặn khi nhà cung cấp vừa gửi lại giá
@@ -176,9 +180,11 @@ function ChiTietBaoGia({ id }) {
     // ── Quyền và nút ────────────────────────────────────────────────────────
     const hienChot = coTheXetBaoGia(don) && hasAnyRole(VAI_TRO_CHOT_BAO_GIA);
     const lyDoKhoa = lyDoKhoaChapNhan(tomTat, don);
+    const quaHanGiao = hanGiaoDaQua(don);
     const moHop = (loai) => {
         ngayBaoGiaDaXemRef.current = don.ngayBaoGia ?? null;
         setLyDo("");
+        setHanGiaoMoi("");
         setLoiHop(null);
         setHop(loai);
     };
@@ -212,7 +218,11 @@ function ChiTietBaoGia({ id }) {
         if (dangGoiRef.current) return;
         dangGoiRef.current = true;
         const khongChapNhan = trangThai === TRANG_THAI_BAO_GIA.TU_CHOI;
-        const body = taoBodyXetBaoGia({ lyDo: khongChapNhan ? lyDo : null, ngayBaoGiaDaXem: ngayBaoGiaDaXemRef.current });
+        const body = taoBodyXetBaoGia({
+            lyDo: khongChapNhan ? lyDo : null,
+            ngayBaoGiaDaXem: ngayBaoGiaDaXemRef.current,
+            hanGiaoMoi: !khongChapNhan && hanGiaoDaQua(don) ? hanGiaoMoi : null,
+        });
         setLoiHop(null);
         setDangChay(true);
         try {
@@ -391,9 +401,36 @@ function ChiTietBaoGia({ id }) {
                 nhanXacNhan={t("Chấp nhận báo giá")}
                 iconXacNhan={Check}
                 dangChay={dangChay}
+                khoaXacNhan={Boolean(quaHanGiao) && !(hanGiaoMoi && hanGiaoMoi >= quaHanGiao.tuNgay)}
+                lyDoKhoa={quaHanGiao ? t("Chọn hạn giao mới") : undefined}
                 loi={loiHop}
                 onXacNhan={() => thucHien(TRANG_THAI_BAO_GIA.DA_CHOT)}
             >
+                {quaHanGiao ? (
+                    <>
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-[13px] leading-5 text-amber-900">
+                            <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />
+                            <span>{t("Đã qua hạn giao hết ngày {{ngay}}. Chọn hạn giao mới đã thống nhất với nhà cung cấp.", { ngay: quaHanGiao.hanCu })}</span>
+                        </div>
+                        <div className="grid gap-1.5">
+                            <label htmlFor="han-giao-moi" className={NHAN_O}>
+                                {t("Hạn giao mới")} <span className="text-bo-danger">*</span>
+                            </label>
+                            <input
+                                id="han-giao-moi"
+                                type="date"
+                                required
+                                min={quaHanGiao.tuNgay}
+                                value={hanGiaoMoi}
+                                onChange={(e) => setHanGiaoMoi(e.target.value)}
+                                className={O_NHAP}
+                            />
+                            <p className={GOI_Y_O}>
+                                <span>{t("Chọn từ {{ngay}}", { ngay: ngayHan(quaHanGiao.tuNgay) })}</span>
+                            </p>
+                        </div>
+                    </>
+                ) : null}
                 <p className={GHI_CHU_HOP}>
                     {yeuCau?.soYeuCauMuaHang
                         ? t("Báo giá trở thành đơn mua hàng, yêu cầu {{maYeuCau}} chuyển sang {{trangThai}}.", { maYeuCau: yeuCau.soYeuCauMuaHang, trangThai: t(YEU_CAU_NHAP_HANG_STATUS[5].label) })

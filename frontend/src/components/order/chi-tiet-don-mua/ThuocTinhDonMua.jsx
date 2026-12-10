@@ -27,7 +27,7 @@ function DongSaoChep({ giaTri, nhanSaoChep, kieu }) {
 
 function HanGiao({ giao }) {
   if (giao.loai === "quaHan") return <span className="whitespace-nowrap font-medium text-bo-danger"> {t("· quá hạn {{count}} ngày", { count: giao.soNgay })}</span>;
-  if (giao.loai === "homNay") return <span className="whitespace-nowrap font-medium text-bo-warning"> {t("· hôm nay")}</span>;
+  if (giao.loai === "homNay") return <span className="whitespace-nowrap font-medium text-bo-warning"> {t("· đến hạn hôm nay")}</span>;
   if (giao.loai === "conLai") return <span className="whitespace-nowrap text-bo-muted"> {t("· còn {{count}} ngày", { count: giao.soNgay })}</span>;
   return null;
 }
@@ -126,11 +126,11 @@ export default function ThuocTinhDonMua({ don, giao, soDonCuaNcc, bienBans = [],
         </dd>
         <dt className="text-bo-muted">{t("Người tạo")}</dt>
         <dd className="m-0 min-w-0 break-words text-bo-foreground">{don.nguoiTao?.hoTen || "—"}</dd>
-        <dt className="text-bo-muted">{t("Giao dự kiến")}</dt>
+        <dt className="text-bo-muted">{t("Hạn giao")}</dt>
         <dd className="m-0 min-w-0 tabular-nums text-bo-foreground">
           {don.ngayGiaoDuKien ? (
             <>
-              {formatDate(don.ngayGiaoDuKien)}
+              {t("Hết ngày {{ngay}}", { ngay: formatDate(don.ngayGiaoDuKien) })}
               <HanGiao giao={giao} />
             </>
           ) : (
