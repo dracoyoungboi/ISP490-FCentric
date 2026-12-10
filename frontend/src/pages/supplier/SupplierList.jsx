@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-    Plus, Edit, Trash2, Eye, Users,
+    Plus, SquarePen, Trash2, Eye, Users, CirclePause, RotateCcw,
     Phone, Mail, User2, SearchX,
 } from 'lucide-react';
 import { toast } from "@/lib/thongBaoNhanh";
@@ -13,13 +13,14 @@ import ErrorState from "@/components/shared/ErrorState";
 import ListPageHeader from "@/components/shared/ListPageHeader";
 import ListToolbar from "@/components/shared/ListToolbar";
 import LoadingState from "@/components/shared/LoadingState";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
+import { RowActionButton, RowActionMenu, RowActions } from "@/components/shared/RowActions";
 import SearchInput from "@/components/shared/SearchInput";
 import StatusBadge from "@/components/shared/StatusBadge";
 import StatusTabs from "@/components/shared/StatusTabs";
 import TablePagination from "@/components/shared/TablePagination";
 import TableShell from "@/components/shared/TableShell";
 import SupplierDeleteDialog from "@/components/supplier/SupplierDeleteDialog";
+import SupplierStatusDialog from "@/components/supplier/SupplierStatusDialog";
 import SupplierFormDialog from "@/components/supplier/SupplierFormDialog";
 import { laHoatDong } from "@/components/supplier/quyTacNhaCungCap";
 import { Button } from "@/components/ui/button";
@@ -97,6 +98,7 @@ export default function SupplierList() {
         supplier: null,
     }));
     const [deleteDialog, setDeleteDialog] = useState({ open: false, supplier: null });
+    const [statusDialog, setStatusDialog] = useState({ open: false, supplier: null });
     const openForm = (supplier = null) => setFormDialog({ open: true, supplier });
     const [highlightId, setHighlightId] = useState(null);
 
@@ -388,7 +390,7 @@ export default function SupplierList() {
                                                             onClick={() => openForm(item)}
                                                             className="h-9 gap-1.5 border-bo-input-border bg-bo-surface px-3 text-sm font-medium text-bo-foreground"
                                                         >
-                                                            <Edit className="size-4" aria-hidden="true" />
+                                                            <SquarePen className="size-4" aria-hidden="true" />
                                                             {t("Sửa")}
                                                         </Button>
                                                         <Button
@@ -410,14 +412,16 @@ export default function SupplierList() {
                         </ul>
                         {/* Bảng: khung giãn hết màn, thân bảng tự cuộn, tiêu đề cột đứng yên.
                             Máy tính bảng dọc (cảm ứng): bỏ cột STT, Mã NCC, SĐT, Email (thành dòng phụ) để không vuốt ngang;
-                            Sửa / Xóa to lên 44px cho dễ chạm, Xem chi tiết = chạm dòng (không có quyền quản lý thì ẩn cả cột Thao tác) */}
+                            Sửa và ⋯ như máy tính (vùng chạm 44px theo luật cam-ung chung), xem chi tiết = chạm dòng
+                            (không có quyền quản lý thì không có cột Thao tác) */}
                         <table className="w-full min-w-[960px] text-sm max-md:hidden cam-ung:max-lg:min-w-0">
                             <thead className="sticky top-0 z-10">
                                 <tr className="border-b border-bo-border bg-bo-surface-subtle">
-                                    {[t("STT"), t("Mã NCC"), t("Tên nhà cung cấp"), t("Người liên hệ"), t("SĐT"), "Email", t("Trạng thái"), t("Thao tác")].map((h, i) => (
+                                    {/* Không có quyền quản lý thì chỉ còn xem (bấm dòng), nên không có cột Thao tác */}
+                                    {[t("STT"), t("Mã NCC"), t("Tên nhà cung cấp"), t("Người liên hệ"), t("SĐT"), "Email", t("Trạng thái"), ...(coTheQuanLy ? [t("Thao tác")] : [])].map((h, i) => (
                                         <th
                                             key={h}
-                                            className={`h-10 whitespace-nowrap px-3 text-[11px] font-semibold uppercase tracking-wide text-bo-muted ${i === 7 ? "text-center" : "text-left"}${COT_AN_TREN_TABLET.has(i) || (i === 7 && !coTheQuanLy) ? " cam-ung:max-lg:hidden" : ""}`}
+                                            className={`h-10 whitespace-nowrap px-3 text-[11px] font-semibold uppercase tracking-wide text-bo-muted ${i === 7 ? "w-28 text-center" : "text-left"}${COT_AN_TREN_TABLET.has(i) ? " cam-ung:max-lg:hidden" : ""}`}
                                         >
                                             {h}
                                         </th>
@@ -494,32 +498,49 @@ export default function SupplierList() {
                                             <StatusBadge /* i18n-giu-nguyen: StatusBadge tự dịch */ doiTuong="nguoi" label={laHoatDong(item) ? "Hoạt động" : "Ngừng hoạt động"} />
                                         </td>
 
-                                        {/* Thao tác */}
-                                        <td className={`px-3 py-3${coTheQuanLy ? "" : " cam-ung:max-lg:hidden"}`}>
-                                            <RowActions>
-                                                <RowActionButton
-                                                    icon={Eye}
-                                                    label={t("Xem chi tiết")}
-                                                    onClick={() => navigate(`/supplier/${item.id}`)}
-                                                    className="cam-ung:max-lg:hidden"
-                                                />
-                                                {coTheQuanLy ? (
-                                                    <>
-                                                        <RowActionButton
-                                                            icon={Edit}
-                                                            label={t("Chỉnh sửa")}
-                                                            onClick={() => openForm(item)}
-                                                        />
-                                                        <RowActionButton
-                                                            icon={Trash2}
-                                                            label={t("Xóa")}
-                                                            tone="danger"
-                                                            onClick={() => setDeleteDialog({ open: true, supplier: item })}
-                                                        />
-                                                    </>
-                                                ) : null}
-                                            </RowActions>
-                                        </td>
+                                        {/* Thao tác: Sửa + ⋯ (Xem chi tiết, Ngừng / Cho phép hoạt động, Xóa) */}
+                                        {coTheQuanLy ? (
+                                            <td className="px-3 py-3">
+                                                <RowActions>
+                                                    <RowActionButton
+                                                        icon={SquarePen}
+                                                        label={t("Chỉnh sửa")}
+                                                        onClick={() => openForm(item)}
+                                                    />
+                                                    <RowActionMenu
+                                                        label={t("Thao tác khác với {{ten}}", { ten: item.tenNhaCungCap })}
+                                                        items={[
+                                                            {
+                                                                icon: Eye,
+                                                                label: t("Xem chi tiết"),
+                                                                onSelect: () => navigate(`/supplier/${item.id}`),
+                                                            },
+                                                            "separator",
+                                                            laHoatDong(item)
+                                                                ? {
+                                                                      icon: CirclePause,
+                                                                      label: t("Ngừng hoạt động", { context: "nut" }),
+                                                                      description: t("Không được chọn khi gửi yêu cầu báo giá mới"),
+                                                                      onSelect: () => setStatusDialog({ open: true, supplier: item }),
+                                                                  }
+                                                                : {
+                                                                      icon: RotateCcw,
+                                                                      label: t("Cho phép hoạt động"),
+                                                                      description: t("Được chọn lại khi gửi yêu cầu báo giá"),
+                                                                      onSelect: () => setStatusDialog({ open: true, supplier: item }),
+                                                                  },
+                                                            {
+                                                                icon: Trash2,
+                                                                label: t("Xóa nhà cung cấp"),
+                                                                description: t("Chỉ xóa được khi chưa có giao dịch"),
+                                                                tone: "danger",
+                                                                onSelect: () => setDeleteDialog({ open: true, supplier: item }),
+                                                            },
+                                                        ]}
+                                                    />
+                                                </RowActions>
+                                            </td>
+                                        ) : null}
                                     </tr>
                                 ))}
                             </tbody>
@@ -542,6 +563,13 @@ export default function SupplierList() {
                 onOpenChange={(open) => setDeleteDialog((prev) => ({ ...prev, open }))}
                 onDeleted={handleDeleted}
                 onStatusChanged={handleStatusChanged}
+            />
+
+            <SupplierStatusDialog
+                supplier={statusDialog.supplier}
+                open={statusDialog.open}
+                onOpenChange={(open) => setStatusDialog((prev) => ({ ...prev, open }))}
+                onChanged={handleStatusChanged}
             />
         </>
     );

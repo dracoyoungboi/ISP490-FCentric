@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import apiClient from "@/services/apiClient";
-import { CircleCheck, CirclePause, Eye, Info, Pencil, Plus, Mail, Phone, Users, SearchX } from "lucide-react";
+import { CirclePause, Eye, Info, SquarePen, Plus, Mail, Phone, RotateCcw, Users, SearchX } from "lucide-react";
 
 import PageContainer from "@/components/backoffice/PageContainer";
 import KhachHangFormDialog from "@/components/khach-hang/KhachHangFormDialog";
@@ -20,7 +20,7 @@ import SearchInput from "@/components/shared/SearchInput";
 import StatusTabs from "@/components/shared/StatusTabs";
 import TableShell from "@/components/shared/TableShell";
 import TablePagination from "@/components/shared/TablePagination";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
+import { RowActionButton, RowActionMenu, RowActions } from "@/components/shared/RowActions";
 import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
 import useDemTheoTrangThai from "@/hooks/useDemTheoTrangThai";
 import useTaiLaiKhiQuayLai from "@/hooks/useTaiLaiKhiQuayLai";
@@ -522,7 +522,10 @@ export default function KhachHangPage() {
                                 <th className={`${TH} w-[26%] text-left`}>{t("Liên hệ")}</th>
                                 <th className={`${TH} w-[15%] text-left`}>{t("Ngày thêm")}</th>
                                 <th className={`${TH} w-[17%] text-left`}>{t("Lần mua gần nhất")}</th>
-                                <th className={`${TH} w-36 text-center ${AN_TREN_TABLET}`}>{t("Thao tác")}</th>
+                                {/* Không có quyền sửa thì chỉ còn xem (bấm dòng), nên không có cột Thao tác */}
+                                {coTheSua ? (
+                                    <th className={`${TH} w-28 text-center ${AN_TREN_TABLET}`}>{t("Thao tác")}</th>
+                                ) : null}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-bo-border">
@@ -584,29 +587,42 @@ export default function KhachHangPage() {
                                                 </span>
                                             )}
                                         </td>
-                                        <td className={`px-3 py-2.5 ${AN_TREN_TABLET}`}>
-                                            <RowActions>
-                                                <RowActionButton
-                                                    icon={Eye}
-                                                    label={t("Xem chi tiết")}
-                                                    onClick={() => navigate(`/customers/${khachHang.id}`)}
-                                                />
-                                                {coTheSua ? (
-                                                    <>
-                                                        <RowActionButton
-                                                            icon={Pencil}
-                                                            label={t("Chỉnh sửa")}
-                                                            onClick={() => moForm(khachHang)}
-                                                        />
-                                                        <RowActionButton
-                                                            icon={dangHoatDong ? CirclePause : CircleCheck}
-                                                            label={dangHoatDong ? t("Ngừng hoạt động") : t("Cho phép hoạt động")}
-                                                            onClick={() => setTrangThaiDialog({ open: true, khachHang })}
-                                                        />
-                                                    </>
-                                                ) : null}
-                                            </RowActions>
-                                        </td>
+                                        {coTheSua ? (
+                                            <td className={`px-3 py-2.5 ${AN_TREN_TABLET}`}>
+                                                <RowActions>
+                                                    <RowActionButton
+                                                        icon={SquarePen}
+                                                        label={t("Chỉnh sửa")}
+                                                        onClick={() => moForm(khachHang)}
+                                                    />
+                                                    <RowActionMenu
+                                                        label={t("Thao tác khác với {{ten}}", { ten: tenHienThi(khachHang) })}
+                                                        items={[
+                                                            {
+                                                                icon: Eye,
+                                                                label: t("Xem chi tiết"),
+                                                                onSelect: () => navigate(`/customers/${khachHang.id}`),
+                                                            },
+                                                            "separator",
+                                                            dangHoatDong
+                                                                ? {
+                                                                      icon: CirclePause,
+                                                                      // Nhãn việc làm (tiếng Anh "Deactivate"), khác nhãn trạng thái cùng chữ
+                                                                      label: t("Ngừng hoạt động", { context: "nut" }),
+                                                                      description: t("Không chọn được khi bán hàng. Lịch sử mua giữ nguyên."),
+                                                                      onSelect: () => setTrangThaiDialog({ open: true, khachHang }),
+                                                                  }
+                                                                : {
+                                                                      icon: RotateCcw,
+                                                                      label: t("Cho phép hoạt động"),
+                                                                      description: t("Bán hàng cho khách này được trở lại."),
+                                                                      onSelect: () => setTrangThaiDialog({ open: true, khachHang }),
+                                                                  },
+                                                        ]}
+                                                    />
+                                                </RowActions>
+                                            </td>
+                                        ) : null}
                                     </tr>
                                 );
                             })}

@@ -5,7 +5,7 @@ import { productService } from "@/services/productService.js";
 import { thuongHieuService } from "@/services/thuongHieuService.js";
 import { useLocation, useNavigate, Link } from "react-router-dom";
 import { toast } from "@/lib/thongBaoNhanh";
-import { Eye, Edit, Package, Plus, ChevronDown, Check, CircleCheck, SearchX, Ban, RotateCcw, X } from "lucide-react";
+import { Eye, Package, SquarePen, Plus, ChevronDown, Check, CircleCheck, CirclePause, SearchX, RotateCcw, X } from "lucide-react";
 import { useToggle } from "@/hooks/useToggle";
 import { useIsMobile } from "@/hooks/use-mobile";
 import AddProductModal from "@/pages/product/components/product/AddProductModal";
@@ -30,7 +30,7 @@ import StatusTabs from "@/components/shared/StatusTabs";
 import NutGiaiThich from "@/components/shared/NutGiaiThich";
 import TableShell from "@/components/shared/TableShell";
 import TablePagination from "@/components/shared/TablePagination";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
+import { RowActionButton, RowActionMenu, RowActions } from "@/components/shared/RowActions";
 import SheetThaoTac, { NutThaoTac } from "@/components/san-pham/SheetThaoTac";
 import NutLocGiaBan from "@/components/san-pham/NutLocGiaBan";
 import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
@@ -835,7 +835,7 @@ export default function ProductList() {
                             <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">
                                 {t("Ngày tạo")}
                             </th>
-                            <th className="h-10 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">
+                            <th className={`h-10 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted ${coTheSua ? "w-28" : "hidden cam-ung:max-lg:table-cell"}`}>
                                 {t("Thao tác")}
                             </th>
                         </tr>
@@ -928,39 +928,43 @@ export default function ProductList() {
                                     {formatDate(product.ngayTao)}
                                 </td>
 
-                                {/* Thao tác */}
-                                <td className="px-3 py-3">
-                                    <RowActions className="cam-ung:max-lg:hidden">
-                                        <RowActionButton
-                                            icon={Eye}
-                                            label={t("Xem chi tiết")}
-                                            onClick={() => navigate(`/products/${product.id}`)}
-                                        />
-                                        {coTheSua ? (
-                                            <>
-                                                <RowActionButton
-                                                    icon={Edit}
-                                                    label={t("Chỉnh sửa")}
-                                                    onClick={() => { setSelectedProductId(product.id); openEditModal(); }}
-                                                />
-                                                {/* Cùng một ô: sản phẩm đang kinh doanh → Ngừng kinh doanh; đã ngừng → Kinh doanh lại */}
-                                                {daNgungKinhDoanh(product) ? (
-                                                    <RowActionButton
-                                                        icon={RotateCcw}
-                                                        label={t("Kinh doanh lại")}
-                                                        onClick={() => moKinhDoanhLai(product)}
-                                                    />
-                                                ) : (
-                                                    <RowActionButton
-                                                        icon={Ban}
-                                                        label={t("Ngừng kinh doanh")}
-                                                        tone="danger"
-                                                        onClick={() => handleDeleteClick(product)}
-                                                    />
-                                                )}
-                                            </>
-                                        ) : null}
-                                    </RowActions>
+                                {/* Thao tác: máy tính có Sửa + ⋯ (bấm tên để xem); máy tính bảng dọc có nút ⋯ mở sheet.
+                                    Không có quyền sửa thì trên máy tính không còn việc gì nên ẩn cột, chỉ giữ cho máy tính bảng */}
+                                <td className={`px-3 py-3 ${coTheSua ? "" : "hidden cam-ung:max-lg:table-cell"}`}>
+                                    {coTheSua ? (
+                                        <RowActions className="cam-ung:max-lg:hidden">
+                                            <RowActionButton
+                                                icon={SquarePen}
+                                                label={t("Chỉnh sửa")}
+                                                onClick={() => { setSelectedProductId(product.id); openEditModal(); }}
+                                            />
+                                            <RowActionMenu
+                                                label={t("Thao tác khác với {{ten}}", { ten: product.tenSanPham })}
+                                                items={[
+                                                    {
+                                                        icon: Eye,
+                                                        label: t("Xem chi tiết"),
+                                                        onSelect: () => navigate(`/products/${product.id}`),
+                                                    },
+                                                    "separator",
+                                                    // Cùng một chỗ: đang kinh doanh → Ngừng kinh doanh; đã ngừng → Kinh doanh lại
+                                                    daNgungKinhDoanh(product)
+                                                        ? {
+                                                              icon: RotateCcw,
+                                                              label: t("Kinh doanh lại"),
+                                                              description: t("Bán và nhập hàng như bình thường."),
+                                                              onSelect: () => moKinhDoanhLai(product),
+                                                          }
+                                                        : {
+                                                              icon: CirclePause,
+                                                              label: t("Ngừng kinh doanh"),
+                                                              description: t("Không bán, không nhập thêm. Chỉ ngừng được khi hết tồn, không còn chứng từ dở dang và không đang kiểm kê."),
+                                                              onSelect: () => handleDeleteClick(product),
+                                                          },
+                                                ]}
+                                            />
+                                        </RowActions>
+                                    ) : null}
                                     <NutThaoTac
                                         nhan={product.tenSanPham}
                                         vien
@@ -988,11 +992,12 @@ export default function ProductList() {
                     { khoa: "xem", icon: Eye, nhan: t("Xem chi tiết"), onChon: () => navigate(`/products/${spThaoTac?.id}`) },
                     ...(coTheSua
                         ? [
-                            { khoa: "sua", icon: Edit, nhan: t("Chỉnh sửa"), onChon: () => { setSelectedProductId(spThaoTac?.id); openEditModal(); } },
+                            { khoa: "sua", icon: SquarePen, nhan: t("Chỉnh sửa"), onChon: () => { setSelectedProductId(spThaoTac?.id); openEditModal(); } },
                             // Sản phẩm đã ngừng kinh doanh: Kinh doanh lại thay cho Ngừng kinh doanh
                             daNgungKinhDoanh(spThaoTac)
                                 ? { khoa: "kinh-doanh-lai", icon: RotateCcw, nhan: t("Kinh doanh lại"), onChon: () => moKinhDoanhLai(spThaoTac) }
-                                : { khoa: "ngung", icon: Ban, nhan: t("Ngừng kinh doanh"), nguyHiem: true, onChon: () => handleDeleteClick(spThaoTac) },
+                                // Ngừng kinh doanh làm lại được nên không tô đỏ (như menu ⋯ trên máy tính); hộp xác nhận vẫn cảnh báo
+                                : { khoa: "ngung", icon: CirclePause, nhan: t("Ngừng kinh doanh"), onChon: () => handleDeleteClick(spThaoTac) },
                         ]
                         : []),
                 ]}
@@ -1019,7 +1024,7 @@ export default function ProductList() {
                 tieuDe={t("Ngừng kinh doanh sản phẩm")}
                 moTa={t("{{sanPham}} sẽ chuyển sang Ngừng hoạt động, không bị xóa: thông tin và lịch sử chứng từ vẫn giữ nguyên. Chỉ ngừng được khi đã hết tồn kho và không còn đơn bán chưa giao xong, yêu cầu nhập hàng, đơn mua hay phiếu chuyển kho đang xử lý. Sau khi ngừng, sản phẩm không bán được ở quầy và các sàn nhận số tồn 0.", { sanPham: productToDelete ? `"${productToDelete.tenSanPham}"` : t("Sản phẩm") })}
                 nhanXacNhan={t("Ngừng kinh doanh")}
-                iconXacNhan={Ban}
+                iconXacNhan={CirclePause}
                 kieu="nguyHiem"
                 dangChay={isDeleting}
                 khoaXacNhan={khoaNgung}

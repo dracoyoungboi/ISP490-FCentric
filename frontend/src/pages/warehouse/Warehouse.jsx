@@ -1,6 +1,6 @@
 import { getApiErrorMessage } from "@/utils/apiError";
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Edit, Eye, Package, Plus, SearchX } from 'lucide-react';
+import { CirclePause, Eye, Package, SquarePen, Plus, RotateCcw, SearchX } from 'lucide-react';
 
 import PageContainer from '@/components/backoffice/PageContainer';
 import EmptyState from '@/components/shared/EmptyState';
@@ -13,7 +13,7 @@ import StatusBadge from '@/components/shared/StatusBadge';
 import StatusTabs from '@/components/shared/StatusTabs';
 import TableShell from '@/components/shared/TableShell';
 import TablePagination from '@/components/shared/TablePagination';
-import { RowActionButton, RowActions } from '@/components/shared/RowActions';
+import { RowActionButton, RowActionMenu, RowActions } from '@/components/shared/RowActions';
 import { Button } from '@/components/ui/button';
 import { SO_DONG_MAC_DINH } from '@/constants/phanTrang';
 import { formatNumber } from '@/utils/formatters';
@@ -32,6 +32,7 @@ import NganKeoLichSu from '@/components/nhat-ky/NganKeoLichSu';
 import { layLichSuDanhMuc } from '@/services/nhatKyService';
 import HopTrangThaiKho from './HopTrangThaiKho';
 import { laKhoAo, nhanLoaiKho } from './loaiKho';
+import { laKhoHoatDong } from '@/utils/kho';
 import { t } from "@/i18n";
 
 /* ── Tab trạng thái (bố cục A+G) — giữ trên URL ?trangThai= ── */
@@ -504,9 +505,12 @@ export default function WarehouseManagement() {
                                 <th className="h-10 px-3 text-right tabular-nums whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">
                                     {t("Tồn kho")}
                                 </th>
-                                <th className="h-10 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">
-                                    {t("Thao tác")}
-                                </th>
+                                {/* Chỉ quản trị viên sửa / đổi trạng thái kho; người khác chỉ xem (bấm dòng) nên không có cột */}
+                                {laQuanTriVien ? (
+                                    <th className="h-10 w-28 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">
+                                        {t("Thao tác")}
+                                    </th>
+                                ) : null}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-bo-border">
@@ -552,22 +556,41 @@ export default function WarehouseManagement() {
                                             <span className="font-semibold text-bo-foreground">{formatNumber(wh.soLuongTon)}</span>
                                         )}
                                     </td>
-                                    <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                                        <RowActions>
-                                            <RowActionButton
-                                                icon={Eye}
-                                                label={t("Xem chi tiết")}
-                                                onClick={() => moChiTiet(wh)}
-                                            />
-                                            {laQuanTriVien ? (
+                                    {laQuanTriVien ? (
+                                        <td className="px-3 py-3 cam-ung:max-lg:hidden">
+                                            <RowActions>
                                                 <RowActionButton
-                                                    icon={Edit}
+                                                    icon={SquarePen}
                                                     label={t("Chỉnh sửa")}
                                                     onClick={() => handleOpenDialog('edit', wh)}
                                                 />
-                                            ) : null}
-                                        </RowActions>
-                                    </td>
+                                                <RowActionMenu
+                                                    label={t("Thao tác khác với {{ten}}", { ten: wh.tenKho })}
+                                                    items={[
+                                                        { icon: Eye, label: t("Xem chi tiết"), onSelect: () => moChiTiet(wh) },
+                                                        "separator",
+                                                        laKhoHoatDong(wh)
+                                                            ? {
+                                                                  icon: CirclePause,
+                                                                  label: t("Ngừng hoạt động", { context: "nut" }),
+                                                                  // Kho Trung Chuyển là kho ảo giữ hàng đang chuyển: máy chủ không cho ngừng
+                                                                  description: laKhoAo(wh)
+                                                                      ? t("Kho ảo giữ hàng đang chuyển giữa các kho, không ngừng hoạt động được.")
+                                                                      : t("Không chọn được khi tạo chứng từ mới. Tồn kho và lịch sử giữ nguyên."),
+                                                                  disabled: laKhoAo(wh),
+                                                                  onSelect: () => setDoiTrangThai({ open: true, kho: wh }),
+                                                              }
+                                                            : {
+                                                                  icon: RotateCcw,
+                                                                  label: t("Cho phép hoạt động"),
+                                                                  description: t("Dùng lại được cho chứng từ mới."),
+                                                                  onSelect: () => setDoiTrangThai({ open: true, kho: wh }),
+                                                              },
+                                                    ]}
+                                                />
+                                            </RowActions>
+                                        </td>
+                                    ) : null}
                                 </tr>
                             ))}
                         </tbody>
