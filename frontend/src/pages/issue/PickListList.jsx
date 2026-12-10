@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Eye, PackageSearch, Plus, SearchX, UserPlus } from "lucide-react";
+import { PackageSearch, Plus, SearchX, UserPlus } from "lucide-react";
 import { toast } from "@/lib/thongBaoNhanh";
 
 import PageContainer from "@/components/backoffice/PageContainer";
@@ -11,7 +11,7 @@ import SearchInput from "@/components/shared/SearchInput";
 import StatusTabs from "@/components/shared/StatusTabs";
 import TableShell from "@/components/shared/TableShell";
 import TablePagination from "@/components/shared/TablePagination";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
+import { RowActionButton, RowActionSlot, RowActions } from "@/components/shared/RowActions";
 import StatusBadge from "@/components/shared/StatusBadge";
 import EmptyState from "@/components/shared/EmptyState";
 import ErrorState from "@/components/shared/ErrorState";
@@ -376,7 +376,7 @@ export default function PickListList() {
                                 <th className={`${TH_CLASS} text-left`}>{t("Người nhặt")}</th>
                                 <th className={`${TH_CLASS} text-left cam-ung:max-lg:hidden`}>{t("Ngày tạo")}</th>
                                 <th className={`${TH_CLASS} text-left`}>{t("Trạng thái")}</th>
-                                <th className={`${TH_CLASS} text-center cam-ung:max-lg:hidden`}>{t("Thao tác")}</th>
+                                <th className={`${TH_CLASS} w-20 text-center cam-ung:max-lg:hidden`}>{t("Thao tác")}</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-bo-border">
@@ -391,7 +391,13 @@ export default function PickListList() {
                                         className="cursor-pointer transition-colors hover:bg-bo-surface-subtle"
                                     >
                                         <td className="px-3 py-3">
-                                            <span className="font-mono font-semibold text-bo-primary">{row.maPickList}</span>
+                                            <Link
+                                                to={`/goods-issues/pick-lists/${row.id}`}
+                                                onClick={(event) => event.stopPropagation()}
+                                                className="font-mono font-semibold text-bo-primary hover:underline"
+                                            >
+                                                {row.maPickList}
+                                            </Link>
                                             {row.ghiChu ? (
                                                 <span className="mt-0.5 block max-w-[220px] truncate text-xs text-bo-muted cam-ung:max-lg:max-w-[150px]">{row.ghiChu}</span>
                                             ) : null}
@@ -455,18 +461,16 @@ export default function PickListList() {
                                         </td>
                                         <td className="px-3 py-3 text-center cam-ung:max-lg:hidden">
                                             <RowActions>
+                                                {/* Bấm dòng hoặc mã phiếu để xem; phiếu không phân công được thì giữ ô trống cho thẳng hàng */}
                                                 {canAssign ? (
                                                     <RowActionButton
                                                         icon={UserPlus}
                                                         label={!laQuanLy ? t("Nhận việc") : row.nguoiNhatId ? t("Phân công lại") : t("Phân công")}
                                                         onClick={() => setAssignTarget(row)}
                                                     />
-                                                ) : null}
-                                                <RowActionButton
-                                                    icon={Eye}
-                                                    label={t("Xem chi tiết")}
-                                                    onClick={() => navigate(`/goods-issues/pick-lists/${row.id}`)}
-                                                />
+                                                ) : (
+                                                    <RowActionSlot />
+                                                )}
                                             </RowActions>
                                         </td>
                                     </tr>

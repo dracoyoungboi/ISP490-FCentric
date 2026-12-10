@@ -7,7 +7,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import {
     ChevronDown, Calendar,
-    Eye, Warehouse,
+    Warehouse,
     ShoppingCart, PackagePlus, Plus, SearchX,
 } from 'lucide-react';
 import apiClient from '@/services/apiClient';
@@ -25,7 +25,7 @@ import AttentionBar from '@/components/shared/AttentionBar';
 import FilterSelect from '@/components/shared/FilterSelect';
 import useHangLoiCho from '@/components/nhap-kho/tra-hang/useHangLoiCho';
 import LoadingState from '@/components/shared/LoadingState';
-import { RowActionButton, RowActions } from '@/components/shared/RowActions';
+import { RowActionButton, RowActionSlot, RowActions } from '@/components/shared/RowActions';
 import SearchInput from '@/components/shared/SearchInput';
 import StatusTabs from '@/components/shared/StatusTabs';
 import TablePagination from '@/components/shared/TablePagination';
@@ -603,7 +603,10 @@ export default function PurchaseOrderList() {
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày tạo")}</th>
                                 <th className="h-10 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>
                                 <th className="h-10 px-3 text-right tabular-nums whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Phải trả")}</th>
-                                <th className="h-10 w-32 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thao tác")}</th>
+                                {/* Việc trên dòng chỉ còn Tạo phiếu nhập kho (bấm dòng để xem): vai trò không nhập kho thì không có cột */}
+                                {canCreateReceipt ? (
+                                    <th className="h-10 w-20 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Thao tác")}</th>
+                                ) : null}
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-bo-border">
@@ -622,7 +625,13 @@ export default function PurchaseOrderList() {
                                         </td>
 
                                         <td className="px-3 py-3">
-                                            <span className="text-sm font-semibold tracking-wide text-bo-primary">{order.soDonMua}</span>
+                                            <Link
+                                                to={`/purchase-orders/${order.id}`}
+                                                onClick={(event) => event.stopPropagation()}
+                                                className="text-sm font-semibold tracking-wide text-bo-primary hover:underline"
+                                            >
+                                                {order.soDonMua}
+                                            </Link>
                                             {order.yeuCauMuaHang?.soYeuCauMuaHang && (
                                                 <p className="mt-0.5 font-mono text-[11px] text-bo-muted">{t("Từ:")} {order.yeuCauMuaHang.soYeuCauMuaHang}</p>
                                             )}
@@ -662,26 +671,22 @@ export default function PurchaseOrderList() {
                                             <OPhaiTra don={order} />
                                         </td>
 
-                                        <td className="px-3 py-3 cam-ung:max-lg:hidden">
-                                            <RowActions>
-                                                <RowActionButton
-                                                    icon={Eye}
-                                                    label={t("Xem chi tiết đơn")}
-                                                    onClick={() => navigate(`/purchase-orders/${order.id}`)}
-                                                />
-                                                {/* Nhập kho: chỉ đơn Đang vận chuyển (đơn Đã nhận đủ không còn gì để nhập), và có quyền */}
-                                                {coTheNhap ? (
-                                                    <RowActionButton
-                                                        icon={PackagePlus}
-                                                        label={t("Tạo phiếu nhập kho")}
-                                                        onClick={() => navigate(`/goods-receipts/create?poId=${order.id}`)}
-                                                    />
-                                                ) : canCreateReceipt ? (
-                                                    // Giữ chỗ nút để nút Xem đứng cùng một chỗ ở mọi dòng
-                                                    <span className="size-8 shrink-0" aria-hidden="true" />
-                                                ) : null}
-                                            </RowActions>
-                                        </td>
+                                        {canCreateReceipt ? (
+                                            <td className="px-3 py-3 cam-ung:max-lg:hidden">
+                                                <RowActions>
+                                                    {/* Nhập kho: chỉ đơn Đang vận chuyển (đơn Đã nhận đủ không còn gì để nhập); đơn khác giữ ô trống */}
+                                                    {coTheNhap ? (
+                                                        <RowActionButton
+                                                            icon={PackagePlus}
+                                                            label={t("Tạo phiếu nhập kho")}
+                                                            onClick={() => navigate(`/goods-receipts/create?poId=${order.id}`)}
+                                                        />
+                                                    ) : (
+                                                        <RowActionSlot />
+                                                    )}
+                                                </RowActions>
+                                            </td>
+                                        ) : null}
                                     </tr>
                                 );
                             })}
