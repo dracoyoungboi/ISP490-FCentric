@@ -1,5 +1,5 @@
 import { createElement, useRef, useState } from "react";
-import { CircleCheck, CirclePause, Ellipsis, FolderInput, History, Pencil, Plus, ScanSearch } from "lucide-react";
+import { CircleCheck, CirclePause, Ellipsis, FolderInput, History, SquarePen, Plus, ScanSearch } from "lucide-react";
 
 import {
   DropdownMenu,
@@ -17,7 +17,8 @@ const MUC = "cursor-pointer items-start gap-2 rounded-md px-2.5 py-2 text-sm tex
 
 /**
  * Menu ⋯ của một dòng.
- * - `kieu="dong"` (máy tính): ô vuông 32px cạnh các nút trên dòng, mở menu thả xuống.
+ * - `kieu="dong"` (máy tính): ô vuông 32px cạnh nút Thêm danh mục con, mở menu thả xuống; Sửa đứng đầu menu
+ *   (trên dòng chỉ để một việc chính, như các bảng khác dùng RowActions).
  * - `kieu="dien-thoai"`: nút 44px, mở bảng trượt từ dưới lên, có thêm Thêm danh mục con và Sửa.
  *   `phu`: dòng phụ dưới tên ở đầu bảng (đường dẫn danh mục cha).
  * - `onLichSu`: có thì thêm mục "Lịch sử thay đổi" (trang chỉ truyền cho quản trị viên).
@@ -26,7 +27,7 @@ export default function MenuDanhMuc({ thaoTac, kieu = "dong", phu, onThemCon, on
   const dienThoai = kieu === "dien-thoai";
   const muc = [];
   if (dienThoai && thaoTac.themCon) muc.push("themCon");
-  if (dienThoai && thaoTac.sua) muc.push("sua");
+  if (thaoTac.sua) muc.push("sua");
   if (thaoTac.chuyen) muc.push("chuyen");
   if (thaoTac.xemNhanh) muc.push("xemNhanh");
   if (onLichSu) muc.push("lichSu");
@@ -55,6 +56,9 @@ export default function MenuDanhMuc({ thaoTac, kieu = "dong", phu, onThemCon, on
         onClick={(event) => event.stopPropagation()}
         className="z-50 w-[272px] rounded-lg border border-bo-border bg-bo-surface p-1 shadow-lg"
       >
+        {thaoTac.sua ? (
+          <MucMenu icon={SquarePen} nhan={t("Sửa")} phu={thaoTac.sua.khoa ? thaoTac.sua.lyDo : ""} khoa={thaoTac.sua.khoa} onSelect={onSua} />
+        ) : null}
         {thaoTac.chuyen ? <MucMenu icon={FolderInput} nhan={t("Chuyển đến…")} onSelect={onChuyen} /> : null}
         {thaoTac.xemNhanh ? <MucMenu icon={ScanSearch} nhan={t("Xem riêng nhánh này")} onSelect={onXemNhanh} /> : null}
         {onLichSu ? <MucMenu icon={History} nhan={t("Lịch sử thay đổi")} onSelect={onLichSu} /> : null}
@@ -124,7 +128,7 @@ function BangTruot({ thaoTac, phu, onThemCon, onSua, onChuyen, onDoiTrangThai, o
           <MucTruot icon={Plus} nhan={t("Thêm danh mục con")} phu={thaoTac.themCon.khoa ? thaoTac.themCon.lyDo : ""} khoa={thaoTac.themCon.khoa} onClick={chon(onThemCon)} />
         ) : null}
         {thaoTac.sua ? (
-          <MucTruot icon={Pencil} nhan={t("Sửa")} phu={thaoTac.sua.khoa ? thaoTac.sua.lyDo : ""} khoa={thaoTac.sua.khoa} onClick={chon(onSua)} />
+          <MucTruot icon={SquarePen} nhan={t("Sửa")} phu={thaoTac.sua.khoa ? thaoTac.sua.lyDo : ""} khoa={thaoTac.sua.khoa} onClick={chon(onSua)} />
         ) : null}
         {thaoTac.chuyen ? <MucTruot icon={FolderInput} nhan={t("Chuyển đến…")} onClick={chon(onChuyen)} /> : null}
         {onLichSu ? <MucTruot icon={History} nhan={t("Lịch sử thay đổi")} onClick={chon(onLichSu)} /> : null}

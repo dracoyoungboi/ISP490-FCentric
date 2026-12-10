@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-    AlignLeft, Edit, Eye,
+    AlignLeft, Edit, Eye, SquarePen,
     Hash, History, Layers, Palette, Pipette, Plus, RotateCcw, Ruler,
     Save, SearchX, SortAsc, Tag, Trash2, Upload, X,
 } from 'lucide-react';
@@ -26,7 +26,7 @@ import LoadingState from "@/components/shared/LoadingState";
 import SearchInput from "@/components/shared/SearchInput";
 import StatusTabs from "@/components/shared/StatusTabs";
 import TablePagination from "@/components/shared/TablePagination";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
+import { RowActionButton, RowActionMenu, RowActions } from "@/components/shared/RowActions";
 import SheetThaoTac, { NutThaoTac } from "@/components/san-pham/SheetThaoTac";
 import { SO_DONG_MAC_DINH } from "@/constants/phanTrang";
 import { toast } from "@/lib/thongBaoNhanh";
@@ -666,7 +666,7 @@ const ProductAttributeHub = () => {
                                     {activeTab === 'brand' && <th className="h-11 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Mô tả")}</th>}
                                     {activeTab === 'brand' && <th className="h-11 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Trạng thái")}</th>}
                                     {activeTab === 'brand' && <th className="h-11 px-3 text-left whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted cam-ung:max-lg:hidden">{t("Ngày tạo")}</th>}
-                                    <th className="h-11 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted">{t("Thao tác")}</th>
+                                    <th className={`h-11 px-3 text-center whitespace-nowrap text-[11px] font-semibold uppercase tracking-wide text-bo-muted ${coTheSua ? "w-28" : "hidden cam-ung:max-lg:table-cell"}`}>{t("Thao tác")}</th>
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-bo-border">
@@ -744,29 +744,35 @@ const ProductAttributeHub = () => {
                                                 {formatDate(item.ngayTao)}
                                             </td>
                                         )}
-                                        <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
-                                            <RowActions className="cam-ung:max-lg:hidden">
-                                                <RowActionButton
-                                                    icon={Eye}
-                                                    label={t("Xem chi tiết")}
-                                                    onClick={() => handleOpenModal('view', item)}
-                                                />
-                                                {coTheSua && (
+                                        <td className={`px-3 py-3 ${coTheSua ? "" : "hidden cam-ung:max-lg:table-cell"}`} onClick={(e) => e.stopPropagation()}>
+                                            {/* Bấm dòng để mở; máy tính: Sửa + ⋯ (Xem chi tiết, Xóa). Không có quyền sửa thì trên máy tính
+                                                không còn việc gì nên ẩn cột, chỉ giữ nút ⋯ mở sheet cho máy tính bảng */}
+                                            {coTheSua ? (
+                                                <RowActions className="cam-ung:max-lg:hidden">
                                                     <RowActionButton
-                                                        icon={Edit}
+                                                        icon={SquarePen}
                                                         label={t("Chỉnh sửa")}
                                                         onClick={() => handleOpenModal('edit', item)}
                                                     />
-                                                )}
-                                                {coTheSua && activeTab !== 'brand' && (
-                                                    <RowActionButton
-                                                        icon={Trash2}
-                                                        label={t("Xóa")}
-                                                        tone="danger"
-                                                        onClick={() => setDeleteConfig({ open: true, item })}
+                                                    <RowActionMenu
+                                                        label={t("Thao tác khác với {{ten}}", { ten: tenCua(item) })}
+                                                        items={[
+                                                            { icon: Eye, label: t("Xem chi tiết"), onSelect: () => handleOpenModal('view', item) },
+                                                            ...(activeTab !== 'brand'
+                                                                ? [
+                                                                      "separator",
+                                                                      {
+                                                                          icon: Trash2,
+                                                                          label: t("Xóa {{loai}}", { loai: TAB_LABELS[activeTab] }),
+                                                                          tone: "danger",
+                                                                          onSelect: () => setDeleteConfig({ open: true, item }),
+                                                                      },
+                                                                  ]
+                                                                : []),
+                                                        ]}
                                                     />
-                                                )}
-                                            </RowActions>
+                                                </RowActions>
+                                            ) : null}
                                             <NutThaoTac
                                                 nhan={tenCua(item)}
                                                 vien
@@ -792,7 +798,7 @@ const ProductAttributeHub = () => {
                 thaoTac={[
                     { khoa: "xem", icon: Eye, nhan: t("Xem chi tiết"), onChon: () => handleOpenModal('view', mucThaoTac) },
                     ...(coTheSua
-                        ? [{ khoa: "sua", icon: Edit, nhan: t("Chỉnh sửa"), onChon: () => handleOpenModal('edit', mucThaoTac) }]
+                        ? [{ khoa: "sua", icon: SquarePen, nhan: t("Chỉnh sửa"), onChon: () => handleOpenModal('edit', mucThaoTac) }]
                         : []),
                     ...(coTheSua && activeTab !== 'brand'
                         ? [{ khoa: "xoa", icon: Trash2, nhan: t("Xóa {{loai}}", { loai: TAB_LABELS[activeTab] }), nguyHiem: true, onChon: () => setDeleteConfig({ open: true, item: mucThaoTac }) }]

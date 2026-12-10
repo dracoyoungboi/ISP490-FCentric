@@ -6,7 +6,7 @@ import {
   Map as MapIcon,
   MapPin,
   MoreHorizontal,
-  Pencil,
+  SquarePen,
   Plus,
   Printer,
   SearchX,
@@ -16,7 +16,7 @@ import {
 import EmptyState from "@/components/shared/EmptyState";
 import FilterSelect from "@/components/shared/FilterSelect";
 import ListToolbar from "@/components/shared/ListToolbar";
-import { RowActionButton, RowActions } from "@/components/shared/RowActions";
+import { RowActionButton, RowActionMenu, RowActions } from "@/components/shared/RowActions";
 import SearchInput from "@/components/shared/SearchInput";
 import StatusBadge from "@/components/shared/StatusBadge";
 import StatusTabs from "@/components/shared/StatusTabs";
@@ -222,7 +222,7 @@ export default function DanhSachViTri({
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className={MENU}>
                       <DropdownMenuItem onClick={() => onSuaKhu(k)} className={MUC_MENU}>
-                        <Pencil className="size-4 text-bo-muted" />
+                        <SquarePen className="size-4 text-bo-muted" />
                         {t("Sửa khu vực")}
                       </DropdownMenuItem>
                       <DropdownMenuItem onClick={() => onXemTrenMatBang({ khuVucId: k.id })} className={MUC_MENU}>
@@ -304,7 +304,7 @@ export default function DanhSachViTri({
                     }}
                     className={cn("h-9 gap-1.5 px-3", NUT_PHU)}
                   >
-                    <Pencil className="size-4" />
+                    <SquarePen className="size-4" />
                     {t("Sửa khu vực")}
                   </Button>
                 ) : null}
@@ -436,7 +436,7 @@ export default function DanhSachViTri({
                         {coTheSua ? (
                           <>
                             <DropdownMenuItem onClick={() => onSuaViTri(v)} className={cn(MUC_MENU, "py-2.5")}>
-                              <Pencil className="size-4 text-bo-muted" />
+                              <SquarePen className="size-4 text-bo-muted" />
                               {t("Sửa vị trí")}
                             </DropdownMenuItem>
                             {onLichSuViTri ? (
@@ -484,7 +484,7 @@ export default function DanhSachViTri({
                   [t("Dãy · Hàng · Tầng"), "cam-ung:max-lg:hidden"],
                   [t("Đang chứa / sức chứa"), "w-[220px] cam-ung:max-lg:w-[168px]"],
                   [t("Trạng thái"), "w-[132px] cam-ung:max-lg:w-[112px]"],
-                  [t("Thao tác"), coTheSua ? "w-[164px] text-center cam-ung:max-lg:w-[184px]" : "w-[72px] text-center"],
+                  [t("Thao tác"), coTheSua ? "w-[104px] text-center cam-ung:max-lg:w-[124px]" : "w-[72px] text-center"],
                 ].map(([h, c]) => (
                   <th key={h} className={cn("h-10 whitespace-nowrap px-3 text-left text-[11px] font-semibold uppercase tracking-wide text-bo-muted", c)}>
                     {h}
@@ -536,20 +536,26 @@ export default function DanhSachViTri({
                     <td className="px-3 py-3">
                       <RowActions>
                         <RowActionButton icon={MapPin} label={t("Xem trên mặt bằng")} onClick={() => onXemTrenMatBang({ viTriId: v.id })} />
+                        {/* Việc chính: xem trên mặt bằng; sửa, lịch sử, xóa vào ⋯ (xóa mờ kèm lý do khi kệ còn hàng / chờ nhập) */}
                         {coTheSua ? (
-                          <>
-                            <RowActionButton icon={Pencil} label={t("Sửa vị trí")} onClick={() => onSuaViTri(v)} />
-                            {onLichSuViTri ? (
-                              <RowActionButton icon={History} label={t("Lịch sử vị trí {{maViTri}}", { maViTri: v.maViTri })} onClick={() => onLichSuViTri(v)} />
-                            ) : null}
-                            <RowActionButton
-                              icon={Trash2}
-                              tone="danger"
-                              label={lyDoKhongXoa(v) ?? t("Xóa vị trí")}
-                              disabled={conHang || choNhap}
-                              onClick={() => onXoaViTri(v)}
-                            />
-                          </>
+                          <RowActionMenu
+                            label={t("Thao tác khác với {{ten}}", { ten: v.maViTri })}
+                            items={[
+                              { icon: SquarePen, label: t("Sửa vị trí"), onSelect: () => onSuaViTri(v) },
+                              onLichSuViTri
+                                ? { icon: History, label: t("Lịch sử thay đổi"), onSelect: () => onLichSuViTri(v) }
+                                : null,
+                              "separator",
+                              {
+                                icon: Trash2,
+                                label: t("Xóa vị trí"),
+                                tone: "danger",
+                                description: lyDoKhongXoa(v) ?? undefined,
+                                disabled: conHang || choNhap,
+                                onSelect: () => onXoaViTri(v),
+                              },
+                            ]}
+                          />
                         ) : null}
                       </RowActions>
                     </td>

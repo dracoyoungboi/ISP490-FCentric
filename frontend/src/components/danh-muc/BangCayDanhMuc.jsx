@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight, CornerLeftUp, Pencil, Plus, ScanSearch } from "lucide-react";
+import { ChevronRight, CornerLeftUp, Plus, ScanSearch } from "lucide-react";
 
 import { RowActionButton, RowActions } from "@/components/shared/RowActions";
 import StatusBadge from "@/components/shared/StatusBadge";
@@ -27,7 +27,7 @@ const TIEU_DE =
 /**
  * Bảng cây danh mục (máy tính và máy tính bảng): mỗi danh mục một dòng 48px, thụt lề đều, có đường gióng.
  * - Bấm dòng có danh mục con (hoặc nút mũi tên) để mở / thu gọn nhánh.
- * - Quản trị viên: nút + (Thêm danh mục con) và Sửa luôn hiện; menu ⋯ có Chuyển đến…, Xem riêng nhánh,
+ * - Quản trị viên: nút + (Thêm danh mục con) luôn hiện; menu ⋯ có Sửa, Chuyển đến…, Xem riêng nhánh,
  *   Ngừng hoạt động / Cho hoạt động lại. Kéo một dòng thả vào danh mục khác để chuyển nhánh.
  * - `goc`: nhánh đang xem riêng (null = cả cây). Dải thả cuối bảng chuyển vào nhánh đó hoặc thành danh mục gốc.
  */
@@ -144,7 +144,8 @@ export default function BangCayDanhMuc({
           <col className="w-[96px] lg:w-[148px] cam-ung:max-lg:w-[148px]" />
           <col className={cn("w-[132px]", COT_CON)} />
           <col className={cn("w-[128px]", COT_NGAY)} />
-          <col className={coTheSua ? "w-[136px] cam-ung:max-lg:w-[176px]" : "w-[96px] cam-ung:max-lg:w-[80px]"} />
+          {/* Quản trị viên: hai ô (Thêm danh mục con, ⋯) */}
+          <col className={coTheSua ? "w-[104px] cam-ung:max-lg:w-[124px]" : "w-[96px] cam-ung:max-lg:w-[80px]"} />
         </colgroup>
         <thead className="sticky top-0 z-10">
           <tr className="border-b border-bo-border bg-bo-surface-subtle">
@@ -336,14 +337,10 @@ function DongDanhMuc({
               disabled={thaoTac.themCon.khoa}
               onClick={() => onThemCon(nut)}
             />
-            <RowActionButton
-              icon={Pencil}
-              label={thaoTac.sua.khoa ? t("Không sửa được: {{lyDo}}", { lyDo: thaoTac.sua.lyDo }) : t("Sửa {{ten}}", { ten: nut.ten })}
-              disabled={thaoTac.sua.khoa}
-              onClick={() => onSua(nut)}
-            />
+            {/* Sửa nằm đầu menu ⋯: trên dòng chỉ một việc chính (Thêm danh mục con) */}
             <MenuDanhMuc
               thaoTac={thaoTac}
+              onSua={() => onSua(nut)}
               onChuyen={() => onChuyen(nut)}
               onXemNhanh={() => onXemNhanh(nut.id)}
               onDoiTrangThai={() => onDoiTrangThai(nut, thaoTac.trangThai)}
