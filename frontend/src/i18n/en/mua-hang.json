@@ -1246,6 +1246,7 @@
   "Kiểm tra lại, chọn hạn giao rồi gửi duyệt.": "Review it, choose a deliver-by date, then submit for approval.",
   "Lập lại từ {{ma}} (đã bị từ chối): đã chép các dòng hàng, số lượng và ghi chú. Chọn hạn giao mới rồi gửi duyệt.": "Recreated from {{ma}} (rejected): items, quantities and note have been copied. Choose a new deliver-by date, then submit for approval.",
   "Lập lại yêu cầu": "Recreate request",
+  "Vui lòng lập lại yêu cầu.": "Please recreate the request.",
   "Muộn hơn trung bình {{count}} ngày_one": "{{count}} day later than average",
   "Muộn hơn trung bình {{count}} ngày_other": "{{count}} days later than average",
   "Sớm hơn trung bình {{count}} ngày_one": "{{count}} day earlier than average",

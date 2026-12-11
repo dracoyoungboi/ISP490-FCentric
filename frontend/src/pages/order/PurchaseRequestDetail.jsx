@@ -272,6 +272,8 @@ function ChiTietYeuCauNhapHang({ id }) {
             <DongThongBao key="ly-do" tone="bad">
                 <b className="font-semibold">{t("Lý do từ chối:")}</b>{" "}
                 <span className="whitespace-pre-wrap">{yc.tuChoiTuDong ? lyDoTuChoiTuDong(yc) : yc.lyDoTuChoi}</span>
+                {/* Chỉ người được lập yêu cầu nhập mới thấy nút Lập lại yêu cầu, nên chỉ nhắc họ */}
+                {hienLapLai ? <span className="block">{t("Vui lòng lập lại yêu cầu.")}</span> : null}
             </DongThongBao>
         ) : null,
         hanGui ? (
